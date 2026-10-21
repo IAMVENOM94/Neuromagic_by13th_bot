@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -90,11 +91,11 @@ private fun ThirteenthApp(store: LocalStore) {
             }
         ) { insets ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("13", color = Pale, fontSize = 42.sp, fontWeight = FontWeight.Black)
+                    Text("13", color = Pale, fontSize = 34.sp, fontWeight = FontWeight.Black)
                     Text("TH", color = Crimson, fontSize = 42.sp, fontWeight = FontWeight.Black)
                 }
                 Text("К О Д   З Н А К О М С Т В А", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
@@ -123,7 +124,7 @@ private fun ThirteenthApp(store: LocalStore) {
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(color = Graphite, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, color = Crimson, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
             content()
         }
@@ -135,8 +136,8 @@ private fun HomeContent(count: Int, onDossiers: () -> Unit, onReply: () -> Unit)
     Text("АГЕНТ 13TH", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Интеллект. Харизма. Искусство диалога.", color = Muted)
     SectionCard("SMART SCREEN ENGINE") {
-        Text("Расшифровать диалог", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Захват экрана и OCR появятся в следующем этапе. Сейчас можно вручную работать с контекстом.", color = Muted, fontSize = 14.sp)
+        Text("Анализировать переписку", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Вставь диалог вручную. Распознавание экрана появится позже.", color = Muted, fontSize = 14.sp)
         Button(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("ОТКРЫТЬ КОД ОТВЕТА") }
     }
     SectionCard("ТВОЁ ХРАНИЛИЩЕ") {
@@ -204,19 +205,14 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 @Composable
 private fun ReplyContent(defaultBold: Float) {
     var context by remember { mutableStateOf("") }
-    var intensity by remember { mutableFloatStateOf(defaultBold) }
+    var intensity by remember(defaultBold) { mutableFloatStateOf(defaultBold) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
         OutlinedTextField(value = context, onValueChange = { context = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
     }
     SectionCard("НАСТРОЙКА ПЕРЕРАБОТКИ") {
         Text("Смелость: ${intensity.toInt()}%", color = Pale)
-        Slider(
-            value = intensity,
-            onValueChange = { intensity = it },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = Crimson, activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560))
-        )
+        CleanSlider(intensity) { intensity = it }
         Text("ИИ-генерация ещё не подключена. Ползунок регулирует будущий стиль, но пока не изменяет текст.", color = Muted, fontSize = 13.sp)
     }
 }
@@ -247,11 +243,27 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
             Text(label, color = Pale)
             Text("${value.toInt()}%", color = Crimson, fontWeight = FontWeight.Bold)
         }
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = Crimson, activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560))
-        )
+        CleanSlider(value, onChange)
     }
+}
+
+@Composable
+private fun CleanSlider(value: Float, onChange: (Float) -> Unit) {
+    Slider(
+        value = value.coerceIn(0f, 100f),
+        onValueChange = onChange,
+        valueRange = 0f..100f,
+        thumb = {
+            Box(Modifier.size(18.dp).background(Crimson, CircleShape))
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                modifier = Modifier.height(8.dp),
+                colors = SliderDefaults.colors(activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560)),
+                thumbTrackGapSize = 0.dp,
+                trackInsideCornerSize = 4.dp
+            )
+        }
+    )
 }
