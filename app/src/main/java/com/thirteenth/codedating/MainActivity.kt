@@ -67,9 +67,18 @@ private fun ThirteenthApp(store: LocalStore) {
     var bold by remember { mutableFloatStateOf(store.value("bold", 100).toFloat()) }
     var romance by remember { mutableFloatStateOf(store.value("romance", 60).toFloat()) }
     val tabs = listOf("Главная", "Досье", "Ответ", "Характер")
+    var quickOpen by remember { mutableStateOf(false) }
+    var quickContext by remember { mutableStateOf("") }
     MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, onPrimary = Color.White, background = Void, surface = Graphite, onSurface = Pale, onBackground = Pale)) {
         Scaffold(
             containerColor = Void,
+            floatingActionButton = {
+                if (tab != 2) {
+                    FloatingActionButton(onClick = { quickOpen = true }, containerColor = Crimson, contentColor = Color.White, shape = CircleShape) {
+                        Text("✦", fontSize = 26.sp)
+                    }
+                }
+            },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF141418), tonalElevation = 0.dp) {
                     tabs.forEachIndexed { index, label ->
@@ -106,7 +115,7 @@ private fun ThirteenthApp(store: LocalStore) {
                         dossiers = it
                         store.saveDossiers(it)
                     })
-                    2 -> ReplyContent(bold)
+                    2 -> ReplyContent(bold, quickContext, onContextChange = { quickContext = it })
                     3 -> CharacterContent(
                         humor, flirt, bold, romance,
                         onHumor = { humor = it; store.saveValue("humor", it.toInt()) },
@@ -117,6 +126,25 @@ private fun ThirteenthApp(store: LocalStore) {
                 }
                 Spacer(Modifier.height(20.dp))
             }
+        }
+        if (quickOpen) {
+            AlertDialog(
+                onDismissRequest = { quickOpen = false },
+                title = { Text("Быстрый анализ · 13TH") },
+                text = {
+                    OutlinedTextField(
+                        value = quickContext,
+                        onValueChange = { quickContext = it },
+                        label = { Text("Вставь переписку") },
+                        minLines = 3,
+                        maxLines = 7
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { quickOpen = false; tab = 2 }) { Text("Открыть код ответа") }
+                },
+                dismissButton = { TextButton(onClick = { quickOpen = false }) { Text("Закрыть") } }
+            )
         }
     }
 }
@@ -203,12 +231,11 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 }
 
 @Composable
-private fun ReplyContent(defaultBold: Float) {
-    var context by remember { mutableStateOf("") }
+private fun ReplyContent(defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
     var intensity by remember(defaultBold) { mutableFloatStateOf(defaultBold) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
-        OutlinedTextField(value = context, onValueChange = { context = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
+        OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
     }
     SectionCard("НАСТРОЙКА ПЕРЕРАБОТКИ") {
         Text("Смелость: ${intensity.toInt()}%", color = Pale)
