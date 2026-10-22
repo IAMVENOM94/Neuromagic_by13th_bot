@@ -1,12 +1,18 @@
 package com.thirteenth.codedating
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,22 +59,37 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = LocalStore(applicationContext)
-        setContent { ThirteenthApp(store) }
+        setContent { ThirteenthApp(store, this) }
     }
 }
 
 @Composable
-private fun ThirteenthApp(store: LocalStore) {
-    var tab by remember { mutableIntStateOf(0) }
+private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
+    var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(activity)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        overlayEnabled = Settings.canDrawOverlays(activity)
+        if (overlayEnabled) activity.startService(Intent(activity, OverlayService::class.java))
+    }
+    var tab by remember { mutableIntStateOf(if (activity.intent?.getBooleanExtra("open_reply", false) == true) 2 else 0) }
+    LaunchedEffect(Unit) { activity.intent?.removeExtra("open_reply") }
     var dossiers by remember { mutableStateOf(store.dossiers()) }
     var humor by remember { mutableFloatStateOf(store.value("humor", 100).toFloat()) }
     var flirt by remember { mutableFloatStateOf(store.value("flirt", 100).toFloat()) }
     var bold by remember { mutableFloatStateOf(store.value("bold", 100).toFloat()) }
     var romance by remember { mutableFloatStateOf(store.value("romance", 60).toFloat()) }
     val tabs = listOf("Главная", "Досье", "Ответ", "Характер")
+    var quickOpen by remember { mutableStateOf(false) }
+    var quickContext by remember { mutableStateOf("") }
     MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, onPrimary = Color.White, background = Void, surface = Graphite, onSurface = Pale, onBackground = Pale)) {
         Scaffold(
             containerColor = Void,
+            floatingActionButton = {
+                if (tab != 2) {
+                    FloatingActionButton(onClick = { quickOpen = true }, containerColor = Crimson, contentColor = Color.White, shape = CircleShape) {
+                        Text("✦", fontSize = 26.sp)
+                    }
+                }
+            },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF141418), tonalElevation = 0.dp) {
                     tabs.forEachIndexed { index, label ->
@@ -90,22 +111,38 @@ private fun ThirteenthApp(store: LocalStore) {
             }
         ) { insets ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("13", color = Pale, fontSize = 42.sp, fontWeight = FontWeight.Black)
-                    Text("TH", color = Crimson, fontSize = 42.sp, fontWeight = FontWeight.Black)
+                    Text("13", color = Pale, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                    Text("TH", color = Crimson, fontSize = 34.sp, fontWeight = FontWeight.Black)
                 }
                 Text("К О Д   З Н А К О М С Т В А", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
                 HorizontalDivider(color = Outline)
                 when (tab) {
-                    0 -> HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
+                    0 -> {
+                        HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
+                        SectionCard("ПЛАВАЮЩАЯ КНОПКА 13TH") {
+                            Text("Открывай быстрые действия поверх других приложений.", color = Muted, fontSize = 14.sp)
+                            Button(onClick = {
+                                if (Settings.canDrawOverlays(activity)) {
+                                    overlayEnabled = true
+                                    activity.startService(Intent(activity, OverlayService::class.java))
+                                } else {
+                                    permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("ВКЛЮЧИТЬ КНОПКУ ✦") }
+                            OutlinedButton(onClick = {
+                                activity.stopService(Intent(activity, OverlayService::class.java))
+                            }, modifier = Modifier.fillMaxWidth()) { Text("ВЫКЛЮЧИТЬ КНОПКУ") }
+                        }
+                    }
                     1 -> DossiersContent(dossiers, onSave = {
                         dossiers = it
                         store.saveDossiers(it)
                     })
-                    2 -> ReplyContent(bold)
+                    2 -> ReplyContent(bold, quickContext, onContextChange = { quickContext = it })
                     3 -> CharacterContent(
                         humor, flirt, bold, romance,
                         onHumor = { humor = it; store.saveValue("humor", it.toInt()) },
@@ -117,13 +154,32 @@ private fun ThirteenthApp(store: LocalStore) {
                 Spacer(Modifier.height(20.dp))
             }
         }
+        if (quickOpen) {
+            AlertDialog(
+                onDismissRequest = { quickOpen = false },
+                title = { Text("Быстрый анализ · 13TH") },
+                text = {
+                    OutlinedTextField(
+                        value = quickContext,
+                        onValueChange = { quickContext = it },
+                        label = { Text("Вставь переписку") },
+                        minLines = 3,
+                        maxLines = 7
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { quickOpen = false; tab = 2 }) { Text("Открыть код ответа") }
+                },
+                dismissButton = { TextButton(onClick = { quickOpen = false }) { Text("Закрыть") } }
+            )
+        }
     }
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(color = Graphite, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, color = Crimson, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
             content()
         }
@@ -135,8 +191,8 @@ private fun HomeContent(count: Int, onDossiers: () -> Unit, onReply: () -> Unit)
     Text("АГЕНТ 13TH", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Интеллект. Харизма. Искусство диалога.", color = Muted)
     SectionCard("SMART SCREEN ENGINE") {
-        Text("Расшифровать диалог", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Захват экрана и OCR появятся в следующем этапе. Сейчас можно вручную работать с контекстом.", color = Muted, fontSize = 14.sp)
+        Text("Анализировать переписку", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Вставь диалог вручную. Распознавание экрана появится позже.", color = Muted, fontSize = 14.sp)
         Button(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("ОТКРЫТЬ КОД ОТВЕТА") }
     }
     SectionCard("ТВОЁ ХРАНИЛИЩЕ") {
@@ -202,21 +258,15 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 }
 
 @Composable
-private fun ReplyContent(defaultBold: Float) {
-    var context by remember { mutableStateOf("") }
-    var intensity by remember { mutableFloatStateOf(defaultBold) }
+private fun ReplyContent(defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
+    var intensity by remember(defaultBold) { mutableFloatStateOf(defaultBold) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
-        OutlinedTextField(value = context, onValueChange = { context = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
+        OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
     }
     SectionCard("НАСТРОЙКА ПЕРЕРАБОТКИ") {
         Text("Смелость: ${intensity.toInt()}%", color = Pale)
-        Slider(
-            value = intensity,
-            onValueChange = { intensity = it },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = Crimson, activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560))
-        )
+        CleanSlider(intensity) { intensity = it }
         Text("ИИ-генерация ещё не подключена. Ползунок регулирует будущий стиль, но пока не изменяет текст.", color = Muted, fontSize = 13.sp)
     }
 }
@@ -247,11 +297,27 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
             Text(label, color = Pale)
             Text("${value.toInt()}%", color = Crimson, fontWeight = FontWeight.Bold)
         }
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = Crimson, activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560))
-        )
+        CleanSlider(value, onChange)
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CleanSlider(value: Float, onChange: (Float) -> Unit) {
+    Slider(
+        value = value.coerceIn(0f, 100f),
+        onValueChange = onChange,
+        valueRange = 0f..100f,
+        thumb = {
+            Box(Modifier.size(18.dp).background(Crimson, CircleShape))
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                modifier = Modifier.height(8.dp),
+                colors = SliderDefaults.colors(activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560)),
+                thumbTrackGapSize = 0.dp
+            )
+        }
+    )
 }
