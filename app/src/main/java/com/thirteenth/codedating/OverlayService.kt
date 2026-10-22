@@ -46,15 +46,16 @@ class OverlayService : Service() {
     private fun showBubble() {
         val button = TextView(this).apply {
             text = "✦"
-            textSize = 28f
+            textSize = 24f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = background(Color.rgb(229, 37, 53), 60)
+            background = GradientDrawable().apply { setColor(Color.rgb(28, 28, 34)); cornerRadius = dp(60).toFloat(); setStroke(dp(2), Color.rgb(229, 37, 53)) }
             contentDescription = "13TH — открыть быстрые действия"
             elevation = dp(6).toFloat()
         }
-        val layout = params(56, 56)
+        val bounds = manager.currentWindowMetrics.bounds
+        val layout = params(56, 56).apply { x = (bounds.width() - dp(68)).coerceAtLeast(0); y = (bounds.height() / 2 - dp(28)).coerceAtLeast(0) }
         var downX = 0f
         var downY = 0f
         var initialX = 0
@@ -73,8 +74,8 @@ class OverlayService : Service() {
                     val dy = event.rawY - downY
                     if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
                     if (moved) {
-                        layout.x = (initialX + dx).toInt().coerceAtLeast(0)
-                        layout.y = (initialY + dy).toInt().coerceAtLeast(0)
+                        layout.x = (initialX + dx).toInt().coerceIn(0, (manager.currentWindowMetrics.bounds.width() - dp(56)).coerceAtLeast(0))
+                        layout.y = (initialY + dy).toInt().coerceIn(0, (manager.currentWindowMetrics.bounds.height() - dp(56)).coerceAtLeast(0))
                         manager.updateViewLayout(button, layout)
                     }
                     true
@@ -115,8 +116,9 @@ class OverlayService : Service() {
             })
         }
         val layout = params(210, 110).apply {
-            this.x = (x - dp(10)).coerceAtLeast(0)
-            this.y = (y + dp(62)).coerceAtLeast(0)
+            val bounds = manager.currentWindowMetrics.bounds
+            this.x = (x - dp(220)).coerceIn(0, (bounds.width() - dp(210)).coerceAtLeast(0))
+            this.y = y.coerceIn(0, (bounds.height() - dp(110)).coerceAtLeast(0))
         }
         manager.addView(action, layout)
         menu = action

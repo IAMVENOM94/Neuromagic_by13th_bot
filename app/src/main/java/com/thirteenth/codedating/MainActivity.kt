@@ -83,13 +83,6 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, onPrimary = Color.White, background = Void, surface = Graphite, onSurface = Pale, onBackground = Pale)) {
         Scaffold(
             containerColor = Void,
-            floatingActionButton = {
-                if (tab != 2) {
-                    FloatingActionButton(onClick = { quickOpen = true }, containerColor = Crimson, contentColor = Color.White, shape = CircleShape) {
-                        Text("✦", fontSize = 26.sp)
-                    }
-                }
-            },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF141418), tonalElevation = 0.dp) {
                     tabs.forEachIndexed { index, label ->
