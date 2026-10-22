@@ -301,6 +301,7 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CleanSlider(value: Float, onChange: (Float) -> Unit) {
     Slider(
