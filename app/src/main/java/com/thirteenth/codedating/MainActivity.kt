@@ -70,12 +70,8 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
         overlayEnabled = Settings.canDrawOverlays(activity)
         if (overlayEnabled) activity.startService(Intent(activity, OverlayService::class.java))
     }
-    LaunchedEffect(Unit) {
-        if (activity.intent?.getBooleanExtra("open_reply", false) == true) {
-            activity.intent.removeExtra("open_reply")
-        }
-    }
     var tab by remember { mutableIntStateOf(if (activity.intent?.getBooleanExtra("open_reply", false) == true) 2 else 0) }
+    LaunchedEffect(Unit) { activity.intent?.removeExtra("open_reply") }
     var dossiers by remember { mutableStateOf(store.dossiers()) }
     var humor by remember { mutableFloatStateOf(store.value("humor", 100).toFloat()) }
     var flirt by remember { mutableFloatStateOf(store.value("flirt", 100).toFloat()) }
@@ -120,7 +116,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("13", color = Pale, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                    Text("TH", color = Crimson, fontSize = 42.sp, fontWeight = FontWeight.Black)
+                    Text("TH", color = Crimson, fontSize = 34.sp, fontWeight = FontWeight.Black)
                 }
                 Text("К О Д   З Н А К О М С Т В А", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
                 HorizontalDivider(color = Outline)
@@ -319,8 +315,7 @@ private fun CleanSlider(value: Float, onChange: (Float) -> Unit) {
                 sliderState = state,
                 modifier = Modifier.height(8.dp),
                 colors = SliderDefaults.colors(activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560)),
-                thumbTrackGapSize = 0.dp,
-                trackInsideCornerSize = 4.dp
+                thumbTrackGapSize = 0.dp
             )
         }
     )
