@@ -1,6 +1,11 @@
 package com.thirteenth.codedating
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,13 +59,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = LocalStore(applicationContext)
-        setContent { ThirteenthApp(store) }
+        setContent { ThirteenthApp(store, this) }
     }
 }
 
 @Composable
-private fun ThirteenthApp(store: LocalStore) {
-    var tab by remember { mutableIntStateOf(0) }
+private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
+    var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(activity)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        overlayEnabled = Settings.canDrawOverlays(activity)
+        if (overlayEnabled) activity.startService(Intent(activity, OverlayService::class.java))
+    }
+    LaunchedEffect(Unit) {
+        if (activity.intent?.getBooleanExtra("open_reply", false) == true) {
+            activity.intent.removeExtra("open_reply")
+        }
+    }
+    var tab by remember { mutableIntStateOf(if (activity.intent?.getBooleanExtra("open_reply", false) == true) 2 else 0) }
     var dossiers by remember { mutableStateOf(store.dossiers()) }
     var humor by remember { mutableFloatStateOf(store.value("humor", 100).toFloat()) }
     var flirt by remember { mutableFloatStateOf(store.value("flirt", 100).toFloat()) }
@@ -110,7 +125,23 @@ private fun ThirteenthApp(store: LocalStore) {
                 Text("К О Д   З Н А К О М С Т В А", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
                 HorizontalDivider(color = Outline)
                 when (tab) {
-                    0 -> HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
+                    0 -> {
+                        HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
+                        SectionCard("ПЛАВАЮЩАЯ КНОПКА 13TH") {
+                            Text("Открывай быстрые действия поверх других приложений.", color = Muted, fontSize = 14.sp)
+                            Button(onClick = {
+                                if (Settings.canDrawOverlays(activity)) {
+                                    overlayEnabled = true
+                                    activity.startService(Intent(activity, OverlayService::class.java))
+                                } else {
+                                    permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("ВКЛЮЧИТЬ КНОПКУ ✦") }
+                            OutlinedButton(onClick = {
+                                activity.stopService(Intent(activity, OverlayService::class.java))
+                            }, modifier = Modifier.fillMaxWidth()) { Text("ВЫКЛЮЧИТЬ КНОПКУ") }
+                        }
+                    }
                     1 -> DossiersContent(dossiers, onSave = {
                         dossiers = it
                         store.saveDossiers(it)
