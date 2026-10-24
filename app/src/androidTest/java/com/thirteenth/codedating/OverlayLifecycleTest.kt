@@ -124,6 +124,9 @@ class OverlayLifecycleTest {
         assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
         assertTrue(OverlayService.running)
         val manager = context.getSystemService(NotificationManager::class.java)
+        awaitState { manager.activeNotifications.any { entry ->
+            entry.id == 13 && entry.notification.actions?.any { it.title.toString() == "Показать" } == true
+        } }
         val notification = manager.activeNotifications.single { it.id == 13 }.notification
         val restore = notification.actions.single { it.title.toString() == "Показать" }
         assertTrue(notification.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
