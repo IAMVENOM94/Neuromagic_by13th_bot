@@ -29,6 +29,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -40,7 +41,7 @@ class OverlayService : Service() {
     private lateinit var manager: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("13th_overlay_v1", MODE_PRIVATE) }
-    private var bubble: TextView? = null
+    private var bubble: View? = null
     private var menu: View? = null
     private var collapsed = false
     private var foreground = false
@@ -139,6 +140,12 @@ class OverlayService : Service() {
             setOnClickListener { toggleMenu() }
             setOnLongClickListener { openAnalysis(); true }
         }
+        // A stable container keeps the actionable child accessible when an old
+        // Android WindowManager moves the overlay to an edge of the display.
+        val window = FrameLayout(this).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(button, FrameLayout.LayoutParams(-1, -1))
+        }
         var downX = 0f; var downY = 0f; var initialX = 0; var initialY = 0
         var moved = false; var held = false
         button.setOnTouchListener { _, event ->
@@ -159,7 +166,7 @@ class OverlayService : Service() {
                     if (moved && !held) {
                         val position = bounds().clamp((initialX + dx).toInt(), (initialY + dy).toInt(), layout.width, layout.height)
                         layout.x = position.first; layout.y = position.second
-                        updateBubble(button, layout)
+                        updateBubble(window, layout)
                     }
                     true
                 }
@@ -175,7 +182,7 @@ class OverlayService : Service() {
                 else -> false
             }
         }
-        manager.addView(button, layout); bubble = button; visible = true
+        manager.addView(window, layout); bubble = window; visible = true
     }
 
     private fun updateBubble(button: View, layout: WindowManager.LayoutParams) {
