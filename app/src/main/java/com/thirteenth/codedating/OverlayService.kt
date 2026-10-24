@@ -176,6 +176,7 @@ class OverlayService : Service() {
                     if (moved) {
                         savePosition(layout)
                         button.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+                        refreshLegacyWindow(window, layout)
                     } else if (!held) button.performClick()
                     true
                 }
@@ -190,6 +191,28 @@ class OverlayService : Service() {
         try { manager.updateViewLayout(button, layout) }
         catch (_: IllegalArgumentException) { stopSelf() }
         catch (_: SecurityException) { stopSelf() }
+    }
+
+    private fun refreshLegacyWindow(window: View, layout: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT >= 30) return
+        // API 26 CI loses the moved window from the accessibility tree even
+        // though its surface is visible. Publish a fresh ViewRoot after input
+        // dispatch; newer Android versions keep their existing window.
+        handler.post {
+            if (bubble !== window || !window.isAttachedToWindow) return@post
+            try {
+                manager.removeViewImmediate(window)
+                layout.token = null
+                manager.addView(window, layout)
+                window.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            } catch (_: IllegalArgumentException) {
+                stopSelf()
+            } catch (_: SecurityException) {
+                stopSelf()
+            } catch (_: WindowManager.BadTokenException) {
+                stopSelf()
+            }
+        }
     }
 
     private fun savePosition(layout: WindowManager.LayoutParams) {
@@ -281,6 +304,7 @@ class OverlayService : Service() {
             val layout = button.layoutParams as WindowManager.LayoutParams
             val position = bounds().restore(prefs.getFloat("x", 0.95f), prefs.getFloat("y", 0.5f), layout.width, layout.height)
             layout.x = position.first; layout.y = position.second; updateBubble(button, layout)
+            refreshLegacyWindow(button, layout)
         }
     }
 
