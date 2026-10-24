@@ -84,15 +84,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-cleanup: never
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
+      - name: Reclaim unused SDK space on the ephemeral test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_unused_dotnet_dir=/usr/share/dotnet
+          if [[ -d "$ci_unused_dotnet_dir" && "$(realpath "$ci_unused_dotnet_dir")" == /usr/share/dotnet ]]; then
+            sudo rm -rf -- "$ci_unused_dotnet_dir"
+          fi
+          df -h "$ANDROID_HOME"
       - name: Exercise overlay lifecycle on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          disk-size: 2048M
           emulator-boot-timeout: 300
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
