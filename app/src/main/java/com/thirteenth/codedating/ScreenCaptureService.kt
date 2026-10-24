@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import android.media.Image
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
@@ -22,6 +23,7 @@ class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
+    private var pendingFrame: Image? = null
     private var captured = false
     private var destroyed = false
     private val callback = object : MediaProjection.Callback() {
@@ -59,11 +61,14 @@ class ScreenCaptureService : Service() {
             val ratio = min(1f, 2200f / max(bounds.width(), bounds.height()))
             val width = max(1, (bounds.width() * ratio).toInt()); val height = max(1, (bounds.height() * ratio).toInt())
             val readyAt = SystemClock.uptimeMillis() + 3000
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also { source ->
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).also { source ->
                 val receive = ImageReader.OnImageAvailableListener { images ->
-                    if (captured || SystemClock.uptimeMillis() < readyAt || destroyed) return@OnImageAvailableListener
+                    if (captured || destroyed) return@OnImageAvailableListener
                     try {
-                        val frame = images.acquireLatestImage() ?: return@OnImageAvailableListener
+                        images.acquireLatestImage()?.let { newest -> pendingFrame?.close(); pendingFrame = newest }
+                        if (SystemClock.uptimeMillis() < readyAt) return@OnImageAvailableListener
+                        val frame = pendingFrame ?: return@OnImageAvailableListener
+                        pendingFrame = null
                         frame.use {
                             val plane = frame.planes[0]
                             val paddedWidth = plane.rowStride / plane.pixelStride
@@ -86,7 +91,8 @@ class ScreenCaptureService : Service() {
                 }
                 source.setOnImageAvailableListener(receive, handler)
                 // Static screens may produce no further frame notifications.
-                // Keep the latest queued frame, then explicitly consume it once.
+                // Drain changes during the countdown, retaining just the newest
+                // frame so an unchanged screen can still be consumed at 3 s.
                 handler.postDelayed({ if (!captured && reader === source) receive.onImageAvailable(source) }, 3000)
             }
             display = projection!!.createVirtualDisplay("13TH one frame", width, height, metrics.densityDpi,
@@ -117,6 +123,7 @@ class ScreenCaptureService : Service() {
         val current = projection; projection = null
         current?.unregisterCallback(callback)
         display?.release(); display = null
+        pendingFrame?.close(); pendingFrame = null
         reader?.close(); reader = null
         current?.stop()
     }

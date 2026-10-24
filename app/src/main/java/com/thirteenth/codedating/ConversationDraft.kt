@@ -15,7 +15,7 @@ object DraftParser {
             trimmed.startsWith("Она:", true) || trimmed.startsWith("Собеседница:", true) -> Speaker.INCOMING
             else -> Speaker.UNKNOWN
         }
-        DraftMessage(if (role == Speaker.UNKNOWN) trimmed else trimmed.substringAfter(':').trim(), role)
+        DraftMessage(if (role == Speaker.UNKNOWN && !trimmed.startsWith("Уточнить автора:", true)) trimmed else trimmed.substringAfter(':').trim(), role)
     })
 
     fun fromLines(lines: List<OcrLine>, width: Int, height: Int): ConversationDraft {
