@@ -1,6 +1,7 @@
 package com.thirteenth.codedating
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,13 +30,14 @@ class ScreenCaptureTest {
             device.executeShellCommand("mkdir -p /sdcard/Download/13th-qa")
             device.executeShellCommand("cp -R ${directory.absolutePath}/. /sdcard/Download/13th-qa/")
         }
+        override fun finished(description: Description) { cleanup() }
     }
     @Before fun prepare() {
         device.wakeUp(); device.pressBack(); device.pressHome(); device.setOrientationNatural()
         context.stopService(Intent(context, OverlayService::class.java))
         instrumentation.runOnMainSync { ScreenInput.clear() }
     }
-    @After fun cleanup() {
+    private fun cleanup() {
         context.stopService(Intent(context, ScreenCaptureService::class.java))
         device.pressBack(); device.unfreezeRotation()
         instrumentation.runOnMainSync { ScreenInput.clear(); main?.finishAndRemoveTask(); fixture?.finishAndRemoveTask() }
@@ -102,6 +104,19 @@ class ScreenCaptureTest {
             assertFalse(ScreenInput.draft.asText().contains("Hello", true))
             // Whole-screen capture can still contain the public system bars.
             assertNotNull(ScreenInput.status)
+        }
+    }
+    @Test fun notificationCancelStopsCaptureAndDiscardsPendingRecognition() {
+        openCapture(); grantConsent()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val deadline = SystemClock.uptimeMillis() + 5000
+        while (manager.activeNotifications.none { it.id == 14 } && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(30)
+        val notification = manager.activeNotifications.single { it.id == 14 }.notification
+        notification.actions.single { it.title.toString() == "Отменить" }.actionIntent.send()
+        waitForResult()
+        instrumentation.runOnMainSync {
+            assertTrue(ScreenInput.status!!.contains("отменено"))
+            assertTrue(ScreenInput.draft.messages.isEmpty())
         }
     }
 }

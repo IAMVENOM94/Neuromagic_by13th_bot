@@ -71,13 +71,22 @@ object ScreenInput {
 }
 
 object LocalOcr {
-    fun recognize(context: Context, original: Bitmap): ConversationDraft {
+    @Synchronized private fun models(context: Context): File {
         val root = File(context.noBackupFilesDir, "ocr")
         val data = File(root, "tessdata").apply { mkdirs() }
-        listOf("rus", "eng").forEach { language ->
+        mapOf("rus" to 3861738L, "eng" to 4113088L).forEach { (language, size) ->
             val file = File(data, "$language.traineddata")
-            if (!file.exists()) context.assets.open("tessdata/$language.traineddata").use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            if (file.length() != size) {
+                val temporary = File(data, "$language.tmp")
+                context.assets.open("tessdata/$language.traineddata").use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+                check(temporary.length() == size && temporary.renameTo(file))
+            }
         }
+        return root
+    }
+
+    fun recognize(context: Context, original: Bitmap): ConversationDraft {
+        val root = models(context)
         val image = prepare(original)
         val api = TessBaseAPI()
         try {

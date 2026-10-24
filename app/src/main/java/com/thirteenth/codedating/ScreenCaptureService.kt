@@ -35,7 +35,7 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == STOP) { ScreenInput.cancel(); stopSelf(); return START_NOT_STICKY }
         if (projection != null || captured) return START_NOT_STICKY
         try {
             val manager = getSystemService(NotificationManager::class.java)

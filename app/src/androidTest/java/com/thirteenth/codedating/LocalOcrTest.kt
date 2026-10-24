@@ -33,10 +33,15 @@ class LocalOcrTest {
             } finally { bitmap.recycle() }
         }
     }
-    @Test fun blankImageProducesEmptyReview() {
+    @Test fun interruptedModelExtractionRecoversAndBlankImageProducesEmptyReview() {
         val image = Bitmap.createBitmap(640, 800, Bitmap.Config.ARGB_8888)
         image.eraseColor(Color.BLACK)
-        try { assertTrue(LocalOcr.recognize(context, image).messages.isEmpty()) } finally { image.recycle() }
+        val model = File(context.noBackupFilesDir, "ocr/tessdata/rus.traineddata")
+        model.parentFile!!.mkdirs(); model.writeText("interrupted extraction")
+        try {
+            assertTrue(LocalOcr.recognize(context, image).messages.isEmpty())
+            assertEquals(3861738L, model.length())
+        } finally { image.recycle() }
     }
     @Test fun galleryContentUriIsDecodedAndInvalidInputKeepsManualFallback() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

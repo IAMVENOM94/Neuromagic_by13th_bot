@@ -30,7 +30,7 @@ fun ScreenInputContent(activity: MainActivity, manualText: String, onConfirmed: 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("SMART SCREEN", style = MaterialTheme.typography.titleMedium)
-            Text("Один кадр после согласия Android. Через 3 секунды открой переписку; затем вернись по уведомлению или кнопке ✦. Снимок не записывается и не отправляется в сеть.", style = MaterialTheme.typography.bodySmall)
+            Text("Один кадр после согласия Android. Через 3 секунды открой переписку; затем вернись по уведомлению, кнопке ✦ или открой 13TH вручную. Снимок не записывается и не отправляется в сеть.", style = MaterialTheme.typography.bodySmall)
             Button(enabled = !ScreenInput.busy, onClick = {
                 capture.launch(activity.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
             }, modifier = Modifier.fillMaxWidth()) { Text("ЗАХВАТИТЬ ЭКРАН") }

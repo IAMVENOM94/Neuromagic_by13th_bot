@@ -11,6 +11,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -38,6 +39,7 @@ class OverlayLifecycleTest {
             runCatching { File(directory, "${description.methodName}-windows.txt").writeText(device.executeShellCommand("dumpsys window windows")) }
             preserveDiagnostics(directory)
         }
+        override fun finished(description: Description) { cleanup() }
     }
 
     @Before fun prepare() {
@@ -52,7 +54,7 @@ class OverlayLifecycleTest {
         launchActivity()
     }
 
-    @After fun cleanup() {
+    private fun cleanup() {
         context.stopService(Intent(context, OverlayService::class.java))
         device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
         device.unfreezeRotation()
@@ -158,7 +160,17 @@ class OverlayLifecycleTest {
         device.setOrientationLeft(); device.waitForIdle()
         rect = bubble().visibleBounds
         assertTrue(rect.left >= 0 && rect.top >= 0 && rect.right <= device.displayWidth && rect.bottom <= device.displayHeight)
-        bubble().click()
+        // CI once delivered UiObject2's 16ms click over 532ms during rotation,
+        // correctly triggering our long press. Exercise the accessible click
+        // action here; ordinary physical taps are covered by the menu tests.
+        fun click(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.contentDescription?.toString() == OverlayService.BUBBLE_DESCRIPTION) {
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            return (0 until node.childCount).any { click(node.getChild(it)) }
+        }
+        assertTrue("Rotated overlay must expose its click action", instrumentation.uiAutomation.windows.any { click(it.root) })
         val menuItem = device.wait(Until.findObject(By.text("Закрыть меню")), 5000)
         assertNotNull(menuItem)
         assertTrue(menuItem!!.visibleBounds.bottom <= device.displayHeight)
