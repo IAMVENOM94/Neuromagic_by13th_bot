@@ -42,6 +42,7 @@ class OverlayLifecycleTest {
 
     @Before fun prepare() {
         device.wakeUp()
+        device.pressBack()
         device.pressHome()
         device.waitForIdle()
         context.stopService(Intent(context, OverlayService::class.java))
@@ -134,7 +135,7 @@ class OverlayLifecycleTest {
         // The OS owns the expanded action-row layout. Exercise the exact action
         // registered in our notification, rather than a specific SystemUI chevron.
         restore.actionIntent.send()
-        device.pressHome(); bubble()
+        device.pressBack(); device.pressHome(); device.waitForIdle(); bubble()
     }
 
     @Test fun draggingIsBoundedAndPositionSurvivesServiceRestartAndRotation() {

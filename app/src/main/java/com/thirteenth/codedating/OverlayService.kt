@@ -100,17 +100,18 @@ class OverlayService : Service() {
 
     @Suppress("DEPRECATION")
     private fun bounds(): OverlayBounds {
+        val margin = dp(4)
         if (Build.VERSION.SDK_INT >= 30) {
             val metrics = manager.currentWindowMetrics
             val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
             )
-            return OverlayBounds(insets.left, insets.top,
-                metrics.bounds.width() - insets.right, metrics.bounds.height() - insets.bottom)
+            return OverlayBounds(insets.left + margin, insets.top + margin,
+                metrics.bounds.width() - insets.right - margin, metrics.bounds.height() - insets.bottom - margin)
         }
         val size = Point()
         manager.defaultDisplay.getSize(size)
-        return OverlayBounds(0, 0, size.x, size.y - dp(24))
+        return OverlayBounds(margin, margin, size.x - margin, size.y - dp(24) - margin)
     }
 
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
