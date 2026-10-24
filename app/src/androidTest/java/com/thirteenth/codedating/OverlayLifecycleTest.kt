@@ -22,6 +22,7 @@ import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class OverlayLifecycleTest {
@@ -43,6 +44,9 @@ class OverlayLifecycleTest {
     }
 
     @Before fun prepare() {
+        device.wakeUp()
+        device.pressHome()
+        device.waitForIdle()
         context.stopService(Intent(context, OverlayService::class.java))
         device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
         if (Build.VERSION.SDK_INT >= 33) device.executeShellCommand("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -121,10 +125,12 @@ class OverlayLifecycleTest {
         assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
         assertTrue(OverlayService.running)
         device.openNotification()
-        // Expand the notification if the system collapsed its action row.
         device.wait(Until.findObject(By.text("13TH · Плавающая кнопка")), 5000)?.let { title ->
             val area = title.visibleBounds
-            device.swipe(area.centerX(), area.centerY(), area.centerX(), area.centerY() + 350, 20)
+            val expand = device.findObjects(By.res("android", "expand_button"))
+                .minByOrNull { abs(it.visibleBounds.centerY() - area.centerY()) }
+            if (expand != null) expand.click()
+            else device.swipe(area.centerX(), area.centerY(), area.centerX(), area.centerY() + 350, 20)
         }
         val show = device.wait(Until.findObject(By.text("Показать")), 5000)
             ?: device.wait(Until.findObject(By.text("ПОКАЗАТЬ")), 2000)
