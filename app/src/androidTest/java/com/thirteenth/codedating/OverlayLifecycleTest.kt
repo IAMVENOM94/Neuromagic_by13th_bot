@@ -10,6 +10,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import android.util.Log
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -35,6 +38,7 @@ class OverlayLifecycleTest {
             runCatching { device.takeScreenshot(File(directory, "${description.methodName}.png")) }
             runCatching { device.dumpWindowHierarchy(File(directory, "${description.methodName}.xml")) }
             runCatching { File(directory, "${description.methodName}-windows.txt").writeText(device.executeShellCommand("dumpsys window windows")) }
+            preserveDiagnostics(directory)
         }
     }
 
@@ -50,6 +54,12 @@ class OverlayLifecycleTest {
         context.stopService(Intent(context, OverlayService::class.java))
         device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
         device.unfreezeRotation()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED)
+                .flatMap { monitor.getActivitiesInStage(it).toList() }.distinct()
+                .filterIsInstance<MainActivity>().forEach { it.finish() }
+        }
         scenario?.close()
     }
 
@@ -68,7 +78,16 @@ class OverlayLifecycleTest {
             "running=${OverlayService.running}, visible=${OverlayService.visible}\n" +
                 device.executeShellCommand("dumpsys window windows")
         )
+        Log.e("13TH-QA", "Missing overlay: running=${OverlayService.running}, visible=${OverlayService.visible}")
+        File(directory, "missing-overlay.xml").readText().chunked(3000).forEach { Log.e("13TH-QA", it) }
+        preserveDiagnostics(directory)
         throw AssertionError("Overlay did not appear")
+    }
+
+    private fun preserveDiagnostics(directory: File) {
+        // UTP may uninstall the target after the test run. Keep CI diagnostics until adb pulls them.
+        device.executeShellCommand("mkdir -p /sdcard/Download/13th-qa")
+        device.executeShellCommand("cp -R ${directory.absolutePath}/. /sdcard/Download/13th-qa/")
     }
 
     private fun clickMenu(label: String) {
@@ -143,6 +162,7 @@ class OverlayLifecycleTest {
         val rect = bubble().visibleBounds
         device.swipe(rect.centerX(), rect.centerY(), rect.centerX(), rect.centerY(), 150)
         assertTrue(device.wait(Until.hasObject(By.text("КОД ОТВЕТА")), 8000))
+        scenario!!.onActivity { assertTrue("Existing activity must receive the reply intent", it.replyRequest > 0) }
         assertFalse(device.hasObject(By.text("Открыть анализ")))
     }
 

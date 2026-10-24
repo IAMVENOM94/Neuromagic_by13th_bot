@@ -27,6 +27,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -164,7 +165,10 @@ class OverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     cancelLongPress()
-                    if (moved) savePosition(layout) else if (!held) button.performClick()
+                    if (moved) {
+                        savePosition(layout)
+                        button.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+                    } else if (!held) button.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { cancelLongPress(); savePosition(layout); true }
@@ -223,7 +227,7 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         try {
             startActivity(Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra("open_reply", true)
             })
         } catch (_: RuntimeException) {
