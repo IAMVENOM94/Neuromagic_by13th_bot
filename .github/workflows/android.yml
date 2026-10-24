@@ -33,7 +33,7 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
       - name: Verify and assemble
-        run: bash ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+        run: bash ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon --stacktrace
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -54,3 +54,9 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 13th-instrumentation-apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error

@@ -1,0 +1,148 @@
+package com.thirteenth.codedating
+
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OverlayLifecycleTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+    private val pkg = context.packageName
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private val bubbleSelector = By.desc(OverlayService.BUBBLE_DESCRIPTION)
+
+    @Before fun prepare() {
+        context.stopService(Intent(context, OverlayService::class.java))
+        device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
+        if (Build.VERSION.SDK_INT >= 33) device.executeShellCommand("pm grant $pkg android.permission.POST_NOTIFICATIONS")
+        device.setOrientationNatural()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    @After fun cleanup() {
+        context.stopService(Intent(context, OverlayService::class.java))
+        device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
+        device.unfreezeRotation()
+        scenario?.close()
+    }
+
+    private fun start() {
+        scenario!!.onActivity { it.startOverlay() }
+        bubble()
+    }
+
+    private fun bubble(): UiObject2 = device.wait(Until.findObject(bubbleSelector), 8000)
+        ?: throw AssertionError("Overlay did not appear")
+
+    private fun clickMenu(label: String) {
+        bubble().click()
+        val item = device.wait(Until.findObject(By.text(label)), 5000)
+            ?: throw AssertionError("Missing overlay action: $label")
+        item.click()
+    }
+
+    private fun awaitState(condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 5000
+        while (!condition() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        assertTrue("Service state did not settle", condition())
+    }
+
+    @Test fun menuWorksAboveLauncherAndCanDisableService() {
+        start(); device.pressHome()
+        assertTrue(device.wait(Until.hasObject(bubbleSelector), 5000))
+        assertTrue(OverlayService.running)
+        clickMenu("Свернуть")
+        assertEquals("·", bubble().text)
+        clickMenu("Развернуть")
+        assertEquals("✦", bubble().text)
+        clickMenu("Отключить 13TH")
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        awaitState { !OverlayService.running }
+    }
+
+    @Test fun hidingCanBeRestoredFromNotification() {
+        start(); device.pressHome(); clickMenu("Скрыть кнопку")
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        assertTrue(OverlayService.running)
+        device.openNotification()
+        // Expand the notification if the system collapsed its action row.
+        device.wait(Until.findObject(By.text("13TH · Плавающая кнопка")), 5000)?.let { title ->
+            val area = title.visibleBounds
+            device.swipe(area.centerX(), area.centerY(), area.centerX(), area.centerY() + 350, 20)
+        }
+        val show = device.wait(Until.findObject(By.text("Показать")), 5000)
+            ?: device.wait(Until.findObject(By.text("ПОКАЗАТЬ")), 2000)
+            ?: throw AssertionError("Restore action not available in notification")
+        show.click(); device.pressBack(); bubble()
+    }
+
+    @Test fun draggingIsBoundedAndPositionSurvivesServiceRestartAndRotation() {
+        start(); device.pressHome()
+        val initial = bubble().visibleBounds
+        device.swipe(initial.centerX(), initial.centerY(), 2, 2, 15)
+        var rect = bubble().visibleBounds
+        assertTrue(rect.left >= 0 && rect.top >= 0)
+        device.swipe(rect.centerX(), rect.centerY(), device.displayWidth - 2, device.displayHeight - 2, 15)
+        rect = bubble().visibleBounds
+        assertTrue(rect.right <= device.displayWidth && rect.bottom <= device.displayHeight)
+        val saved = context.getSharedPreferences("13th_overlay_v1", 0).getFloat("x", -1f)
+        assertTrue(saved in 0f..1f)
+        context.stopService(Intent(context, OverlayService::class.java))
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        scenario?.close(); scenario = ActivityScenario.launch(MainActivity::class.java)
+        start()
+        assertEquals(saved, context.getSharedPreferences("13th_overlay_v1", 0).getFloat("x", -1f), 0.02f)
+        device.setOrientationLeft(); device.waitForIdle()
+        rect = bubble().visibleBounds
+        assertTrue(rect.left >= 0 && rect.top >= 0 && rect.right <= device.displayWidth && rect.bottom <= device.displayHeight)
+        bubble().click()
+        val menuItem = device.wait(Until.findObject(By.text("Закрыть меню")), 5000)
+        assertNotNull(menuItem)
+        assertTrue(menuItem!!.visibleBounds.bottom <= device.displayHeight)
+    }
+
+    @Test fun longPressOpensReplyInAlreadyRunningActivity() {
+        start(); device.pressHome()
+        val rect = bubble().visibleBounds
+        device.swipe(rect.centerX(), rect.centerY(), rect.centerX(), rect.centerY(), 100)
+        assertTrue(device.wait(Until.hasObject(By.text("КОД ОТВЕТА")), 8000))
+        assertFalse(device.hasObject(By.text("Открыть анализ")))
+    }
+
+    @Test fun deniedAndRevokedPermissionStopWithoutCrash() {
+        device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW deny")
+        scenario!!.onActivity { it.startOverlay() }
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        awaitState { !OverlayService.running }
+        device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW allow")
+        start()
+        device.executeShellCommand("appops set $pkg SYSTEM_ALERT_WINDOW deny")
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        awaitState { !OverlayService.running }
+    }
+
+    @Test fun repeatedStartDoesNotDuplicateOverlayAndStopRemovesMenu() {
+        start(); scenario!!.onActivity { it.startOverlay(); it.startOverlay() }
+        device.waitForIdle()
+        assertEquals(1, device.findObjects(bubbleSelector).size)
+        bubble().click()
+        assertTrue(device.wait(Until.hasObject(By.text("Открыть анализ")), 5000))
+        context.stopService(Intent(context, OverlayService::class.java))
+        assertTrue(device.wait(Until.gone(bubbleSelector), 5000))
+        assertTrue(device.wait(Until.gone(By.text("Открыть анализ")), 5000))
+    }
+}

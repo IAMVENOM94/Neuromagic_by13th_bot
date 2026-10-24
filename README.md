@@ -12,9 +12,19 @@
 
 ## Сборка
 
-Открыть в Android Studio с JDK 17 и Android SDK 35. Через Gradle 8.9: `gradle :app:assembleDebug`.
+Требуются JDK 17 и Android SDK 35. Укажите SDK через `ANDROID_HOME` или локальный `local.properties` (не коммитить).
 
-GitHub Actions: workflow `Android Debug APK`, артефакт `13th-debug-apk` после успешного запуска.
+Windows: `./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease`.
+
+Linux/macOS: `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease`.
+
+Gradle Wrapper закреплён на 8.9; скачиваемый дистрибутив проверяется по SHA-256. Первой сборке нужен доступ к Gradle, Google Maven и Maven Central.
+
+GitHub Actions: workflow `Android verification`, артефакты `13th-debug-apk`, `13th-release-unsigned-apk` и `verification-reports`. Отсутствующий APK приводит к ошибке CI. Проверяются push в `main`/`feat/**` и все PR, включая PR в ветку разработки.
+
+Установка Debug: скачать и распаковать `13th-debug-apk` из успешного запуска, затем `adb install -r app-debug.apk`. Можно открыть APK на устройстве и разрешить установку из выбранного источника. Release APK пока не подписан и требует ключа владельца перед установкой или публикацией; ключи подписи в исходники не добавлять.
+
+Фактические результаты по этапам, причины исторических сбоев и ограничения: [docs/STAGES.md](docs/STAGES.md). Наличие собранного APK само по себе не означает готовность ИИ, OCR или проверки на устройстве.
 
 ## Приватность
 

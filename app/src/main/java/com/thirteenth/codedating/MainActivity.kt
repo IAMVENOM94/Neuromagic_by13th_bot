@@ -2,6 +2,9 @@ package com.thirteenth.codedating
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,40 +60,67 @@ private class LocalStore(context: Context) {
 }
 
 class MainActivity : ComponentActivity() {
+    var replyRequest by mutableIntStateOf(0)
+        private set
+    var overlayError by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeReplyIntent(intent)
         val store = LocalStore(applicationContext)
         setContent { ThirteenthApp(store, this) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeReplyIntent(intent)
+    }
+
+    private fun consumeReplyIntent(intent: Intent) {
+        if (intent.getBooleanExtra("open_reply", false)) {
+            replyRequest++
+            intent.removeExtra("open_reply")
+        }
+    }
+
+    fun startOverlay() {
+        overlayError = null
+        try {
+            startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.SHOW))
+        } catch (_: RuntimeException) {
+            overlayError = "Не удалось запустить кнопку. Проверь разрешение поверх приложений и попробуй снова."
+        }
     }
 }
 
 @Composable
 private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
-    var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(activity)) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        overlayEnabled = Settings.canDrawOverlays(activity)
-        if (overlayEnabled) activity.startService(Intent(activity, OverlayService::class.java))
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) activity.startOverlay()
+        else activity.overlayError = "Разреши уведомления 13TH, чтобы скрывать и отключать кнопку из уведомления."
     }
-    var tab by remember { mutableIntStateOf(if (activity.intent?.getBooleanExtra("open_reply", false) == true) 2 else 0) }
-    LaunchedEffect(Unit) { activity.intent?.removeExtra("open_reply") }
+    val startOverlay = {
+        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else activity.startOverlay()
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(activity)) startOverlay()
+        else activity.overlayError = "Разрешение поверх приложений не выдано. Кнопка не запущена."
+    }
+    var tab by rememberSaveable { mutableIntStateOf(if (activity.replyRequest > 0) 2 else 0) }
+    LaunchedEffect(activity.replyRequest) { if (activity.replyRequest > 0) tab = 2 }
     var dossiers by remember { mutableStateOf(store.dossiers()) }
     var humor by remember { mutableFloatStateOf(store.value("humor", 100).toFloat()) }
     var flirt by remember { mutableFloatStateOf(store.value("flirt", 100).toFloat()) }
     var bold by remember { mutableFloatStateOf(store.value("bold", 100).toFloat()) }
     var romance by remember { mutableFloatStateOf(store.value("romance", 60).toFloat()) }
     val tabs = listOf("Главная", "Досье", "Ответ", "Характер")
-    var quickOpen by remember { mutableStateOf(false) }
-    var quickContext by remember { mutableStateOf("") }
+    var quickContext by rememberSaveable { mutableStateOf("") }
     MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, onPrimary = Color.White, background = Void, surface = Graphite, onSurface = Pale, onBackground = Pale)) {
         Scaffold(
             containerColor = Void,
-            floatingActionButton = {
-                if (tab != 2) {
-                    FloatingActionButton(onClick = { quickOpen = true }, containerColor = Crimson, contentColor = Color.White, shape = CircleShape) {
-                        Text("✦", fontSize = 26.sp)
-                    }
-                }
-            },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF141418), tonalElevation = 0.dp) {
                     tabs.forEachIndexed { index, label ->
@@ -124,15 +155,18 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                     0 -> {
                         HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
                         SectionCard("ПЛАВАЮЩАЯ КНОПКА 13TH") {
-                            Text("Открывай быстрые действия поверх других приложений.", color = Muted, fontSize = 14.sp)
+                            Text("Нажми ✦ для меню, удерживай для анализа. Android запросит разрешение поверх приложений и уведомления.", color = Muted, fontSize = 14.sp)
+                            Text(if (OverlayService.running) {
+                                if (OverlayService.visible) "Кнопка активна" else "Кнопка скрыта · можно показать снова"
+                            } else "Кнопка отключена", color = Pale)
+                            activity.overlayError?.let { Text(it, color = Crimson, fontSize = 13.sp) }
                             Button(onClick = {
                                 if (Settings.canDrawOverlays(activity)) {
-                                    overlayEnabled = true
-                                    activity.startService(Intent(activity, OverlayService::class.java))
+                                    startOverlay()
                                 } else {
                                     permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("ВКЛЮЧИТЬ КНОПКУ ✦") }
+                            }, modifier = Modifier.fillMaxWidth()) { Text(if (OverlayService.running) "ПОКАЗАТЬ КНОПКУ ✦" else "ВКЛЮЧИТЬ КНОПКУ ✦") }
                             OutlinedButton(onClick = {
                                 activity.stopService(Intent(activity, OverlayService::class.java))
                             }, modifier = Modifier.fillMaxWidth()) { Text("ВЫКЛЮЧИТЬ КНОПКУ") }
@@ -153,25 +187,6 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                 }
                 Spacer(Modifier.height(20.dp))
             }
-        }
-        if (quickOpen) {
-            AlertDialog(
-                onDismissRequest = { quickOpen = false },
-                title = { Text("Быстрый анализ · 13TH") },
-                text = {
-                    OutlinedTextField(
-                        value = quickContext,
-                        onValueChange = { quickContext = it },
-                        label = { Text("Вставь переписку") },
-                        minLines = 3,
-                        maxLines = 7
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { quickOpen = false; tab = 2 }) { Text("Открыть код ответа") }
-                },
-                dismissButton = { TextButton(onClick = { quickOpen = false }) { Text("Закрыть") } }
-            )
         }
     }
 }
