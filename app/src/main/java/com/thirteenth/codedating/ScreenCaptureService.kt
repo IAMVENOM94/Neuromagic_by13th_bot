@@ -60,25 +60,34 @@ class ScreenCaptureService : Service() {
             val width = max(1, (bounds.width() * ratio).toInt()); val height = max(1, (bounds.height() * ratio).toInt())
             val readyAt = SystemClock.uptimeMillis() + 3000
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also { source ->
-                source.setOnImageAvailableListener({ images ->
-                    if (captured) return@setOnImageAvailableListener
-                    val frame = images.acquireLatestImage() ?: return@setOnImageAvailableListener
-                    frame.use {
-                        if (SystemClock.uptimeMillis() < readyAt) return@use
-                        captured = true
-                        val plane = frame.planes[0]
-                        val paddedWidth = plane.rowStride / plane.pixelStride
-                        val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
-                        padded.copyPixelsFromBuffer(plane.buffer)
-                        val image = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
-                        if (image !== padded) padded.recycle()
-                        // Post release until Image.close() has returned.
-                        handler.post {
-                            releaseProjection(); handler.removeCallbacksAndMessages(null)
-                            ScreenInput.captured(this, image) { if (!destroyed) { resultNotification(); stopSelf() } }
+                val receive = ImageReader.OnImageAvailableListener { images ->
+                    if (captured || SystemClock.uptimeMillis() < readyAt || destroyed) return@OnImageAvailableListener
+                    try {
+                        val frame = images.acquireLatestImage() ?: return@OnImageAvailableListener
+                        frame.use {
+                            val plane = frame.planes[0]
+                            val paddedWidth = plane.rowStride / plane.pixelStride
+                            val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
+                            val image = try {
+                                padded.copyPixelsFromBuffer(plane.buffer)
+                                Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
+                            } catch (error: RuntimeException) { padded.recycle(); throw error }
+                            if (image !== padded) padded.recycle()
+                            captured = true
+                            // Post release until Image.close() has returned.
+                            handler.post {
+                                releaseProjection(); handler.removeCallbacksAndMessages(null)
+                                ScreenInput.captured(this, image) { if (!destroyed) { resultNotification(); stopSelf() } }
+                            }
                         }
+                    } catch (_: RuntimeException) {
+                        ScreenInput.error("Не удалось прочитать кадр. Попробуй галерею или ручной ввод."); stopSelf()
                     }
-                }, handler)
+                }
+                source.setOnImageAvailableListener(receive, handler)
+                // Static screens may produce no further frame notifications.
+                // Keep the latest queued frame, then explicitly consume it once.
+                handler.postDelayed({ if (!captured && reader === source) receive.onImageAvailable(source) }, 3000)
             }
             display = projection!!.createVirtualDisplay("13TH one frame", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, handler)

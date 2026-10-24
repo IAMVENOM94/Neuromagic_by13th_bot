@@ -37,7 +37,10 @@ object ScreenInput {
         worker.execute {
             val result = runCatching {
                 val bitmap = source()
-                try { LocalOcr.recognize(context.applicationContext, bitmap) } finally { bitmap.recycle() }
+                try {
+                    if (ticket != generation.get()) ConversationDraft()
+                    else LocalOcr.recognize(context.applicationContext, bitmap)
+                } finally { bitmap.recycle() }
             }
             main.post {
                 if (ticket == generation.get()) {
