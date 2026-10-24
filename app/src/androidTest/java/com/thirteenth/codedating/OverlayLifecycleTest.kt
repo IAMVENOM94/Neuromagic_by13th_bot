@@ -58,8 +58,18 @@ class OverlayLifecycleTest {
         bubble()
     }
 
-    private fun bubble(): UiObject2 = device.wait(Until.findObject(bubbleSelector), 8000)
-        ?: throw AssertionError("Overlay did not appear")
+    private fun bubble(): UiObject2 {
+        val result = device.wait(Until.findObject(bubbleSelector), 8000)
+        if (result != null) return result
+        val directory = File(context.getExternalFilesDir(null), "qa").apply { mkdirs() }
+        device.takeScreenshot(File(directory, "missing-overlay.png"))
+        device.dumpWindowHierarchy(File(directory, "missing-overlay.xml"))
+        File(directory, "missing-overlay-windows.txt").writeText(
+            "running=${OverlayService.running}, visible=${OverlayService.visible}\n" +
+                device.executeShellCommand("dumpsys window windows")
+        )
+        throw AssertionError("Overlay did not appear")
+    }
 
     private fun clickMenu(label: String) {
         bubble().click()
