@@ -50,7 +50,7 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION")
             val consent = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("consent", Intent::class.java)
                 else intent?.getParcelableExtra<Intent>("consent")
-            require(consent != null && intent.getIntExtra("result", Activity.RESULT_CANCELED) == Activity.RESULT_OK)
+            require(consent != null && intent?.getIntExtra("result", Activity.RESULT_CANCELED) == Activity.RESULT_OK)
             ScreenInput.beginCapture()
             projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent)
             projection!!.registerCallback(callback, handler)

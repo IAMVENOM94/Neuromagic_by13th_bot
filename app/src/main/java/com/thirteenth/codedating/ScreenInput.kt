@@ -65,7 +65,7 @@ object ScreenInput {
         while (max(options.outWidth, options.outHeight) / sample > 2400) sample *= 2
         options.inJustDecodeBounds = false; options.inSampleSize = sample; options.inPreferredConfig = Bitmap.Config.ARGB_8888
         return context.contentResolver.openInputStream(uri).use {
-            BitmapFactory.decodeStream(it, null, options) ?: error("Unsupported image")
+            BitmapFactory.decodeStream(it, null, options) ?: throw IllegalArgumentException("Unsupported image")
         }
     }
 }
