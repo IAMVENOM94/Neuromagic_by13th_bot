@@ -180,7 +180,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                         dossiers = it
                         store.saveDossiers(it)
                     })
-                    2 -> ReplyContent(bold, quickContext, onContextChange = { quickContext = it })
+                    2 -> ReplyContent(activity, bold, quickContext, onContextChange = { quickContext = it })
                     3 -> CharacterContent(
                         humor, flirt, bold, romance,
                         onHumor = { humor = it; store.saveValue("humor", it.toInt()) },
@@ -211,7 +211,7 @@ private fun HomeContent(count: Int, onDossiers: () -> Unit, onReply: () -> Unit)
     Text("Интеллект. Харизма. Искусство диалога.", color = Muted)
     SectionCard("SMART SCREEN ENGINE") {
         Text("Анализировать переписку", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Вставь диалог вручную. Распознавание экрана появится позже.", color = Muted, fontSize = 14.sp)
+        Text("Распознай экран или снимок из галереи, проверь текст и авторов. Можно вставить диалог вручную.", color = Muted, fontSize = 14.sp)
         Button(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("ОТКРЫТЬ КОД ОТВЕТА") }
     }
     SectionCard("ТВОЁ ХРАНИЛИЩЕ") {
@@ -277,9 +277,10 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 }
 
 @Composable
-private fun ReplyContent(defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
+private fun ReplyContent(activity: MainActivity, defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
     var intensity by remember(defaultBold) { mutableFloatStateOf(defaultBold) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    ScreenInputContent(activity, context, onContextChange)
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
         OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
     }
