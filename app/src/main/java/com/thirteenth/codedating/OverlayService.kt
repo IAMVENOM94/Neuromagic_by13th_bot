@@ -180,7 +180,11 @@ class OverlayService : Service() {
                     } else if (!held) button.performClick()
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> { cancelLongPress(); savePosition(layout); true }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelLongPress(); savePosition(layout)
+                    if (moved) refreshLegacyWindow(window, layout)
+                    true
+                }
                 else -> false
             }
         }
