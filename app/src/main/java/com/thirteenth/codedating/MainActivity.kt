@@ -86,6 +86,10 @@ class MainActivity : ComponentActivity() {
 
     fun startOverlay() {
         overlayError = null
+        if (!Settings.canDrawOverlays(this)) {
+            overlayError = "Сначала разреши показ поверх других приложений."
+            return
+        }
         try {
             startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.SHOW))
         } catch (_: RuntimeException) {

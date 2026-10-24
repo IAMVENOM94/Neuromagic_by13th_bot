@@ -14,7 +14,11 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class OverlayLifecycleTest {
@@ -24,6 +28,15 @@ class OverlayLifecycleTest {
     private val pkg = context.packageName
     private var scenario: ActivityScenario<MainActivity>? = null
     private val bubbleSelector = By.desc(OverlayService.BUBBLE_DESCRIPTION)
+
+    @get:Rule val diagnostics = object : TestWatcher() {
+        override fun failed(error: Throwable, description: Description) {
+            val directory = File(context.getExternalFilesDir(null), "qa").apply { mkdirs() }
+            runCatching { device.takeScreenshot(File(directory, "${description.methodName}.png")) }
+            runCatching { device.dumpWindowHierarchy(File(directory, "${description.methodName}.xml")) }
+            runCatching { File(directory, "${description.methodName}-windows.txt").writeText(device.executeShellCommand("dumpsys window windows")) }
+        }
+    }
 
     @Before fun prepare() {
         context.stopService(Intent(context, OverlayService::class.java))
@@ -118,7 +131,7 @@ class OverlayLifecycleTest {
     @Test fun longPressOpensReplyInAlreadyRunningActivity() {
         start(); device.pressHome()
         val rect = bubble().visibleBounds
-        device.swipe(rect.centerX(), rect.centerY(), rect.centerX(), rect.centerY(), 100)
+        device.swipe(rect.centerX(), rect.centerY(), rect.centerX(), rect.centerY(), 150)
         assertTrue(device.wait(Until.hasObject(By.text("КОД ОТВЕТА")), 8000))
         assertFalse(device.hasObject(By.text("Открыть анализ")))
     }

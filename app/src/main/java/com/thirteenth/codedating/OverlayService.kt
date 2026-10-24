@@ -63,10 +63,6 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null || intent.action == STOP || !Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         try {
             if (!foreground) {
                 if (Build.VERSION.SDK_INT >= 34) {
@@ -74,6 +70,12 @@ class OverlayService : Service() {
                 } else startForeground(NOTIFICATION_ID, notification())
                 foreground = true
                 running = true
+            }
+            // Even if permission was revoked between the tap and delivery, fulfil
+            // startForegroundService's contract before stopping the service.
+            if (intent == null || intent.action == STOP || !Settings.canDrawOverlays(this)) {
+                stopSelf()
+                return START_NOT_STICKY
             }
             when (intent.action) {
                 HIDE -> hideBubble()
@@ -106,12 +108,13 @@ class OverlayService : Service() {
         }
         val size = Point()
         manager.defaultDisplay.getSize(size)
-        return OverlayBounds(0, dp(24), size.x, size.y)
+        return OverlayBounds(0, 0, size.x, size.y - dp(24))
     }
 
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
         dp(width), dp(height), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            (if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN else 0),
         PixelFormat.TRANSLUCENT
     ).apply {
         @Suppress("RtlHardcoded")
