@@ -55,17 +55,17 @@ object IntelligenceSession {
         val selected = audio ?: return
         run({ client.transcribe(config, selected) }) { transcript = it }
     }
-    fun generate(config: BackendConfig, context: String, name: String, intensity: Int) {
+    fun generate(config: BackendConfig, context: String, name: String, intensity: Int, character: CharacterSettings) {
         val selectedImage = image
-        run({ replyClient.generate(config, context, name, intensity, selectedImage) }) { replies = it }
+        run({ replyClient.generate(config, context, name, intensity, selectedImage, character) }) { replies = it }
     }
     fun editReply(style: ReplyStyle, text: String) {
         if (busy) return
         replies = replies.map { if (it.style == style) it.copy(text = text.take(2500), explanation = null) else it }
     }
-    fun transform(config: BackendConfig, context: String, name: String, intensity: Int, selected: ReplyDraft, instruction: String?) {
+    fun transform(config: BackendConfig, context: String, name: String, intensity: Int, selected: ReplyDraft, instruction: String?, character: CharacterSettings) {
         val selectedImage = image
-        run({ replyClient.selected(config, context, name, intensity, selectedImage, selected, instruction) }) { result ->
+        run({ replyClient.selected(config, context, name, intensity, selectedImage, selected, instruction, character) }) { result ->
             replies = replies.map { if (it.style != selected.style) it else {
                 if (instruction == null) it.copy(explanation = result)
                 else it.copy(text = result, context = context, explanation = null)

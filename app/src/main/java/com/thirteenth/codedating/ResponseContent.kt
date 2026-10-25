@@ -14,8 +14,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ResponseContent(activity: MainActivity, config: BackendConfig, context: String, name: String, consent: Boolean, defaultIntensity: Float) {
-    var intensity by remember { mutableFloatStateOf(defaultIntensity.coerceIn(0f, 100f)) }
+fun ResponseContent(activity: MainActivity, config: BackendConfig, context: String, name: String, consent: Boolean, character: CharacterSettings) {
+    var intensity by remember { mutableFloatStateOf(50f) }
     val busy = IntelligenceSession.busy
     val ready = !busy && consent && context.isNotBlank() && context.length <= 25000 && runCatching { config.validate() }.isSuccess
     Card(Modifier.fillMaxWidth()) {
@@ -24,7 +24,8 @@ fun ResponseContent(activity: MainActivity, config: BackendConfig, context: Stri
             Text("Интенсивность: ${intensity.toInt()}%")
             CleanSlider(intensity, Modifier.testTag("reply-intensity")) { intensity = it }
             Text("0% — мягкая инициатива, 100% — более прямо и игриво. Уважение к границам сохраняется.", style = MaterialTheme.typography.bodySmall)
-            Button(enabled = ready, onClick = { IntelligenceSession.generate(config, context, name, intensity.toInt()) }, modifier = Modifier.fillMaxWidth()) { Text("СОЗДАТЬ ТРИ ОТВЕТА") }
+            Text("Характер: юмор ${character.humor} · флирт ${character.flirt} · смелость ${character.bold} · романтика ${character.romance}", style = MaterialTheme.typography.bodySmall)
+            Button(enabled = ready, onClick = { IntelligenceSession.generate(config, context, name, intensity.toInt(), character) }, modifier = Modifier.fillMaxWidth()) { Text("СОЗДАТЬ ТРИ ОТВЕТА") }
             if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Обрабатываю запрос…") }
             IntelligenceSession.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!consent) Text("Для генерации и переработки отметь согласие на передачу данных выше.", style = MaterialTheme.typography.bodySmall)
@@ -48,13 +49,13 @@ fun ResponseContent(activity: MainActivity, config: BackendConfig, context: Stri
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (instruction, label) ->
                             OutlinedButton(enabled = ready && reply.text.isNotBlank(), onClick = {
-                                IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, instruction)
+                                IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, instruction, character)
                             }, modifier = Modifier.weight(1f).testTag("reply-$instruction-${reply.style.wire}")) { Text(label) }
                         }
                     }
                 }
                 TextButton(enabled = ready && reply.text.isNotBlank(), onClick = {
-                    IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, null)
+                    IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, null, character)
                 }, modifier = Modifier.testTag("reply-explain-${reply.style.wire}")) { Text("Почему этот ответ?") }
                 reply.explanation?.let { Text(it, modifier = Modifier.testTag("reply-explanation-${reply.style.wire}")) }
             }

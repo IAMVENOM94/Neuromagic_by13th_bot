@@ -14,7 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun IntelligenceContent(activity: MainActivity, context: String, onContextChange: (String) -> Unit, defaultIntensity: Float = 50f) {
+fun IntelligenceContent(activity: MainActivity, context: String, onContextChange: (String) -> Unit, character: CharacterSettings) {
     val store = remember { BackendConfigStore(activity.applicationContext) }
     var config by remember { mutableStateOf(store.load()) }
     var showConnection by remember { mutableStateOf(false) }
@@ -92,7 +92,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
         }
     }
     IntelligenceSession.analysis?.let { AnalysisResult(it) }
-    ResponseContent(activity, config, context, ScreenInput.draft.name, consent, defaultIntensity)
+    ResponseContent(activity, config, context, ScreenInput.draft.name, consent, character)
 }
 
 @Composable

@@ -11,10 +11,11 @@ data class ReplyDraft(val style: ReplyStyle, val text: String, val context: Stri
 }
 
 class ReplyClient(private val http: IntelligenceClient = IntelligenceClient()) {
-    private fun payload(context: String, name: String, intensity: Int, image: ImageAttachment?): JSONObject {
+    private fun payload(context: String, name: String, intensity: Int, image: ImageAttachment?, character: CharacterSettings): JSONObject {
         require(context.isNotBlank() && context.length <= 25000 && intensity in 0..100)
         return JSONObject().put("schema_version", 1).put("consent_to_cloud", true).put("conversation", context)
             .put("contact_name", name.take(120)).put("intensity", intensity)
+            .put("character", JSONObject().put("humor", character.humor).put("flirt", character.flirt).put("bold", character.bold).put("romance", character.romance))
             .put("images", JSONArray().also { if (image != null) it.put(image.json()) })
     }
     private fun text(value: String) = value.trim().also { require(it.isNotEmpty() && it.length <= 2500) }
@@ -22,9 +23,9 @@ class ReplyClient(private val http: IntelligenceClient = IntelligenceClient()) {
         catch (error: BackendFailure) { throw error }
         catch (_: Exception) { throw BackendFailure("Неподходящий формат ответа. Черновики сохранены; проверь версию сервера.") }
 
-    fun generate(config: BackendConfig, context: String, name: String, intensity: Int, image: ImageAttachment?): List<ReplyDraft> {
+    fun generate(config: BackendConfig, context: String, name: String, intensity: Int, image: ImageAttachment?, character: CharacterSettings = CharacterSettings()): List<ReplyDraft> {
         config.validate()
-        val input = payload(context, name, intensity, image)
+        val input = payload(context, name, intensity, image, character)
         return parsed {
             val body = http.request(config, "/v1/replies/generate", input)
             require(body.getInt("schema_version") == 1)
@@ -35,9 +36,9 @@ class ReplyClient(private val http: IntelligenceClient = IntelligenceClient()) {
         }
     }
     fun selected(config: BackendConfig, context: String, name: String, intensity: Int, image: ImageAttachment?,
-        selected: ReplyDraft, instruction: String? = null): String {
+        selected: ReplyDraft, instruction: String? = null, character: CharacterSettings = CharacterSettings()): String {
         config.validate()
-        val input = payload(context, name, intensity, image).put("selected_style", selected.style.wire).put("selected_text", text(selected.text))
+        val input = payload(context, name, intensity, image, character).put("selected_style", selected.style.wire).put("selected_text", text(selected.text))
         if (instruction != null) {
             require(instruction in listOf("retry", "bolder", "gentler", "shorter", "humor"))
             input.put("instruction", instruction)

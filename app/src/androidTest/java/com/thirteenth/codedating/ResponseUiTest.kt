@@ -25,6 +25,8 @@ class ResponseUiTest {
     @Test fun consentGenerateEditRewriteExplainAndCopyPreserveUserControl() {
         val store = BackendConfigStore(context)
         val previous = store.load()
+        val prefs = context.getSharedPreferences("13th_private_v1", 0)
+        val previousCharacter = listOf("humor", "flirt", "bold", "romance").associateWith { if (prefs.contains(it)) prefs.getInt(it, 50) else null }
         var activity: MainActivity? = null
         IntelligenceClientTest.Server(200, ReplyClientTest.FIXTURE, 3).use { server ->
             try {
@@ -37,21 +39,39 @@ class ResponseUiTest {
                 activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); putExtra("open_reply", true)
                 }) as MainActivity
+                compose.onNodeWithText("Характер").performClick()
+                compose.onNodeWithText("Спокойный").performScrollTo().performClick()
+                compose.onNodeWithTag("character-Юмор").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(33f) }
+                compose.onNodeWithText("Выбран: Свои настройки").assertExists()
+                instrumentation.runOnMainSync { activity?.finishAndRemoveTask() }
+                compose.waitForIdle()
+                activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); putExtra("open_reply", true)
+                }) as MainActivity
                 compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Она: Хочу погулять в субботу")
                 compose.onNodeWithText("СОЗДАТЬ ТРИ ОТВЕТА").performScrollTo().assertIsNotEnabled()
                 assertEquals(0, server.requestCount)
                 compose.onNode(isToggleable()).performScrollTo().performClick()
                 compose.onNodeWithTag("reply-intensity").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(37f) }
                 compose.onNodeWithText("СОЗДАТЬ ТРИ ОТВЕТА").performScrollTo().performClick()
-                assertEquals(37, JSONObject(server.received().body).getInt("intensity"))
+                val generated = JSONObject(server.received().body)
+                assertEquals(37, generated.getInt("intensity"))
+                fun assertCharacter(payload: JSONObject) {
+                    val character = payload.getJSONObject("character")
+                    assertEquals(33, character.getInt("humor")); assertEquals(10, character.getInt("flirt"))
+                    assertEquals(25, character.getInt("bold")); assertEquals(15, character.getInt("romance"))
+                }
+                assertCharacter(generated)
                 compose.waitUntil(10000) { IntelligenceSession.replies.size == 3 }
                 compose.onNodeWithTag("reply-editor-natural").performScrollTo().performTextReplacement("Мой ответ перед переработкой")
                 compose.onNodeWithTag("reply-shorter-natural").performScrollTo().performClick()
                 val rewrite = JSONObject(server.received().body)
                 assertEquals("Мой ответ перед переработкой", rewrite.getString("selected_text"))
+                assertCharacter(rewrite)
                 compose.waitUntil(10000) { IntelligenceSession.replies.first().text == "Прогуляемся в субботу?" }
                 compose.onNodeWithTag("reply-explain-natural").performScrollTo().performClick()
-                assertTrue(server.received().line.contains("/v1/replies/explain"))
+                val explanation = server.received()
+                assertTrue(explanation.line.contains("/v1/replies/explain")); assertCharacter(JSONObject(explanation.body))
                 compose.waitUntil(10000) { IntelligenceSession.replies.first().explanation != null }
                 compose.onNodeWithTag("reply-explanation-natural").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithTag("reply-copy-natural").performScrollTo().performClick()
@@ -71,6 +91,9 @@ class ResponseUiTest {
                 instrumentation.runOnMainSync {
                     activity?.finishAndRemoveTask()
                     if (previous.url.isNotBlank() && previous.token.isNotBlank()) store.save(previous) else store.clear()
+                    val editor = prefs.edit()
+                    previousCharacter.forEach { (key, value) -> if (value == null) editor.remove(key) else editor.putInt(key, value) }
+                    editor.commit()
                     IntelligenceSession.clear(); ScreenInput.clear()
                 }
                 device.unfreezeRotation()

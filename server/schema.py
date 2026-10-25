@@ -114,8 +114,16 @@ class TranscriptResponse(StrictModel):
     limitation: str = "Автоматическая расшифровка может ошибаться. Проверь текст и автора; интонация и эмоции по расшифровке не устанавливаются."
 
 
+class CharacterSettings(StrictModel):
+    humor: int = Field(ge=0, le=100, default=50)
+    flirt: int = Field(ge=0, le=100, default=50)
+    bold: int = Field(ge=0, le=100, default=50)
+    romance: int = Field(ge=0, le=100, default=50)
+
+
 class ReplyRequest(AnalyzeRequest):
     intensity: int = Field(ge=0, le=100, default=50)
+    character: CharacterSettings = Field(default_factory=CharacterSettings)
 
 
 class SelectedReplyRequest(ReplyRequest):

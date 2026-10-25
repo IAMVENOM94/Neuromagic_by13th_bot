@@ -9,7 +9,8 @@ from server.schema import ReplyVariants
 
 TOKEN = "reply-test-token-" + "x" * 40
 HEADERS = {"Authorization": "Bearer " + TOKEN}
-PAYLOAD = {"schema_version": 1, "consent_to_cloud": True, "conversation": "Она: В субботу хочу погулять у реки 🙂", "intensity": 35}
+PAYLOAD = {"schema_version": 1, "consent_to_cloud": True, "conversation": "Она: В субботу хочу погулять у реки 🙂", "intensity": 35,
+    "character": {"humor": 23, "flirt": 48, "bold": 71, "romance": 32}}
 VARIANTS = {"natural": "Я тоже люблю набережную. В какое время собираешься?", "charismatic": "Набережная зовёт? Готов составить компанию и проверить местный кофе 🙂", "bold": "Давай прогуляемся вместе в субботу. Как тебе в три?"}
 
 
@@ -47,6 +48,7 @@ def test_real_sdk_three_variants_rewrite_and_explanation_contract():
     for body in seen:
         data = json.loads(body["input"][0]["content"][0]["text"])
         assert data["conversation"] == PAYLOAD["conversation"] and data["intensity"] == 35
+        assert data["character"] == PAYLOAD["character"]
         assert body["store"] is False and body["text"]["format"]["strict"] is True and not body.get("tools")
     assert json.loads(seen[1]["input"][0]["content"][0]["text"])["selected_text"].startswith("Моя правка")
     assert len(seen) == 7
@@ -57,6 +59,7 @@ def test_real_sdk_three_variants_rewrite_and_explanation_contract():
     ("rewrite", {"selected_style": "bold", "selected_text": " ", "instruction": "shorter"}),
     ("rewrite", {"selected_style": "bold", "selected_text": "private-content", "instruction": "send_message"}),
     ("explain", {"selected_style": "unknown", "selected_text": "private-content"}),
+    *[("generate", {"character": {field: 101}}) for field in ("humor", "flirt", "bold", "romance")],
 ])
 def test_reply_validation_and_auth_prevent_provider_calls(path, change):
     seen = []

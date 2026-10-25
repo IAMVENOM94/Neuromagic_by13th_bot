@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,8 +56,12 @@ private class LocalStore(context: Context) {
         items.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("notes", it.notes)) }
         prefs.edit().putString("dossiers", arr.toString()).apply()
     }
-    fun value(key: String, default: Int) = prefs.getInt(key, default)
+    fun value(key: String, default: Int) = prefs.getInt(key, default).coerceIn(0, 100)
     fun saveValue(key: String, value: Int) { prefs.edit().putInt(key, value).apply() }
+    fun saveCharacter(character: CharacterSettings) {
+        prefs.edit().putInt("humor", character.humor).putInt("flirt", character.flirt)
+            .putInt("bold", character.bold).putInt("romance", character.romance).apply()
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -180,13 +185,17 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                         dossiers = it
                         store.saveDossiers(it)
                     })
-                    2 -> ReplyContent(activity, bold, quickContext, onContextChange = { quickContext = it })
+                    2 -> ReplyContent(activity, CharacterSettings(humor.toInt(), flirt.toInt(), bold.toInt(), romance.toInt()), quickContext, onContextChange = { quickContext = it })
                     3 -> CharacterContent(
                         humor, flirt, bold, romance,
                         onHumor = { humor = it; store.saveValue("humor", it.toInt()) },
                         onFlirt = { flirt = it; store.saveValue("flirt", it.toInt()) },
                         onBold = { bold = it; store.saveValue("bold", it.toInt()) },
-                        onRomance = { romance = it; store.saveValue("romance", it.toInt()) }
+                        onRomance = { romance = it; store.saveValue("romance", it.toInt()) },
+                        onPreset = {
+                            humor = it.humor.toFloat(); flirt = it.flirt.toFloat(); bold = it.bold.toFloat(); romance = it.romance.toFloat()
+                            store.saveCharacter(it)
+                        }
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -277,7 +286,7 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 }
 
 @Composable
-private fun ReplyContent(activity: MainActivity, defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
+private fun ReplyContent(activity: MainActivity, character: CharacterSettings, context: String, onContextChange: (String) -> Unit) {
     val contextStore = remember { PrivateTextStore(activity.applicationContext) }
     var contextStatus by remember { mutableStateOf<String?>(null) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -297,21 +306,32 @@ private fun ReplyContent(activity: MainActivity, defaultBold: Float, context: St
         TextButton(onClick = { contextStore.clear(); contextStatus = "Сохранённый контекст удалён. Поле ввода не изменено." }) { Text("УДАЛИТЬ СОХРАНЁННЫЙ КОНТЕКСТ") }
         contextStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
-    IntelligenceContent(activity, context, onContextChange, defaultBold)
+    IntelligenceContent(activity, context, onContextChange, character)
 }
 
 @Composable
 private fun CharacterContent(
     humor: Float, flirt: Float, bold: Float, romance: Float,
-    onHumor: (Float) -> Unit, onFlirt: (Float) -> Unit, onBold: (Float) -> Unit, onRomance: (Float) -> Unit
+    onHumor: (Float) -> Unit, onFlirt: (Float) -> Unit, onBold: (Float) -> Unit, onRomance: (Float) -> Unit,
+    onPreset: (CharacterSettings) -> Unit
 ) {
     Text("ХАРАКТЕР", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Настройки сохраняются на этом устройстве.", color = Muted)
+    val current = CharacterSettings(humor.toInt(), flirt.toInt(), bold.toInt(), romance.toInt())
+    SectionCard("ПРЕСЕТЫ") {
+        Text("Выбран: ${CharacterPresets.firstOrNull { it.settings == current }?.label ?: "Свои настройки"}")
+        CharacterPresets.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { preset -> OutlinedButton(onClick = { onPreset(preset.settings) }, modifier = Modifier.weight(1f)) { Text(preset.label) } }
+            }
+        }
+    }
     SectionCard("ТВОЙ СТИЛЬ 13TH") {
         StyleSlider("Юмор", humor, onHumor)
         StyleSlider("Флирт", flirt, onFlirt)
         StyleSlider("Смелость", bold, onBold)
         StyleSlider("Романтика", romance, onRomance)
+        Text("0% отключает черту, 100% усиливает её. Смелость — степень инициативы. Даже максимум сохраняет право собеседницы отказаться. Настройки действуют при следующей генерации или переработке.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
     SectionCard("ПРАВИЛА АГЕНТА") {
         Text("Три разных варианта ответа · короткие сообщения · финальная отправка только пользователем.", color = Pale, fontSize = 14.sp)
@@ -326,7 +346,7 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
             Text(label, color = Pale)
             Text("${value.toInt()}%", color = Crimson, fontWeight = FontWeight.Bold)
         }
-        CleanSlider(value, onChange = onChange)
+        CleanSlider(value, Modifier.testTag("character-$label"), onChange = onChange)
     }
 }
 
