@@ -2,7 +2,7 @@ package com.thirteenth.codedating
 
 import android.content.Context
 import android.graphics.*
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONObject

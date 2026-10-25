@@ -5,7 +5,10 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -15,23 +18,9 @@ class IntelligenceUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
+    @get:Rule val compose = createEmptyComposeRule()
 
-    private fun findText(text: String): UiObject2 {
-        for (direction in listOf(Direction.DOWN, Direction.UP)) {
-            for (step in 0 until 10) {
-                device.findObject(By.text(text))?.let { return it }
-                // Compose can omit TYPE_VIEW_SCROLLED while its content moves.
-                // Swipe in the outer padding, away from nested text editors.
-                val x = (context.resources.displayMetrics.density * 10).toInt()
-                val top = (device.displayHeight * .28f).toInt()
-                val bottom = (device.displayHeight * .76f).toInt()
-                if (direction == Direction.DOWN) device.swipe(x, bottom, x, top, 100)
-                else device.swipe(x, top, x, bottom, 100)
-                device.waitForIdle()
-            }
-        }
-        throw AssertionError("Intelligence control missing: $text")
-    }
+    private fun findText(text: String) = compose.onNodeWithText(text).performScrollTo()
     @Test fun cloudRequestRequiresConsentAndRendersHypothesesFromServerResponse() {
         val fixture = instrumentation.context.assets.open("analysis-response.example.json").bufferedReader().use { it.readText() }
         val store = BackendConfigStore(context)
@@ -48,25 +37,13 @@ class IntelligenceUiTest {
                 activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); putExtra("open_reply", true)
                 }) as MainActivity
-                assertTrue(device.wait(Until.hasObject(By.text("КОД ОТВЕТА")), 8000))
-                findText("КОНТЕКСТ ДИАЛОГА")
-                var input = device.findObject(By.clazz("android.widget.EditText"))
-                for (step in 0 until 4) {
-                    if (input != null) break
-                    device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .3f)
-                    input = device.findObject(By.clazz("android.widget.EditText"))
-                }
-                assertNotNull(input)
-                input!!.click(); input.text = "Она: Как прошёл день? 🙂"
-                device.waitForIdle(); device.pressBack()
-                assertFalse(findText("АНАЛИЗИРОВАТЬ ДИАЛОГ").isEnabled)
+                compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Она: Как прошёл день? 🙂")
+                findText("АНАЛИЗИРОВАТЬ ДИАЛОГ").assertIsNotEnabled()
                 assertEquals(0, server.requestCount)
-                findText("Разрешаю передать подтверждённый текст и выбранные вложения моему серверу и OpenAI для этого запроса.")
-                val consent = device.findObject(By.clazz("android.widget.CheckBox"))
-                assertNotNull(consent); consent!!.click()
+                compose.onNode(isToggleable()).performScrollTo().assertIsOff().performClick().assertIsOn()
                 val analyze = findText("АНАЛИЗИРОВАТЬ ДИАЛОГ")
-                assertTrue(analyze.isEnabled); analyze.click()
-                assertTrue(server.received().body.contains("consent_to_cloud"))
+                analyze.assertIsEnabled().performClick()
+                assertTrue(org.json.JSONObject(server.received().body).getBoolean("consent_to_cloud"))
                 val deadline = SystemClock.uptimeMillis() + 10000
                 var complete = false
                 while (!complete && SystemClock.uptimeMillis() < deadline) {
@@ -74,9 +51,9 @@ class IntelligenceUiTest {
                     SystemClock.sleep(100)
                 }
                 assertTrue("UI request did not produce a parsed analysis", complete)
-                assertNotNull(findText("РЕЗУЛЬТАТ АНАЛИЗА"))
-                assertNotNull(findText("Тон: гипотезы"))
-                assertNotNull(findText("Заинтересованность: гипотезы"))
+                findText("РЕЗУЛЬТАТ АНАЛИЗА").assertIsDisplayed()
+                findText("Тон: гипотезы").assertIsDisplayed()
+                findText("Заинтересованность: гипотезы").assertIsDisplayed()
                 assertEquals(1, server.requestCount)
             } catch (failure: Throwable) {
                 val directory = File(context.getExternalFilesDir(null), "qa").apply { mkdirs() }

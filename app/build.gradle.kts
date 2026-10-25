@@ -21,6 +21,7 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir("../server/contract")
 }
 dependencies {
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -34,4 +35,6 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

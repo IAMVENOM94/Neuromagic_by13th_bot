@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -17,6 +19,7 @@ class ConversationReviewTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
     private var activity: MainActivity? = null
+    @get:Rule val compose = createEmptyComposeRule()
 
     @get:Rule val diagnostics = object : TestWatcher() {
         override fun failed(error: Throwable, description: Description) {
@@ -31,17 +34,7 @@ class ConversationReviewTest {
     private fun cleanup() {
         instrumentation.runOnMainSync { ScreenInput.clear(); activity?.finishAndRemoveTask() }
     }
-    private fun findText(text: String): UiObject2 {
-        device.waitForIdle()
-        for (direction in listOf(Direction.UP, Direction.DOWN)) {
-            repeat(10) {
-                device.findObject(By.text(text))?.let { return it }
-                device.findObject(By.scrollable(true))?.scroll(direction, .65f)
-                device.waitForIdle()
-            }
-        }
-        throw AssertionError("Review control missing: $text")
-    }
+    private fun findText(text: String) = compose.onNodeWithText(text).performScrollTo()
     @Test fun userCanCorrectTextAndAuthorBeforeApplyingConversation() {
         device.wakeUp(); device.pressBack(); device.pressHome()
         context.stopService(Intent(context, OverlayService::class.java))
@@ -53,14 +46,13 @@ class ConversationReviewTest {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); putExtra("open_reply", true)
         }) as MainActivity
         val input = findText("Старый текст")
-        input.click(); input.text = "Исправлено вручную"
-        device.pressBack()
-        findText("1. Собеседница").click()
+        input.performTextReplacement("Исправлено вручную")
+        findText("1. Собеседница").performClick()
         instrumentation.runOnMainSync {
             assertEquals("Исправлено вручную", ScreenInput.draft.messages.single().text)
             assertEquals(Speaker.OUTGOING, ScreenInput.draft.messages.single().speaker)
         }
-        findText("ПРИМЕНИТЬ ИСПРАВЛЕННЫЙ ДИАЛОГ").click()
-        assertNotNull(findText("Я: Исправлено вручную"))
+        findText("ПРИМЕНИТЬ ИСПРАВЛЕННЫЙ ДИАЛОГ").performClick()
+        findText("Я: Исправлено вручную").assertIsDisplayed()
     }
 }
