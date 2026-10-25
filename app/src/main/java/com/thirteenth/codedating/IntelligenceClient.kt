@@ -67,7 +67,7 @@ class IntelligenceClient {
         return response.getString("text").also { require(it.isNotBlank() && it.length <= 25000) }
     }
 
-    private fun request(config: BackendConfig, path: String, payload: JSONObject?): JSONObject {
+    internal fun request(config: BackendConfig, path: String, payload: JSONObject?): JSONObject {
         val validated = config.validate()
         val connection = URL(validated.url + path).openConnection() as HttpURLConnection
         try {

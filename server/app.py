@@ -15,7 +15,8 @@ from openai import AsyncOpenAI, APIConnectionError, APITimeoutError, APIStatusEr
 from pydantic import ValidationError
 
 from .provider import OpenAIProvider, ProviderRefusal, InvalidProviderResponse
-from .schema import AnalyzeRequest, AudioRequest, AnalysisResponse, TranscriptResponse
+from .schema import (AnalyzeRequest, AudioRequest, AnalysisResponse, TranscriptResponse,
+    ReplyRequest, SelectedReplyRequest, RewriteRequest, RepliesResponse, RewriteResponse, ExplanationResponse)
 
 MAX_BODY = 12 * 1024 * 1024
 
@@ -172,6 +173,21 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     async def transcribe(payload: AudioRequest):
         text = await run_provider(lambda: app.state.provider.transcribe(payload))
         return TranscriptResponse(text=text)
+
+    @app.post("/v1/replies/generate", dependencies=[Depends(authorize)], response_model=RepliesResponse)
+    async def generate(payload: ReplyRequest):
+        variants = await run_provider(lambda: app.state.provider.generate(payload))
+        return RepliesResponse(variants=variants)
+
+    @app.post("/v1/replies/rewrite", dependencies=[Depends(authorize)], response_model=RewriteResponse)
+    async def rewrite(payload: RewriteRequest):
+        result = await run_provider(lambda: app.state.provider.rewrite(payload))
+        return RewriteResponse(text=result.text)
+
+    @app.post("/v1/replies/explain", dependencies=[Depends(authorize)], response_model=ExplanationResponse)
+    async def explain(payload: SelectedReplyRequest):
+        result = await run_provider(lambda: app.state.provider.explain(payload))
+        return ExplanationResponse(explanation=result.explanation)
 
     return app
 

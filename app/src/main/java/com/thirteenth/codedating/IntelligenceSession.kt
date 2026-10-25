@@ -16,9 +16,11 @@ object IntelligenceSession {
     var image by mutableStateOf<ImageAttachment?>(null)
     var audio by mutableStateOf<AudioAttachment?>(null)
     var transcript by mutableStateOf("")
+    var replies by mutableStateOf<List<ReplyDraft>>(emptyList()); private set
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val client = IntelligenceClient()
+    private val replyClient = ReplyClient(client)
 
     private fun <T> run(task: () -> T, complete: (T) -> Unit) {
         if (busy) return
@@ -53,8 +55,25 @@ object IntelligenceSession {
         val selected = audio ?: return
         run({ client.transcribe(config, selected) }) { transcript = it }
     }
+    fun generate(config: BackendConfig, context: String, name: String, intensity: Int) {
+        val selectedImage = image
+        run({ replyClient.generate(config, context, name, intensity, selectedImage) }) { replies = it }
+    }
+    fun editReply(style: ReplyStyle, text: String) {
+        if (busy) return
+        replies = replies.map { if (it.style == style) it.copy(text = text.take(2500), explanation = null) else it }
+    }
+    fun transform(config: BackendConfig, context: String, name: String, intensity: Int, selected: ReplyDraft, instruction: String?) {
+        val selectedImage = image
+        run({ replyClient.selected(config, context, name, intensity, selectedImage, selected, instruction) }) { result ->
+            replies = replies.map { if (it.style != selected.style) it else {
+                if (instruction == null) it.copy(explanation = result)
+                else it.copy(text = result, context = context, explanation = null)
+            } }
+        }
+    }
     fun clear() {
         if (busy) return
-        image = null; audio = null; transcript = ""; analysis = null; error = null; status = null
+        image = null; audio = null; transcript = ""; analysis = null; replies = emptyList(); error = null; status = null
     }
 }

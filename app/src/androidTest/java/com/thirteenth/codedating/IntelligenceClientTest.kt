@@ -11,6 +11,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.LinkedBlockingQueue
 
 /** Real device HTTP stack against a loopback-only test server, never a live model. */
 @RunWith(AndroidJUnit4::class)
@@ -19,13 +20,15 @@ class IntelligenceClientTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val fixture get() = InstrumentationRegistry.getInstrumentation().context.assets.open("analysis-response.example.json").bufferedReader().use { it.readText() }
 
-    class Server(private val status: Int, private val body: String) : Closeable {
+    class Server(private val status: Int, private val body: String, maxRequests: Int = 1) : Closeable {
         private val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val worker = Executors.newSingleThreadExecutor()
         val origin = "http://127.0.0.1:${socket.localPort}"
         @Volatile var requestCount = 0; private set
         data class Request(val line: String, val headers: Map<String, String>, val body: String)
-        private val result = worker.submit<Request> {
+        private val result = LinkedBlockingQueue<Request>()
+        private val job = worker.submit {
+            repeat(maxRequests) {
             socket.accept().use { connection ->
                 requestCount++
                 connection.soTimeout = 5000
@@ -54,10 +57,11 @@ class IntelligenceClientTest {
                     out.write("HTTP/1.1 $status Test\r\nContent-Type: application/json\r\nContent-Length: ${response.size}\r\nConnection: close\r\nLocation: https://redirect-target.invalid\r\n\r\n".toByteArray())
                     out.write(response); out.flush()
                 }
-                Request(requestLine, headers, String(bytes, Charsets.UTF_8))
+                result.put(Request(requestLine, headers, String(bytes, Charsets.UTF_8)))
+            }
             }
         }
-        fun received(): Request = result.get(8, TimeUnit.SECONDS)
+        fun received(): Request = result.poll(8, TimeUnit.SECONDS) ?: throw AssertionError("HTTP request not received")
         override fun close() { socket.close(); worker.shutdownNow() }
     }
 

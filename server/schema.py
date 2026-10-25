@@ -112,3 +112,56 @@ class TranscriptResponse(StrictModel):
     schema_version: Literal[1] = 1
     text: str
     limitation: str = "Автоматическая расшифровка может ошибаться. Проверь текст и автора; интонация и эмоции по расшифровке не устанавливаются."
+
+
+class ReplyRequest(AnalyzeRequest):
+    intensity: int = Field(ge=0, le=100, default=50)
+
+
+class SelectedReplyRequest(ReplyRequest):
+    selected_style: Literal["natural", "charismatic", "bold"]
+    selected_text: str = Field(min_length=1, max_length=2500)
+
+    @model_validator(mode="after")
+    def selected_nonblank(self):
+        if not self.selected_text.strip():
+            raise ValueError("selected reply required")
+        return self
+
+
+class RewriteRequest(SelectedReplyRequest):
+    instruction: Literal["retry", "bolder", "gentler", "shorter", "humor"]
+
+
+class ReplyVariants(StrictModel):
+    natural: str = Field(min_length=1, max_length=2500)
+    charismatic: str = Field(min_length=1, max_length=2500)
+    bold: str = Field(min_length=1, max_length=2500)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        texts = [self.natural.strip(), self.charismatic.strip(), self.bold.strip()]
+        if not all(texts) or len({text.casefold() for text in texts}) != 3:
+            raise ValueError("three distinct replies required")
+        return self
+
+
+class ReplyText(StrictModel):
+    text: str = Field(min_length=1, max_length=2500)
+
+
+class ReplyExplanation(StrictModel):
+    explanation: str = Field(min_length=1, max_length=2500)
+
+
+class RepliesResponse(StrictModel):
+    schema_version: Literal[1] = 1
+    variants: ReplyVariants
+
+
+class RewriteResponse(ReplyText):
+    schema_version: Literal[1] = 1
+
+
+class ExplanationResponse(ReplyExplanation):
+    schema_version: Literal[1] = 1

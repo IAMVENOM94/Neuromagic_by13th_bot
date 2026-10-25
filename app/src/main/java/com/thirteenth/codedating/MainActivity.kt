@@ -278,18 +278,26 @@ private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Uni
 
 @Composable
 private fun ReplyContent(activity: MainActivity, defaultBold: Float, context: String, onContextChange: (String) -> Unit) {
-    var intensity by remember(defaultBold) { mutableFloatStateOf(defaultBold) }
+    val contextStore = remember { PrivateTextStore(activity.applicationContext) }
+    var contextStatus by remember { mutableStateOf<String?>(null) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     ScreenInputContent(activity, context, onContextChange)
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
         OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
+        Text("Сохраняется только по нажатию, зашифрованно на этом устройстве.", style = MaterialTheme.typography.bodySmall)
+        TextButton(enabled = context.isNotBlank() && context.length <= 25000, onClick = {
+            contextStatus = runCatching { contextStore.save(context); "Контекст сохранён зашифрованно." }.getOrDefault("Не удалось сохранить контекст.")
+        }) { Text("СОХРАНИТЬ КОНТЕКСТ") }
+        TextButton(onClick = {
+            runCatching { contextStore.load() }.fold(onSuccess = { saved ->
+                if (saved.isNotEmpty()) { onContextChange(saved); contextStatus = "Сохранённый контекст восстановлен." }
+                else contextStatus = "Сохранённого контекста пока нет."
+            }, onFailure = { contextStatus = "Сохранённый контекст не удалось расшифровать. Файл не удалён; текущий текст сохранён." })
+        }) { Text("ВОССТАНОВИТЬ КОНТЕКСТ") }
+        TextButton(onClick = { contextStore.clear(); contextStatus = "Сохранённый контекст удалён. Поле ввода не изменено." }) { Text("УДАЛИТЬ СОХРАНЁННЫЙ КОНТЕКСТ") }
+        contextStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
-    IntelligenceContent(activity, context, onContextChange)
-    SectionCard("НАСТРОЙКА ПЕРЕРАБОТКИ") {
-        Text("Смелость: ${intensity.toInt()}%", color = Pale)
-        CleanSlider(intensity) { intensity = it }
-        Text("ИИ-генерация ещё не подключена. Ползунок регулирует будущий стиль, но пока не изменяет текст.", color = Muted, fontSize = 13.sp)
-    }
+    IntelligenceContent(activity, context, onContextChange, defaultBold)
 }
 
 @Composable
@@ -318,15 +326,16 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
             Text(label, color = Pale)
             Text("${value.toInt()}%", color = Crimson, fontWeight = FontWeight.Bold)
         }
-        CleanSlider(value, onChange)
+        CleanSlider(value, onChange = onChange)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CleanSlider(value: Float, onChange: (Float) -> Unit) {
+fun CleanSlider(value: Float, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
     Slider(
         value = value.coerceIn(0f, 100f),
+        modifier = modifier,
         onValueChange = onChange,
         valueRange = 0f..100f,
         thumb = {
