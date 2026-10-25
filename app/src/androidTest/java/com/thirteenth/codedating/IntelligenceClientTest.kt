@@ -19,13 +19,15 @@ class IntelligenceClientTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val fixture get() = InstrumentationRegistry.getInstrumentation().context.assets.open("analysis-response.example.json").bufferedReader().use { it.readText() }
 
-    private class Server(private val status: Int, private val body: String) : Closeable {
+    class Server(private val status: Int, private val body: String) : Closeable {
         private val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val worker = Executors.newSingleThreadExecutor()
         val origin = "http://127.0.0.1:${socket.localPort}"
+        @Volatile var requestCount = 0; private set
         data class Request(val line: String, val headers: Map<String, String>, val body: String)
         private val result = worker.submit<Request> {
             socket.accept().use { connection ->
+                requestCount++
                 connection.soTimeout = 5000
                 val input = connection.getInputStream().buffered()
                 fun line(): String {
