@@ -61,6 +61,8 @@ def test_typed_analysis_and_no_cache():
         assert body["schema_version"] == 1
         assert body["analysis"]["interest_hypotheses"][0]["alternative"]
         assert "observations" in body["analysis"]
+        assert body["analysis"]["relationship_progress"]["suggested_stage"] == "acquaintance"
+        assert body["analysis"]["relationship_progress"]["uncertainty"]
 
 
 @pytest.mark.parametrize("change", [{"consent_to_cloud": False}, {"conversation": " "}, {"schema_version": 2}, {"unexpected": "private-value"}, {"images": [{"kind": "image", "mime_type": "image/png", "data_base64": "invalid-private-image"}]}])

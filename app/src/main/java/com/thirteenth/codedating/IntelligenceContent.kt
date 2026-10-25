@@ -65,7 +65,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
             OutlinedButton(enabled = !busy, onClick = { audio.launch(arrayOf("audio/*", "application/ogg")) }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ ГОЛОСОВОЙ ФАЙЛ") }
             Row {
                 Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
-                Text("Разрешаю передать подтверждённый текст, выбранное досье и вложения моему серверу и OpenAI для этого запроса.", style = MaterialTheme.typography.bodySmall)
+                Text("Разрешаю передавать подтверждённый текст, выбранное досье и вложения моему серверу и OpenAI при нажатии кнопок ИИ.", style = MaterialTheme.typography.bodySmall)
             }
             Text("OCR остаётся на устройстве. Для ИИ передаются только поле контекста и выбранное здесь изображение; голосовой файл отправляется отдельно кнопкой расшифровки. Правила хранения провайдера применяются после отправки.", style = MaterialTheme.typography.bodySmall)
             IntelligenceSession.audio?.let { selected ->

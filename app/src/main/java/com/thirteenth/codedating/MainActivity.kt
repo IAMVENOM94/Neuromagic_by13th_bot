@@ -253,6 +253,7 @@ private fun ReplyContent(activity: MainActivity, character: CharacterSettings, c
         contextStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     SelectedDossierContent(dossier, context, onDossiers, onClearSelection, onUpdateDossier)
+    RelationshipProgressContent(dossier, context, onDossiers, onUpdateDossier)
     IntelligenceContent(activity, context, onContextChange, character, dossier)
 }
 

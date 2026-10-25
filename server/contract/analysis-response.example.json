@@ -14,6 +14,7 @@
     "possible_missteps": [],
     "next_step": "Ответь на вопрос и задай один встречный вопрос.",
     "next_step_reason": "Это поддержит взаимный диалог без давления.",
-    "media_notes": [{"kind": "emoji", "observation": "В тексте есть 🙂.", "uncertainty": "Без контекста эмодзи может выражать и тепло, и вежливость."}]
+    "media_notes": [{"kind": "emoji", "observation": "В тексте есть 🙂.", "uncertainty": "Без контекста эмодзи может выражать и тепло, и вежливость."}],
+    "relationship_progress": {"suggested_stage": "acquaintance", "evidence": "Прямой вопрос о прошедшем дне.", "uncertainty": "Неизвестна предыстория знакомства.", "alternative": "Это может быть обычная дружеская беседа.", "next_step": "Ответить и задать один встречный вопрос без давления."}
   }
 }

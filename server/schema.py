@@ -99,6 +99,14 @@ class MediaNote(StrictModel):
     uncertainty: str
 
 
+class RelationshipProgress(StrictModel):
+    suggested_stage: Literal["unknown", "first_message", "acquaintance", "interest", "flirt", "planning_meeting", "after_meeting", "relationship"]
+    evidence: str
+    uncertainty: str
+    alternative: str
+    next_step: str
+
+
 class Analysis(StrictModel):
     context_summary: str
     observations: list[Observation]
@@ -113,6 +121,7 @@ class Analysis(StrictModel):
     next_step: str
     next_step_reason: str
     media_notes: list[MediaNote]
+    relationship_progress: RelationshipProgress | None = None
 
 
 class AnalysisResponse(StrictModel):

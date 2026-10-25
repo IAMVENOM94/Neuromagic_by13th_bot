@@ -11,10 +11,11 @@ data class Hypothesis(val hypothesis: String, val evidence: String, val alternat
 data class Observation(val quote: String, val observation: String)
 data class Misstep(val quote: String, val possibleIssue: String, val repair: String)
 data class MediaNote(val kind: String, val observation: String, val uncertainty: String)
+data class RelationshipProgress(val stage: RelationshipStage, val evidence: String, val uncertainty: String, val alternative: String, val nextStep: String)
 data class ConversationAnalysis(
     val summary: String, val observations: List<Observation>, val tone: List<Hypothesis>, val interest: List<Hypothesis>,
     val style: String, val humor: String, val flirt: String, val questions: List<String>, val missing: List<String>,
-    val missteps: List<Misstep>, val nextStep: String, val nextReason: String, val media: List<MediaNote>
+    val missteps: List<Misstep>, val nextStep: String, val nextReason: String, val media: List<MediaNote>, val progress: RelationshipProgress? = null
 ) {
     companion object {
         fun parse(response: JSONObject): ConversationAnalysis {
@@ -34,9 +35,13 @@ data class ConversationAnalysis(
             val media = array("media_notes").let { data -> (0 until data.length()).map {
                 data.getJSONObject(it).run { MediaNote(getString("kind"), getString("observation"), getString("uncertainty")) }
             } }
+            val progress = source.optJSONObject("relationship_progress")?.let {
+                RelationshipProgress(RelationshipStage.entries.single { stage -> stage.wire == it.getString("suggested_stage") },
+                    it.getString("evidence"), it.getString("uncertainty"), it.getString("alternative"), it.getString("next_step"))
+            }
             return ConversationAnalysis(source.getString("context_summary"), observations, hypotheses("emotional_tone_hypotheses"), hypotheses("interest_hypotheses"),
                 source.getString("communication_style"), source.getString("humor_advice"), source.getString("flirt_advice"), strings("unanswered_questions"), strings("missing_context"),
-                missteps, source.getString("next_step"), source.getString("next_step_reason"), media)
+                missteps, source.getString("next_step"), source.getString("next_step_reason"), media, progress)
         }
     }
 }
