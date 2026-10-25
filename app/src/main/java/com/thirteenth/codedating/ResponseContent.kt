@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ResponseContent(activity: MainActivity, config: BackendConfig, context: String, name: String, consent: Boolean, character: CharacterSettings) {
+fun ResponseContent(activity: MainActivity, config: BackendConfig, context: String, name: String, consent: Boolean, character: CharacterSettings, dossier: Dossier?) {
     var intensity by remember { mutableFloatStateOf(50f) }
     val busy = IntelligenceSession.busy
     val ready = !busy && consent && context.isNotBlank() && context.length <= 25000 && runCatching { config.validate() }.isSuccess
@@ -25,7 +25,7 @@ fun ResponseContent(activity: MainActivity, config: BackendConfig, context: Stri
             CleanSlider(intensity, Modifier.testTag("reply-intensity")) { intensity = it }
             Text("0% — мягкая инициатива, 100% — более прямо и игриво. Уважение к границам сохраняется.", style = MaterialTheme.typography.bodySmall)
             Text("Характер: юмор ${character.humor} · флирт ${character.flirt} · смелость ${character.bold} · романтика ${character.romance}", style = MaterialTheme.typography.bodySmall)
-            Button(enabled = ready, onClick = { IntelligenceSession.generate(config, context, name, intensity.toInt(), character) }, modifier = Modifier.fillMaxWidth()) { Text("СОЗДАТЬ ТРИ ОТВЕТА") }
+            Button(enabled = ready, onClick = { IntelligenceSession.generate(config, context, name, intensity.toInt(), character, dossier) }, modifier = Modifier.fillMaxWidth()) { Text("СОЗДАТЬ ТРИ ОТВЕТА") }
             if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Обрабатываю запрос…") }
             IntelligenceSession.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!consent) Text("Для генерации и переработки отметь согласие на передачу данных выше.", style = MaterialTheme.typography.bodySmall)
@@ -36,7 +36,8 @@ fun ResponseContent(activity: MainActivity, config: BackendConfig, context: Stri
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(reply.style.label, style = MaterialTheme.typography.titleMedium)
-                if (reply.context != context) Text("Контекст изменился после создания этого варианта. Можно создать новые ответы или переработать этот с текущим контекстом.", style = MaterialTheme.typography.bodySmall)
+                Text(reply.profileLabel?.let { "Создано с досье: $it" } ?: "Создано без досье", style = MaterialTheme.typography.bodySmall)
+                if (reply.context != context || reply.profileSnapshot != dossier?.profileJson()?.toString()) Text("Контекст или досье изменились после создания этого варианта. Можно создать новые ответы или переработать этот с текущими данными.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = reply.text, onValueChange = { IntelligenceSession.editReply(reply.style, it) }, enabled = !busy,
                     label = { Text("Редактировать: ${reply.style.label}") }, modifier = Modifier.fillMaxWidth().testTag("reply-editor-${reply.style.wire}"))
                 OutlinedButton(enabled = !busy && reply.text.isNotBlank(), onClick = {
@@ -49,13 +50,13 @@ fun ResponseContent(activity: MainActivity, config: BackendConfig, context: Stri
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (instruction, label) ->
                             OutlinedButton(enabled = ready && reply.text.isNotBlank(), onClick = {
-                                IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, instruction, character)
+                                IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, instruction, character, dossier)
                             }, modifier = Modifier.weight(1f).testTag("reply-$instruction-${reply.style.wire}")) { Text(label) }
                         }
                     }
                 }
                 TextButton(enabled = ready && reply.text.isNotBlank(), onClick = {
-                    IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, null, character)
+                    IntelligenceSession.transform(config, context, name, intensity.toInt(), reply, null, character, dossier)
                 }, modifier = Modifier.testTag("reply-explain-${reply.style.wire}")) { Text("Почему этот ответ?") }
                 reply.explanation?.let { Text(it, modifier = Modifier.testTag("reply-explanation-${reply.style.wire}")) }
             }

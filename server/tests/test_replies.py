@@ -80,3 +80,19 @@ def test_duplicate_variants_fail_without_template_fallback():
         assert result.status_code == 502 and result.json() == {"error": {"code": "invalid_provider_response"}}
         client.portal.call(sdk.close)
     assert len(seen) == 1
+
+
+def test_selected_profile_is_passed_to_real_sdk_and_private_extra_fields_are_rejected():
+    seen = []
+    sdk, provider = sdk_provider(seen)
+    profile = {"name": "Мария", "interests": "Астрономия", "preferences": "Любит какао, не пьёт кофе", "facts": "Ходит в планетарий", "history": "Она: Люблю звёзды", "current_stage": "acquaintance"}
+    with TestClient(create_app(Settings(TOKEN, "not-real"), provider)) as client:
+        response = client.post('/v1/replies/generate', headers=HEADERS, json=PAYLOAD | {"contact_profile": profile})
+        assert response.status_code == 200
+        data = json.loads(seen[0]["input"][0]["content"][0]["text"])
+        assert data['contact_profile']['interests'] == 'Астрономия'
+        assert data['contact_profile']['preferences'] == profile['preferences']
+        response = client.post('/v1/replies/generate', headers=HEADERS, json=PAYLOAD | {"contact_profile": profile | {"notes": "private-never-upload"}})
+        assert response.status_code == 422 and 'private-never-upload' not in response.text
+        client.portal.call(sdk.close)
+    assert len(seen) == 1

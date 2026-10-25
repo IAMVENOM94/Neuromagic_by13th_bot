@@ -25,12 +25,25 @@ class ImageInput(StrictModel):
         return self
 
 
+class ContactProfile(StrictModel):
+    name: str = Field(max_length=120)
+    platform: str = Field(default="", max_length=120)
+    interests: str = Field(default="", max_length=2000)
+    preferences: str = Field(default="", max_length=2000)
+    facts: str = Field(default="", max_length=4000)
+    history: str = Field(default="", max_length=25000)
+    summary: str = Field(default="", max_length=4000)
+    current_stage: Literal["unknown", "first_message", "acquaintance", "interest", "flirt", "planning_meeting", "after_meeting", "relationship"] = "unknown"
+    recommendations: str = Field(default="", max_length=4000)
+
+
 class AnalyzeRequest(StrictModel):
     schema_version: Literal[1]
     consent_to_cloud: Literal[True]
     conversation: str = Field(min_length=1, max_length=25000)
     contact_name: str = Field(default="", max_length=120)
     images: list[ImageInput] = Field(default_factory=list, max_length=2)
+    contact_profile: ContactProfile | None = None
 
     @model_validator(mode="after")
     def nonblank(self):

@@ -14,7 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun IntelligenceContent(activity: MainActivity, context: String, onContextChange: (String) -> Unit, character: CharacterSettings) {
+fun IntelligenceContent(activity: MainActivity, context: String, onContextChange: (String) -> Unit, character: CharacterSettings, dossier: Dossier?) {
     val store = remember { BackendConfigStore(activity.applicationContext) }
     var config by remember { mutableStateOf(store.load()) }
     var showConnection by remember { mutableStateOf(false) }
@@ -65,7 +65,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
             OutlinedButton(enabled = !busy, onClick = { audio.launch(arrayOf("audio/*", "application/ogg")) }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ ГОЛОСОВОЙ ФАЙЛ") }
             Row {
                 Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
-                Text("Разрешаю передать подтверждённый текст и выбранные вложения моему серверу и OpenAI для этого запроса.", style = MaterialTheme.typography.bodySmall)
+                Text("Разрешаю передать подтверждённый текст, выбранное досье и вложения моему серверу и OpenAI для этого запроса.", style = MaterialTheme.typography.bodySmall)
             }
             Text("OCR остаётся на устройстве. Для ИИ передаются только поле контекста и выбранное здесь изображение; голосовой файл отправляется отдельно кнопкой расшифровки. Правила хранения провайдера применяются после отправки.", style = MaterialTheme.typography.bodySmall)
             IntelligenceSession.audio?.let { selected ->
@@ -82,7 +82,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                 }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ РАСШИФРОВКУ В КОНТЕКСТ") }
             }
             Button(enabled = !busy && consent && context.isNotBlank() && context.length <= 25000 && configured, onClick = {
-                IntelligenceSession.analyze(config, context, ScreenInput.draft.name)
+                IntelligenceSession.analyze(config, context, dossier?.name ?: ScreenInput.draft.name, dossier)
             }, modifier = Modifier.fillMaxWidth()) { Text("АНАЛИЗИРОВАТЬ ДИАЛОГ") }
             if (context.length > 25000) Text("Для одного анализа оставь до 25 000 символов контекста.", color = MaterialTheme.colorScheme.error)
             if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Обрабатываю запрос…", style = MaterialTheme.typography.bodySmall) }
@@ -91,8 +91,13 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
             TextButton(enabled = !busy, onClick = { IntelligenceSession.clear(); consent = false }) { Text("Очистить анализ и вложения") }
         }
     }
-    IntelligenceSession.analysis?.let { AnalysisResult(it) }
-    ResponseContent(activity, config, context, ScreenInput.draft.name, consent, character)
+    IntelligenceSession.analysis?.let {
+        Text(IntelligenceSession.analysisProfileLabel?.let { name -> "Анализ с досье: $name" } ?: "Анализ без досье")
+        if (IntelligenceSession.analysisContext != context || IntelligenceSession.analysisProfile != dossier?.profileJson()?.toString())
+            Text("Контекст или выбранное досье изменились после анализа. Для текущих данных запусти анализ снова.")
+        AnalysisResult(it)
+    }
+    ResponseContent(activity, config, context, dossier?.name ?: ScreenInput.draft.name, consent, character, dossier)
 }
 
 @Composable

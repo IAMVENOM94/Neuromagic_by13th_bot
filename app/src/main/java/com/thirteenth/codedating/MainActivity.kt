@@ -40,22 +40,8 @@ private val Pale = Color(0xFFE8E8EA)
 private val Muted = Color(0xFFB7B7C0)
 private val Outline = Color(0xFF34343C)
 
-private data class Dossier(val id: Long, val name: String, val notes: String)
-
 private class LocalStore(context: Context) {
     private val prefs = context.getSharedPreferences("13th_private_v1", Context.MODE_PRIVATE)
-    fun dossiers(): List<Dossier> = try {
-        val array = JSONArray(prefs.getString("dossiers", "[]"))
-        (0 until array.length()).map { index ->
-            val o = array.getJSONObject(index)
-            Dossier(o.getLong("id"), o.getString("name"), o.optString("notes"))
-        }
-    } catch (_: Exception) { emptyList() }
-    fun saveDossiers(items: List<Dossier>) {
-        val arr = JSONArray()
-        items.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("notes", it.notes)) }
-        prefs.edit().putString("dossiers", arr.toString()).apply()
-    }
     fun value(key: String, default: Int) = prefs.getInt(key, default).coerceIn(0, 100)
     fun saveValue(key: String, value: Int) { prefs.edit().putInt(key, value).apply() }
     fun saveCharacter(character: CharacterSettings) {
@@ -120,7 +106,15 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
     }
     var tab by rememberSaveable { mutableIntStateOf(if (activity.replyRequest > 0) 2 else 0) }
     LaunchedEffect(activity.replyRequest) { if (activity.replyRequest > 0) tab = 2 }
-    var dossiers by remember { mutableStateOf(store.dossiers()) }
+    val dossierRepository = remember { DossierRepository(activity.applicationContext) }
+    val initialDossiers = remember { runCatching { dossierRepository.load() } }
+    var dossierCollection by remember { mutableStateOf(initialDossiers.getOrDefault(DossierCollection())) }
+    var dossierStorageError by remember { mutableStateOf(if (initialDossiers.isFailure) "Не удалось открыть или перенести досье." else null) }
+    var dossierSaveError by remember { mutableStateOf<String?>(null) }
+    val saveDossiers: (DossierCollection) -> Boolean = { updated ->
+        runCatching { dossierRepository.save(updated) }.fold(onSuccess = { dossierCollection = updated; dossierSaveError = null; true },
+            onFailure = { dossierSaveError = "Не удалось сохранить досье. Исходные данные и текущий черновик не удалены."; false })
+    }
     var humor by remember { mutableFloatStateOf(store.value("humor", 100).toFloat()) }
     var flirt by remember { mutableFloatStateOf(store.value("flirt", 100).toFloat()) }
     var bold by remember { mutableFloatStateOf(store.value("bold", 100).toFloat()) }
@@ -162,7 +156,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                 HorizontalDivider(color = Outline)
                 when (tab) {
                     0 -> {
-                        HomeContent(dossiers.size, onDossiers = { tab = 1 }, onReply = { tab = 2 })
+                        HomeContent(if (dossierStorageError == null) dossierCollection.items.size else null, onDossiers = { tab = 1 }, onReply = { tab = 2 })
                         SectionCard("ПЛАВАЮЩАЯ КНОПКА 13TH") {
                             Text("Нажми ✦ для меню, удерживай для анализа. Android запросит разрешение поверх приложений и уведомления.", color = Muted, fontSize = 14.sp)
                             Text(if (OverlayService.running) {
@@ -181,11 +175,17 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                             }, modifier = Modifier.fillMaxWidth()) { Text("ВЫКЛЮЧИТЬ КНОПКУ") }
                         }
                     }
-                    1 -> DossiersContent(dossiers, onSave = {
-                        dossiers = it
-                        store.saveDossiers(it)
-                    })
-                    2 -> ReplyContent(activity, CharacterSettings(humor.toInt(), flirt.toInt(), bold.toInt(), romance.toInt()), quickContext, onContextChange = { quickContext = it })
+                    1 -> {
+                        dossierSaveError?.let { Text(it, color = Crimson) }
+                        DossiersContent(dossierCollection, dossierStorageError, onRetry = {
+                            runCatching { dossierRepository.load() }.fold(onSuccess = { dossierCollection = it; dossierStorageError = null },
+                                onFailure = { dossierStorageError = "Не удалось открыть или перенести досье. Данные не удалены." })
+                        }, onSave = saveDossiers)
+                    }
+                    2 -> ReplyContent(activity, CharacterSettings(humor.toInt(), flirt.toInt(), bold.toInt(), romance.toInt()), quickContext,
+                        onContextChange = { quickContext = it }, dossier = dossierCollection.selected, onDossiers = { tab = 1 },
+                        onClearSelection = { saveDossiers(dossierCollection.copy(selectedId = null)) },
+                        onUpdateDossier = { updated -> saveDossiers(dossierCollection.copy(items = dossierCollection.items.map { if (it.id == updated.id) updated else it })) })
                     3 -> CharacterContent(
                         humor, flirt, bold, romance,
                         onHumor = { humor = it; store.saveValue("humor", it.toInt()) },
@@ -215,7 +215,7 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 }
 
 @Composable
-private fun HomeContent(count: Int, onDossiers: () -> Unit, onReply: () -> Unit) {
+private fun HomeContent(count: Int?, onDossiers: () -> Unit, onReply: () -> Unit) {
     Text("АГЕНТ 13TH", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Интеллект. Харизма. Искусство диалога.", color = Muted)
     SectionCard("SMART SCREEN ENGINE") {
@@ -224,69 +224,15 @@ private fun HomeContent(count: Int, onDossiers: () -> Unit, onReply: () -> Unit)
         Button(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("ОТКРЫТЬ КОД ОТВЕТА") }
     }
     SectionCard("ТВОЁ ХРАНИЛИЩЕ") {
-        Text("Карточек знакомств: $count", color = Pale, fontSize = 18.sp)
+        Text(if (count == null) "Досье требуют проверки: открой хранилище." else "Карточек знакомств: $count", color = Pale, fontSize = 18.sp)
         OutlinedButton(onClick = onDossiers, modifier = Modifier.fillMaxWidth()) { Text("ПЕРЕЙТИ В ДОСЬЕ", color = Pale) }
     }
     Text("13TH · PRIVATE PREVIEW", color = Muted, fontSize = 11.sp)
 }
 
 @Composable
-private fun DossiersContent(items: List<Dossier>, onSave: (List<Dossier>) -> Unit) {
-    var editing by remember { mutableStateOf<Dossier?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var deleteCandidate by remember { mutableStateOf<Dossier?>(null) }
-    Text("ДОСЬЕ", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Text("Локальные карточки знакомств. Исходные скриншоты не сохраняются.", color = Muted, fontSize = 14.sp)
-    Button(onClick = { editing = null; name = ""; notes = ""; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("+ НОВОЕ ЗНАКОМСТВО") }
-    if (items.isEmpty()) {
-        SectionCard("ПОКА ПУСТО") { Text("Создай первую карточку и запиши важные детали общения.", color = Muted) }
-    }
-    items.forEach { item ->
-        SectionCard("ДОСЬЕ · ${item.id.toString().takeLast(4)}") {
-            Text(item.name, color = Pale, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(item.notes.ifBlank { "Заметок пока нет" }, color = Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { editing = item; name = item.name; notes = item.notes; showEditor = true }) { Text("Изменить", color = Pale) }
-                TextButton(onClick = { deleteCandidate = item }) { Text("Удалить", color = Crimson) }
-            }
-        }
-    }
-    if (showEditor) {
-        AlertDialog(
-            onDismissRequest = { showEditor = false },
-            title = { Text(if (editing == null) "Новое досье" else "Редактировать досье") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Имя или псевдоним") }, singleLine = true)
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Факты и заметки") }, minLines = 3)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    val updated = if (editing == null) items + Dossier(System.currentTimeMillis(), name.trim(), notes.trim())
-                    else items.map { if (it.id == editing!!.id) it.copy(name = name.trim(), notes = notes.trim()) else it }
-                    onSave(updated)
-                    showEditor = false
-                }) { Text("Сохранить") }
-            },
-            dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Отмена") } }
-        )
-    }
-    deleteCandidate?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            title = { Text("Удалить досье?") },
-            text = { Text("Карточка «${item.name}» и её заметки будут удалены с устройства.") },
-            confirmButton = { TextButton(onClick = { onSave(items.filterNot { it.id == item.id }); deleteCandidate = null }) { Text("Удалить", color = Crimson) } },
-            dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Отмена") } }
-        )
-    }
-}
-
-@Composable
-private fun ReplyContent(activity: MainActivity, character: CharacterSettings, context: String, onContextChange: (String) -> Unit) {
+private fun ReplyContent(activity: MainActivity, character: CharacterSettings, context: String, onContextChange: (String) -> Unit,
+    dossier: Dossier?, onDossiers: () -> Unit, onClearSelection: () -> Unit, onUpdateDossier: (Dossier) -> Boolean) {
     val contextStore = remember { PrivateTextStore(activity.applicationContext) }
     var contextStatus by remember { mutableStateOf<String?>(null) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -306,7 +252,8 @@ private fun ReplyContent(activity: MainActivity, character: CharacterSettings, c
         TextButton(onClick = { contextStore.clear(); contextStatus = "Сохранённый контекст удалён. Поле ввода не изменено." }) { Text("УДАЛИТЬ СОХРАНЁННЫЙ КОНТЕКСТ") }
         contextStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
-    IntelligenceContent(activity, context, onContextChange, character)
+    SelectedDossierContent(dossier, context, onDossiers, onClearSelection, onUpdateDossier)
+    IntelligenceContent(activity, context, onContextChange, character, dossier)
 }
 
 @Composable

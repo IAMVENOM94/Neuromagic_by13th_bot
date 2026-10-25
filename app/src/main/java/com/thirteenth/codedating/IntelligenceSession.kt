@@ -13,6 +13,10 @@ object IntelligenceSession {
     var error by mutableStateOf<String?>(null); private set
     var status by mutableStateOf<String?>(null); private set
     var analysis by mutableStateOf<ConversationAnalysis?>(null); private set
+    var analysisContext by mutableStateOf<String?>(null); private set
+    var analysisDossierId by mutableStateOf<Long?>(null); private set
+    var analysisProfile by mutableStateOf<String?>(null); private set
+    var analysisProfileLabel by mutableStateOf<String?>(null); private set
     var image by mutableStateOf<ImageAttachment?>(null)
     var audio by mutableStateOf<AudioAttachment?>(null)
     var transcript by mutableStateOf("")
@@ -45,35 +49,39 @@ object IntelligenceSession {
         status = if (it) "Сервер доступен, ключ ИИ указан. Доступ к модели проверяется анализом."
             else "Сервер доступен, но ключ ИИ пока не настроен."
     }
-    fun analyze(config: BackendConfig, conversation: String, name: String) {
+    fun analyze(config: BackendConfig, conversation: String, name: String, dossier: Dossier? = null) {
         if (busy) return
         val selected = image
         analysis = null
-        run({ client.analyze(config, conversation, name, selected) }) { analysis = it }
+        run({ client.analyze(config, conversation, name, selected, dossier) }) {
+            analysis = it; analysisContext = conversation; analysisDossierId = dossier?.id
+            analysisProfile = dossier?.profileJson()?.toString(); analysisProfileLabel = dossier?.name
+        }
     }
     fun transcribe(config: BackendConfig) {
         val selected = audio ?: return
         run({ client.transcribe(config, selected) }) { transcript = it }
     }
-    fun generate(config: BackendConfig, context: String, name: String, intensity: Int, character: CharacterSettings) {
+    fun generate(config: BackendConfig, context: String, name: String, intensity: Int, character: CharacterSettings, dossier: Dossier?) {
         val selectedImage = image
-        run({ replyClient.generate(config, context, name, intensity, selectedImage, character) }) { replies = it }
+        run({ replyClient.generate(config, context, name, intensity, selectedImage, character, dossier) }) { replies = it }
     }
     fun editReply(style: ReplyStyle, text: String) {
         if (busy) return
         replies = replies.map { if (it.style == style) it.copy(text = text.take(2500), explanation = null) else it }
     }
-    fun transform(config: BackendConfig, context: String, name: String, intensity: Int, selected: ReplyDraft, instruction: String?, character: CharacterSettings) {
+    fun transform(config: BackendConfig, context: String, name: String, intensity: Int, selected: ReplyDraft, instruction: String?, character: CharacterSettings, dossier: Dossier?) {
         val selectedImage = image
-        run({ replyClient.selected(config, context, name, intensity, selectedImage, selected, instruction, character) }) { result ->
+        run({ replyClient.selected(config, context, name, intensity, selectedImage, selected, instruction, character, dossier) }) { result ->
             replies = replies.map { if (it.style != selected.style) it else {
                 if (instruction == null) it.copy(explanation = result)
-                else it.copy(text = result, context = context, explanation = null)
+                else it.copy(text = result, context = context, explanation = null, profileSnapshot = dossier?.profileJson()?.toString(), profileLabel = dossier?.name)
             } }
         }
     }
     fun clear() {
         if (busy) return
         image = null; audio = null; transcript = ""; analysis = null; replies = emptyList(); error = null; status = null
+        analysisContext = null; analysisDossierId = null; analysisProfile = null; analysisProfileLabel = null
     }
 }

@@ -49,12 +49,13 @@ class IntelligenceClient {
         require(response.getInt("schema_version") == 1)
         return response.getBoolean("provider_configured")
     }
-    fun analyze(config: BackendConfig, conversation: String, name: String, image: ImageAttachment?): ConversationAnalysis {
+    fun analyze(config: BackendConfig, conversation: String, name: String, image: ImageAttachment?, dossier: Dossier? = null): ConversationAnalysis {
         config.validate()
         require(conversation.isNotBlank() && conversation.length <= 25000)
         val images = JSONArray().also { if (image != null) it.put(image.json()) }
         val payload = JSONObject().put("schema_version", 1).put("consent_to_cloud", true)
             .put("conversation", conversation).put("contact_name", name.take(120)).put("images", images)
+            .put("contact_profile", dossier?.profileJson() ?: JSONObject.NULL)
         return try { ConversationAnalysis.parse(request(config, "/v1/analyze", payload)) }
         catch (error: BackendFailure) { throw error }
         catch (_: Exception) { throw BackendFailure("Сервер вернул неподходящий формат анализа. Контекст сохранён; проверь версию сервера.") }
