@@ -25,6 +25,8 @@ jobs:
         run: python -m pytest server/tests -q --junitxml=server-test-results.xml
       - name: Build server container
         run: docker build -t 13th-backend-qa server
+      - name: Validate HTTPS proxy configuration without deploying
+        run: docker run --rm --entrypoint caddy -e THIRTEENTH_DOMAIN=example.invalid -v "$PWD/server/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Exercise container without provider credentials
         shell: bash
         run: |
