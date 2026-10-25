@@ -63,6 +63,7 @@ class ResponseUiTest {
                 }
                 assertCharacter(generated)
                 compose.waitUntil(10000) { IntelligenceSession.replies.size == 3 }
+                compose.onNodeWithTag("reply-select-natural").performScrollTo().performClick()
                 compose.onNodeWithTag("reply-editor-natural").performScrollTo().performTextReplacement("Мой ответ перед переработкой")
                 compose.onNodeWithTag("reply-shorter-natural").performScrollTo().performClick()
                 val rewrite = JSONObject(server.received().body)

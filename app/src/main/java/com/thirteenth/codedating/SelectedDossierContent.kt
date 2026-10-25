@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SelectedDossierContent(dossier: Dossier?, context: String, onDossiers: () -> Unit, onClear: () -> Unit, onUpdate: (Dossier) -> Boolean) {
     var message by remember(dossier?.id) { mutableStateOf<String?>(null) }
-    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (dossier == null) "Досье не выбрано" else "Досье: ${dossier.name}", style = MaterialTheme.typography.titleMedium)
         Text(if (dossier == null) "ИИ использует только текущий контекст и выбранные вложения." else
             "При согласии в ИИ также передаются поля этой карточки и сохранённая история. Личные заметки остаются на устройстве. Проверь, что диалог относится к этой карточке.", style = MaterialTheme.typography.bodySmall)

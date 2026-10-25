@@ -115,3 +115,51 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             device-diagnostics/
+  visual-tablet-preview:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          cache-cleanup: never
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Reclaim unused SDK space on the ephemeral test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_unused_dotnet_dir=/usr/share/dotnet
+          if [[ -d "$ci_unused_dotnet_dir" && "$(realpath "$ci_unused_dotnet_dir")" == /usr/share/dotnet ]]; then
+            sudo rm -rf -- "$ci_unused_dotnet_dir"
+          fi
+      - name: Render and exercise the tablet UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_c
+          ram-size: 2048M
+          disk-size: 2048M
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash scripts/verify-device.sh -Pandroid.testInstrumentationRunnerArguments.class=com.thirteenth.codedating.VisualUiTest
+      - name: Upload tablet previews and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-tablet-reports-api-35
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            device-diagnostics/

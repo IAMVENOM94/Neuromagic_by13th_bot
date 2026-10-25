@@ -12,6 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,12 +39,12 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Void = Color(0xFF09090B)
-private val Graphite = Color(0xFF1C1C22)
-private val Crimson = Color(0xFFE52535)
-private val Pale = Color(0xFFE8E8EA)
-private val Muted = Color(0xFFB7B7C0)
-private val Outline = Color(0xFF34343C)
+private val Void = ThirteenthPalette.Background
+private val Graphite = ThirteenthPalette.Card
+private val Crimson = ThirteenthPalette.Accent
+private val Pale = ThirteenthPalette.Text
+private val Muted = ThirteenthPalette.Muted
+private val Outline = ThirteenthPalette.Outline
 
 private class LocalStore(context: Context) {
     private val prefs = context.getSharedPreferences("13th_private_v1", Context.MODE_PRIVATE)
@@ -121,7 +127,8 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
     var romance by remember { mutableFloatStateOf(store.value("romance", 60).toFloat()) }
     val tabs = listOf("Главная", "Досье", "Ответ", "Характер")
     var quickContext by rememberSaveable { mutableStateOf("") }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, onPrimary = Color.White, background = Void, surface = Graphite, onSurface = Pale, onBackground = Pale)) {
+    val scroll = rememberSaveable(tab, saver = ScrollState.Saver) { ScrollState(0) }
+    ThirteenthTheme {
         Scaffold(
             containerColor = Void,
             bottomBar = {
@@ -130,7 +137,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                         NavigationBarItem(
                             selected = tab == index,
                             onClick = { tab = index },
-                            icon = { Text(listOf("⌂", "▤", "✦", "⚙")[index], fontSize = 21.sp, color = if (tab == index) Color.White else Muted) },
+                            icon = { Icon(listOf(Icons.Outlined.Home, Icons.Outlined.FolderOpen, Icons.Outlined.Forum, Icons.Outlined.Tune)[index], contentDescription = null) },
                             label = { Text(label, maxLines = 1, fontSize = 11.sp, color = if (tab == index) Color.White else Pale) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Color.White,
@@ -144,15 +151,17 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                 }
             }
         ) { insets ->
+            Box(Modifier.fillMaxSize().padding(insets)) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight().verticalScroll(scroll).testTag("app-scroll").padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("13", color = Pale, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                    Text("TH", color = Crimson, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("13", color = Pale, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                    Text("TH", color = Crimson, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.width(12.dp))
+                    Text("КОД ЗНАКОМСТВА", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
                 }
-                Text("К О Д   З Н А К О М С Т В А", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
                 HorizontalDivider(color = Outline)
                 when (tab) {
                     0 -> {
@@ -162,7 +171,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                             Text(if (OverlayService.running) {
                                 if (OverlayService.visible) "Кнопка активна" else "Кнопка скрыта · можно показать снова"
                             } else "Кнопка отключена", color = Pale)
-                            activity.overlayError?.let { Text(it, color = Crimson, fontSize = 13.sp) }
+                            activity.overlayError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                             Button(onClick = {
                                 if (Settings.canDrawOverlays(activity)) {
                                     startOverlay()
@@ -176,7 +185,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                         }
                     }
                     1 -> {
-                        dossierSaveError?.let { Text(it, color = Crimson) }
+                        dossierSaveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         DossiersContent(dossierCollection, dossierStorageError, onRetry = {
                             runCatching { dossierRepository.load() }.fold(onSuccess = { dossierCollection = it; dossierStorageError = null },
                                 onFailure = { dossierStorageError = "Не удалось открыть или перенести досье. Данные не удалены." })
@@ -198,17 +207,18 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                         }
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
+            }
             }
         }
     }
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = Graphite, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+private fun SectionCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Graphite, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, color = Crimson, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
+            Text(title, color = Pale, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
             content()
         }
     }
@@ -216,8 +226,8 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 
 @Composable
 private fun HomeContent(count: Int?, onDossiers: () -> Unit, onReply: () -> Unit) {
-    Text("АГЕНТ 13TH", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Text("Интеллект. Харизма. Искусство диалога.", color = Muted)
+    Text("УВЕРЕННЕЕ В ДИАЛОГЕ", color = Pale, style = MaterialTheme.typography.headlineMedium)
+    Text("Контекст, твой стиль и последнее слово — за тобой.", color = Muted)
     SectionCard("SMART SCREEN ENGINE") {
         Text("Анализировать переписку", color = Pale, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Распознай экран или снимок из галереи, проверь текст и авторов. Можно вставить диалог вручную.", color = Muted, fontSize = 14.sp)
@@ -227,7 +237,7 @@ private fun HomeContent(count: Int?, onDossiers: () -> Unit, onReply: () -> Unit
         Text(if (count == null) "Досье требуют проверки: открой хранилище." else "Карточек знакомств: $count", color = Pale, fontSize = 18.sp)
         OutlinedButton(onClick = onDossiers, modifier = Modifier.fillMaxWidth()) { Text("ПЕРЕЙТИ В ДОСЬЕ", color = Pale) }
     }
-    Text("13TH · PRIVATE PREVIEW", color = Muted, fontSize = 11.sp)
+    Text("13TH · ТОЛЬКО ТЫ ОТПРАВЛЯЕШЬ СООБЩЕНИЯ", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
@@ -237,7 +247,7 @@ private fun ReplyContent(activity: MainActivity, character: CharacterSettings, c
     var contextStatus by remember { mutableStateOf<String?>(null) }
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     ScreenInputContent(activity, context, onContextChange)
-    SectionCard("КОНТЕКСТ ДИАЛОГА") {
+    SectionCard("КОНТЕКСТ ДИАЛОГА", Modifier.testTag("context-card")) {
         OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
         Text("Сохраняется только по нажатию, зашифрованно на этом устройстве.", style = MaterialTheme.typography.bodySmall)
         TextButton(enabled = context.isNotBlank() && context.length <= 25000, onClick = {
@@ -264,7 +274,7 @@ private fun CharacterContent(
     onPreset: (CharacterSettings) -> Unit
 ) {
     Text("ХАРАКТЕР", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Text("Настройки сохраняются на этом устройстве.", color = Muted)
+    Text("Сохраняется автоматически. Действует при следующем запросе.", color = Muted)
     val current = CharacterSettings(humor.toInt(), flirt.toInt(), bold.toInt(), romance.toInt())
     SectionCard("ПРЕСЕТЫ") {
         Text("Выбран: ${CharacterPresets.firstOrNull { it.settings == current }?.label ?: "Свои настройки"}")
@@ -274,7 +284,7 @@ private fun CharacterContent(
             }
         }
     }
-    SectionCard("ТВОЙ СТИЛЬ 13TH") {
+    SectionCard("ТВОЙ СТИЛЬ 13TH", Modifier.testTag("character-controls")) {
         StyleSlider("Юмор", humor, onHumor)
         StyleSlider("Флирт", flirt, onFlirt)
         StyleSlider("Смелость", bold, onBold)
@@ -292,7 +302,7 @@ private fun StyleSlider(label: String, value: Float, onChange: (Float) -> Unit) 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, color = Pale)
-            Text("${value.toInt()}%", color = Crimson, fontWeight = FontWeight.Bold)
+            Text("${value.toInt()}%", color = Pale, fontWeight = FontWeight.Bold)
         }
         CleanSlider(value, Modifier.testTag("character-$label"), onChange = onChange)
     }

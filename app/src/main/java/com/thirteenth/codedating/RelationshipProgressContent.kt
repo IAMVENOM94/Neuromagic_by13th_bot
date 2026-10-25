@@ -14,7 +14,7 @@ fun RelationshipProgressContent(dossier: Dossier?, context: String, onDossiers: 
     var error by remember(analysis, dossier?.id) { mutableStateOf<String?>(null) }
     val sameSource = IntelligenceSession.analysisContext == context && IntelligenceSession.analysisDossierId == dossier?.id &&
         IntelligenceSession.analysisProfile == dossier?.profileJson()?.toString()
-    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("ЭТАП ЗНАКОМСТВА · ГИПОТЕЗА", style = MaterialTheme.typography.titleMedium)
         Text(progress.stage.title, style = MaterialTheme.typography.titleLarge)
         Text("Основание: ${progress.evidence}")

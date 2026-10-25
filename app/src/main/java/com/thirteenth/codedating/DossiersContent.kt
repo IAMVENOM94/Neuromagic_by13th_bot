@@ -8,12 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun DossiersContent(collection: DossierCollection, storageError: String?, onRetry: () -> Unit, onSave: (DossierCollection) -> Boolean) {
     Text("ДОСЬЕ", style = MaterialTheme.typography.headlineMedium)
     if (storageError != null) {
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
+        AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
             Text(storageError, color = MaterialTheme.colorScheme.error)
             Text("Исходные данные не удалены. Редактирование отключено до успешного чтения.")
             Button(onClick = onRetry) { Text("ПОВТОРИТЬ ЧТЕНИЕ") }
@@ -27,12 +28,12 @@ fun DossiersContent(collection: DossierCollection, storageError: String?, onRetr
     Button(onClick = { draft = Dossier(collection.nextId(), ""); editorError = null }, modifier = Modifier.fillMaxWidth()) { Text("+ НОВОЕ ЗНАКОМСТВО") }
     if (collection.items.isEmpty()) Text("Карточек пока нет. Добавь имя и только нужные для общения сведения.")
     collection.items.forEach { item ->
-        Card(Modifier.fillMaxWidth().testTag("dossier-${item.id}")) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppCard(Modifier.fillMaxWidth().testTag("dossier-${item.id}")) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleLarge)
             Text(listOf(item.platform, item.stage.title).filter { it.isNotBlank() }.joinToString(" · "))
-            if (item.interests.isNotBlank()) Text("Интересы: ${item.interests}")
-            if (item.summary.isNotBlank()) Text("Сводка — проверь: ${item.summary}")
-            if (item.recommendations.isNotBlank()) Text("Рекомендации — проверь: ${item.recommendations}")
+            if (item.interests.isNotBlank()) Text("Интересы: ${item.interests}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.summary.isNotBlank()) Text("Сводка — проверь: ${item.summary}", maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (item.recommendations.isNotBlank()) Text("Рекомендации — проверь: ${item.recommendations}", maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(if (collection.selectedId == item.id) "Выбрано для персонализации" else "Не выбрано для ИИ")
             OutlinedButton(onClick = { onSave(collection.copy(selectedId = if (collection.selectedId == item.id) null else item.id)) }, modifier = Modifier.testTag("dossier-select-${item.id}")) {
                 Text(if (collection.selectedId == item.id) "Убрать выбор" else "Использовать для ответов")

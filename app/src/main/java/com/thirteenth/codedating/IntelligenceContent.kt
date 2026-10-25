@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -18,6 +19,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
     val store = remember { BackendConfigStore(activity.applicationContext) }
     var config by remember { mutableStateOf(store.load()) }
     var showConnection by remember { mutableStateOf(false) }
+    var showMedia by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf(config.url) }
     var token by remember { mutableStateOf(config.token) }
     var configError by remember { mutableStateOf<String?>(null) }
@@ -28,7 +30,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
     val busy = IntelligenceSession.busy
     val configured = runCatching { config.validate() }.isSuccess
 
-    Card(Modifier.fillMaxWidth()) {
+    AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("АНАЛИЗ ДИАЛОГА", style = MaterialTheme.typography.titleMedium)
             Text("ИИ отделяет наблюдения от предположений. Эмоции и намерения человека нельзя установить достоверно по переписке.", style = MaterialTheme.typography.bodySmall)
@@ -48,6 +50,8 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                 TextButton(enabled = !busy, onClick = { store.clear(); config = BackendConfig(); url = ""; token = ""; consent = false }) { Text("Удалить подключение") }
             }
             Text(if (!configured) "Подключение ИИ требует настройки: укажи адрес и токен в «Подключение ИИ»." else "Сервер: ${config.url}", style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = !busy, onClick = { showMedia = !showMedia }) { Text(if (showMedia) "Скрыть фото и голос" else "Фото, стикер или голос") }
+            if (showMedia || IntelligenceSession.image != null || IntelligenceSession.audio != null) {
             OutlinedButton(enabled = !busy, onClick = { images.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ ФОТО ИЛИ СТИКЕР") }
             IntelligenceSession.image?.let { selected ->
                 val preview = remember(selected.base64) {
@@ -63,11 +67,12 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                 TextButton(enabled = !busy, onClick = { IntelligenceSession.image = null }) { Text("Удалить изображение") }
             }
             OutlinedButton(enabled = !busy, onClick = { audio.launch(arrayOf("audio/*", "application/ogg")) }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ ГОЛОСОВОЙ ФАЙЛ") }
+            }
             Row {
                 Checkbox(checked = consent, enabled = !busy, onCheckedChange = { consent = it })
                 Text("Разрешаю передавать подтверждённый текст, выбранное досье и вложения моему серверу и OpenAI при нажатии кнопок ИИ.", style = MaterialTheme.typography.bodySmall)
             }
-            Text("OCR остаётся на устройстве. Для ИИ передаются только поле контекста и выбранное здесь изображение; голосовой файл отправляется отдельно кнопкой расшифровки. Правила хранения провайдера применяются после отправки.", style = MaterialTheme.typography.bodySmall)
+            Text("Снимок OCR остаётся на устройстве. Голос отправляется отдельной кнопкой; после отправки действуют правила хранения провайдера.", style = MaterialTheme.typography.bodySmall)
             IntelligenceSession.audio?.let { selected ->
                 Text("Голосовой файл: ${selected.format.uppercase()} · до 8 МБ")
                 Button(enabled = !busy && consent && configured, onClick = { IntelligenceSession.transcribe(config) }, modifier = Modifier.fillMaxWidth()) { Text("РАСШИФРОВАТЬ ГОЛОСОВОЕ") }
@@ -81,7 +86,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                     onContextChange(listOf(context.trim(), "${transcriptSpeaker.label} (расшифровка): ${IntelligenceSession.transcript.trim()}").filter { it.isNotBlank() }.joinToString("\n"))
                 }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ РАСШИФРОВКУ В КОНТЕКСТ") }
             }
-            Button(enabled = !busy && consent && context.isNotBlank() && context.length <= 25000 && configured, onClick = {
+            OutlinedButton(enabled = !busy && consent && context.isNotBlank() && context.length <= 25000 && configured, onClick = {
                 IntelligenceSession.analyze(config, context, dossier?.name ?: ScreenInput.draft.name, dossier)
             }, modifier = Modifier.fillMaxWidth()) { Text("АНАЛИЗИРОВАТЬ ДИАЛОГ") }
             if (context.length > 25000) Text("Для одного анализа оставь до 25 000 символов контекста.", color = MaterialTheme.colorScheme.error)
@@ -91,20 +96,23 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
             TextButton(enabled = !busy, onClick = { IntelligenceSession.clear(); consent = false }) { Text("Очистить анализ и вложения") }
         }
     }
+    ResponseContent(activity, config, context, dossier?.name ?: ScreenInput.draft.name, consent, character, dossier)
     IntelligenceSession.analysis?.let {
         Text(IntelligenceSession.analysisProfileLabel?.let { name -> "Анализ с досье: $name" } ?: "Анализ без досье")
         if (IntelligenceSession.analysisContext != context || IntelligenceSession.analysisProfile != dossier?.profileJson()?.toString())
             Text("Контекст или выбранное досье изменились после анализа. Для текущих данных запусти анализ снова.")
         AnalysisResult(it)
     }
-    ResponseContent(activity, config, context, dossier?.name ?: ScreenInput.draft.name, consent, character, dossier)
 }
 
 @Composable
 private fun AnalysisResult(analysis: ConversationAnalysis) {
-    Card(Modifier.fillMaxWidth()) {
+    var expanded by remember(analysis) { mutableStateOf(true) }
+    AppCard(Modifier.fillMaxWidth().testTag("analysis-card")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("РЕЗУЛЬТАТ АНАЛИЗА", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Свернуть подробности" else "Показать подробности") }
+            if (expanded) {
             Text("Для контекста на момент нажатия. ИИ может ошибаться; гипотезы не доказывают эмоции или намерения.", style = MaterialTheme.typography.bodySmall)
             Text("Контекст", style = MaterialTheme.typography.titleMedium); Text(analysis.summary)
             Text("Что заметила модель — сверь с диалогом", style = MaterialTheme.typography.titleMedium)
@@ -125,6 +133,7 @@ private fun AnalysisResult(analysis: ConversationAnalysis) {
             }
             analysis.media.forEach { Text("Вложение / эмодзи\n${it.observation}\nНеопределённость: ${it.uncertainty}") }
             Text("Следующий шаг", style = MaterialTheme.typography.titleMedium); Text(analysis.nextStep); Text(analysis.nextReason)
+            }
         }
     }
 }

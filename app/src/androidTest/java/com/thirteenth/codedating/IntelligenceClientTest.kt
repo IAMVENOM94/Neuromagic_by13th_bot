@@ -20,7 +20,8 @@ class IntelligenceClientTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val fixture get() = InstrumentationRegistry.getInstrumentation().context.assets.open("analysis-response.example.json").bufferedReader().use { it.readText() }
 
-    class Server(private val status: Int, private val body: String, maxRequests: Int = 1) : Closeable {
+    class Server(private val status: Int, private val body: String, maxRequests: Int = 1, private val delayMillis: Long = 0,
+        private val responseProvider: ((Int, Request) -> Pair<Int, String>)? = null) : Closeable {
         private val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val worker = Executors.newSingleThreadExecutor()
         val origin = "http://127.0.0.1:${socket.localPort}"
@@ -52,12 +53,15 @@ class IntelligenceClientTest {
                 val bytes = ByteArray(headers["content-length"]?.toInt() ?: 0)
                 var offset = 0
                 while (offset < bytes.size) { val count = input.read(bytes, offset, bytes.size - offset); require(count > 0); offset += count }
-                val response = body.toByteArray(Charsets.UTF_8)
+                val request = Request(requestLine, headers, String(bytes, Charsets.UTF_8))
+                val answer = responseProvider?.invoke(requestCount, request) ?: (status to body)
+                if (delayMillis > 0) Thread.sleep(delayMillis)
+                val response = answer.second.toByteArray(Charsets.UTF_8)
                 connection.getOutputStream().use { out ->
-                    out.write("HTTP/1.1 $status Test\r\nContent-Type: application/json\r\nContent-Length: ${response.size}\r\nConnection: close\r\nLocation: https://redirect-target.invalid\r\n\r\n".toByteArray())
+                    out.write("HTTP/1.1 ${answer.first} Test\r\nContent-Type: application/json\r\nContent-Length: ${response.size}\r\nConnection: close\r\nLocation: https://redirect-target.invalid\r\n\r\n".toByteArray())
                     out.write(response); out.flush()
                 }
-                result.put(Request(requestLine, headers, String(bytes, Charsets.UTF_8)))
+                result.put(request)
             }
             }
         }
