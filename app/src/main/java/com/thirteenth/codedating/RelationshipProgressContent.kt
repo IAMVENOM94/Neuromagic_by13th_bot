@@ -33,7 +33,7 @@ fun RelationshipProgressContent(dossier: Dossier?, context: String, onDossiers: 
         }) { Text("ПОДТВЕРДИТЬ ЭТАП") }
         if (confirmed && dossier?.stage == progress.stage) Text("Этап подтверждён и сохранён.")
         if (progress.stage == RelationshipStage.UNKNOWN) Text("Недостаточно данных: уточни контекст или выбери этап вручную в карточке.")
-        TextButton(onClick = onDossiers) { Text("ОТКРЫТЬ ДОСЬЕ ДЛЯ РУЧНОГО ВЫБОРА") }
+        AppTextButton(onClick = onDossiers) { Text("ОТКРЫТЬ ДОСЬЕ ДЛЯ РУЧНОГО ВЫБОРА") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     } }
 }

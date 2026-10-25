@@ -35,16 +35,16 @@ fun ScreenInputContent(activity: MainActivity, manualText: String, onConfirmed: 
             Button(enabled = !ScreenInput.busy, onClick = {
                 capture.launch(activity.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
             }, modifier = Modifier.weight(1f)) { Text("ЗАХВАТИТЬ ЭКРАН") }
-            OutlinedButton(enabled = !ScreenInput.busy, onClick = { gallery.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("СКРИНШОТ ИЗ ГАЛЕРЕИ") }
+            AppOutlinedButton(enabled = !ScreenInput.busy, onClick = { gallery.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("СКРИНШОТ ИЗ ГАЛЕРЕИ") }
             }
             ScreenInput.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (ScreenInput.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton(onClick = {
+                AppTextButton(onClick = {
                     ScreenInput.cancel(); activity.stopService(Intent(activity, ScreenCaptureService::class.java))
                 }) { Text("Отменить обработку") }
             }
-            TextButton(enabled = manualText.isNotBlank() && !ScreenInput.busy, onClick = {
+            AppTextButton(enabled = manualText.isNotBlank() && !ScreenInput.busy, onClick = {
                 ScreenInput.draft = DraftParser.manual(manualText)
             }, modifier = Modifier.fillMaxWidth()) { Text("РАЗОБРАТЬ ВСТАВЛЕННЫЙ ТЕКСТ") }
             Text("Для авторов используй «Я:» и «Она:» на отдельных строках. Без префикса автор неизвестен.", style = MaterialTheme.typography.bodySmall)
@@ -53,20 +53,20 @@ fun ScreenInputContent(activity: MainActivity, manualText: String, onConfirmed: 
     val draft = ScreenInput.draft
     if (draft.messages.isNotEmpty()) {
         Text("ПРОВЕРКА ДИАЛОГА", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = draft.name, onValueChange = { ScreenInput.draft = draft.copy(name = it) }, label = { Text("Имя — проверь предположение") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(colors = appFieldColors(), value = draft.name, onValueChange = { ScreenInput.draft = draft.copy(name = it) }, label = { Text("Имя — проверь предположение") }, modifier = Modifier.fillMaxWidth())
         Text("Автор по расположению — предположение. Нажми на автора, чтобы изменить; стрелки меняют порядок. Каждая строка OCR редактируется отдельно.", style = MaterialTheme.typography.bodySmall)
         draft.messages.forEachIndexed { index, message ->
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
+                        AppTextButton(onClick = {
                             ScreenInput.draft = draft.copy(messages = draft.messages.mapIndexed { i, item ->
                                 if (i == index) item.copy(speaker = Speaker.entries[(item.speaker.ordinal + 1) % Speaker.entries.size]) else item
                             })
                         }, modifier = Modifier.weight(1f)) { Text("${index + 1}. ${message.speaker.label}") }
                         message.confidence?.let { Text("OCR $it%", style = MaterialTheme.typography.labelSmall) }
                     }
-                    OutlinedTextField(value = message.text, onValueChange = { text ->
+                    OutlinedTextField(colors = appFieldColors(), value = message.text, onValueChange = { text ->
                         ScreenInput.draft = draft.copy(messages = draft.messages.mapIndexed { i, item -> if (i == index) item.copy(text = text) else item })
                     }, modifier = Modifier.fillMaxWidth(), maxLines = 6, label = { Text("Сообщение ${index + 1}") })
                     Row {
@@ -75,17 +75,17 @@ fun ScreenInputContent(activity: MainActivity, manualText: String, onConfirmed: 
                             val item = items.removeAt(index); items.add(index + delta, item)
                             ScreenInput.draft = draft.copy(messages = items)
                         }
-                        TextButton(enabled = index > 0, onClick = { move(-1) }, modifier = Modifier.weight(1f)) { Text("↑ Выше") }
-                        TextButton(enabled = index < draft.messages.lastIndex, onClick = { move(1) }, modifier = Modifier.weight(1f)) { Text("↓ Ниже") }
+                        AppTextButton(enabled = index > 0, onClick = { move(-1) }, modifier = Modifier.weight(1f)) { Text("↑ Выше") }
+                        AppTextButton(enabled = index < draft.messages.lastIndex, onClick = { move(1) }, modifier = Modifier.weight(1f)) { Text("↓ Ниже") }
                     }
                     Row(Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { ScreenInput.draft = draft.copy(messages = draft.messages.filterIndexed { i, _ -> i != index }) }, modifier = Modifier.weight(1f)) { Text("Удалить") }
-                        TextButton(onClick = { ScreenInput.draft = draft.copy(name = message.text) }, modifier = Modifier.weight(1f)) { Text("Это имя") }
+                        AppTextButton(onClick = { ScreenInput.draft = draft.copy(messages = draft.messages.filterIndexed { i, _ -> i != index }) }, modifier = Modifier.weight(1f)) { Text("Удалить") }
+                        AppTextButton(onClick = { ScreenInput.draft = draft.copy(name = message.text) }, modifier = Modifier.weight(1f)) { Text("Это имя") }
                     }
                 }
             }
         }
         Button(onClick = { onConfirmed(draft.asText()) }, modifier = Modifier.fillMaxWidth()) { Text("ПРИМЕНИТЬ ИСПРАВЛЕННЫЙ ДИАЛОГ") }
-        TextButton(onClick = { ScreenInput.clear() }) { Text("Удалить распознанный черновик") }
+        AppTextButton(onClick = { ScreenInput.clear() }) { Text("Удалить распознанный черновик") }
     }
 }

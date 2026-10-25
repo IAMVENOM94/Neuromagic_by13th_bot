@@ -31,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,6 +129,8 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
     var romance by remember { mutableFloatStateOf(store.value("romance", 60).toFloat()) }
     val tabs = listOf("Главная", "Досье", "Ответ", "Характер")
     var quickContext by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scroll = rememberSaveable(tab, saver = ScrollState.Saver) { ScrollState(0) }
     ThirteenthTheme {
         Scaffold(
@@ -136,7 +140,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                     tabs.forEachIndexed { index, label ->
                         NavigationBarItem(
                             selected = tab == index,
-                            onClick = { tab = index },
+                            onClick = { focus.clearFocus(); keyboard?.hide(); tab = index },
                             icon = { Icon(listOf(Icons.Outlined.Home, Icons.Outlined.FolderOpen, Icons.Outlined.Forum, Icons.Outlined.Tune)[index], contentDescription = null) },
                             label = { Text(label, maxLines = 1, fontSize = 11.sp, color = if (tab == index) Color.White else Pale) },
                             colors = NavigationBarItemDefaults.colors(
@@ -179,7 +183,7 @@ private fun ThirteenthApp(store: LocalStore, activity: MainActivity) {
                                     permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text(if (OverlayService.running) "ПОКАЗАТЬ КНОПКУ ✦" else "ВКЛЮЧИТЬ КНОПКУ ✦") }
-                            OutlinedButton(onClick = {
+                            AppOutlinedButton(onClick = {
                                 activity.stopService(Intent(activity, OverlayService::class.java))
                             }, modifier = Modifier.fillMaxWidth()) { Text("ВЫКЛЮЧИТЬ КНОПКУ") }
                         }
@@ -235,7 +239,7 @@ private fun HomeContent(count: Int?, onDossiers: () -> Unit, onReply: () -> Unit
     }
     SectionCard("ТВОЁ ХРАНИЛИЩЕ") {
         Text(if (count == null) "Досье требуют проверки: открой хранилище." else "Карточек знакомств: $count", color = Pale, fontSize = 18.sp)
-        OutlinedButton(onClick = onDossiers, modifier = Modifier.fillMaxWidth()) { Text("ПЕРЕЙТИ В ДОСЬЕ", color = Pale) }
+        AppOutlinedButton(onClick = onDossiers, modifier = Modifier.fillMaxWidth()) { Text("ПЕРЕЙТИ В ДОСЬЕ", color = Pale) }
     }
     Text("13TH · ТОЛЬКО ТЫ ОТПРАВЛЯЕШЬ СООБЩЕНИЯ", color = Muted, fontSize = 10.sp)
 }
@@ -248,18 +252,18 @@ private fun ReplyContent(activity: MainActivity, character: CharacterSettings, c
     Text("КОД ОТВЕТА", color = Pale, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     ScreenInputContent(activity, context, onContextChange)
     SectionCard("КОНТЕКСТ ДИАЛОГА", Modifier.testTag("context-card")) {
-        OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
+        OutlinedTextField(colors = appFieldColors(), value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
         Text("Сохраняется только по нажатию, зашифрованно на этом устройстве.", style = MaterialTheme.typography.bodySmall)
-        TextButton(enabled = context.isNotBlank() && context.length <= 25000, onClick = {
+        AppTextButton(enabled = context.isNotBlank() && context.length <= 25000, onClick = {
             contextStatus = runCatching { contextStore.save(context); "Контекст сохранён зашифрованно." }.getOrDefault("Не удалось сохранить контекст.")
         }) { Text("СОХРАНИТЬ КОНТЕКСТ") }
-        TextButton(onClick = {
+        AppTextButton(onClick = {
             runCatching { contextStore.load() }.fold(onSuccess = { saved ->
                 if (saved.isNotEmpty()) { onContextChange(saved); contextStatus = "Сохранённый контекст восстановлен." }
                 else contextStatus = "Сохранённого контекста пока нет."
             }, onFailure = { contextStatus = "Сохранённый контекст не удалось расшифровать. Файл не удалён; текущий текст сохранён." })
         }) { Text("ВОССТАНОВИТЬ КОНТЕКСТ") }
-        TextButton(onClick = { contextStore.clear(); contextStatus = "Сохранённый контекст удалён. Поле ввода не изменено." }) { Text("УДАЛИТЬ СОХРАНЁННЫЙ КОНТЕКСТ") }
+        AppTextButton(onClick = { contextStore.clear(); contextStatus = "Сохранённый контекст удалён. Поле ввода не изменено." }) { Text("УДАЛИТЬ СОХРАНЁННЫЙ КОНТЕКСТ") }
         contextStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     SelectedDossierContent(dossier, context, onDossiers, onClearSelection, onUpdateDossier)
@@ -280,7 +284,7 @@ private fun CharacterContent(
         Text("Выбран: ${CharacterPresets.firstOrNull { it.settings == current }?.label ?: "Свои настройки"}")
         CharacterPresets.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { preset -> OutlinedButton(onClick = { onPreset(preset.settings) }, modifier = Modifier.weight(1f)) { Text(preset.label) } }
+                row.forEach { preset -> AppOutlinedButton(onClick = { onPreset(preset.settings) }, modifier = Modifier.weight(1f)) { Text(preset.label) } }
             }
         }
     }
@@ -324,6 +328,7 @@ fun CleanSlider(value: Float, modifier: Modifier = Modifier, onChange: (Float) -
                 sliderState = state,
                 modifier = Modifier.height(8.dp),
                 colors = SliderDefaults.colors(activeTrackColor = Crimson, inactiveTrackColor = Color(0xFF555560)),
+                drawStopIndicator = null,
                 thumbTrackGapSize = 0.dp
             )
         }

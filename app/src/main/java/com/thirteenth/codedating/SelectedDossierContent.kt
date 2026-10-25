@@ -13,10 +13,10 @@ fun SelectedDossierContent(dossier: Dossier?, context: String, onDossiers: () ->
         Text(if (dossier == null) "Досье не выбрано" else "Досье: ${dossier.name}", style = MaterialTheme.typography.titleMedium)
         Text(if (dossier == null) "ИИ использует только текущий контекст и выбранные вложения." else
             "При согласии в ИИ также передаются поля этой карточки и сохранённая история. Личные заметки остаются на устройстве. Проверь, что диалог относится к этой карточке.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onDossiers) { Text("ВЫБРАТЬ ДОСЬЕ") }
+        AppOutlinedButton(onClick = onDossiers) { Text("ВЫБРАТЬ ДОСЬЕ") }
         dossier?.let { selected ->
-            TextButton(onClick = onClear) { Text("УБРАТЬ ВЫБОР ДОСЬЕ") }
-            OutlinedButton(enabled = context.isNotBlank(), onClick = {
+            AppTextButton(onClick = onClear) { Text("УБРАТЬ ВЫБОР ДОСЬЕ") }
+            AppOutlinedButton(enabled = context.isNotBlank(), onClick = {
                 val history = listOf(selected.history.trim(), context.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
                 message = when {
                     selected.history.trim() == context.trim() || selected.history.trim().endsWith("\n\n" + context.trim()) -> "Этот контекст уже есть в конце истории."
@@ -28,7 +28,7 @@ fun SelectedDossierContent(dossier: Dossier?, context: String, onDossiers: () ->
             val analysis = IntelligenceSession.analysis
             val sameSource = IntelligenceSession.analysisContext == context && IntelligenceSession.analysisDossierId == selected.id &&
                 IntelligenceSession.analysisProfile == selected.profileJson().toString()
-            OutlinedButton(enabled = analysis != null && sameSource && !IntelligenceSession.busy, onClick = {
+            AppOutlinedButton(enabled = analysis != null && sameSource && !IntelligenceSession.busy, onClick = {
                 if (analysis != null) message = if (onUpdate(selected.copy(summary = analysis.summary.take(4000),
                     recommendations = (analysis.nextStep + "\n" + analysis.nextReason).take(4000)))) "Сводка и рекомендация сохранены. Проверь их в карточке."
                     else "Не удалось сохранить анализ. Результат остался на экране."

@@ -1,6 +1,8 @@
 package com.thirteenth.codedating
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -18,7 +20,7 @@ object ThirteenthPalette {
     val Accent = Color(0xFFE52535)
     val Text = Color(0xFFE8E8EA)
     val Muted = Color(0xFFB7B7C0)
-    val Outline = Color(0xFF45454F)
+    val Outline = Color(0xFF6B6B78)
 }
 
 @Composable fun ThirteenthTheme(content: @Composable () -> Unit) {
@@ -40,3 +42,18 @@ object ThirteenthPalette {
 @Composable fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier = modifier, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = ThirteenthPalette.Card), content = content)
 }
+
+@Composable fun AppTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = ThirteenthPalette.Text), content = content)
+}
+
+@Composable fun AppOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ThirteenthPalette.Text), content = content)
+}
+
+@Composable fun appFieldColors() = OutlinedTextFieldDefaults.colors(focusedLabelColor = ThirteenthPalette.Text,
+    unfocusedLabelColor = ThirteenthPalette.Muted, focusedBorderColor = ThirteenthPalette.Accent,
+    unfocusedBorderColor = ThirteenthPalette.Outline)

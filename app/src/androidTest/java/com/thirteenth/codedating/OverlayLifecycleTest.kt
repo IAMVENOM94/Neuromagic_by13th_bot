@@ -66,7 +66,7 @@ class OverlayLifecycleTest {
         activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }) as MainActivity
-        assertTrue(device.wait(Until.hasObject(By.text("АГЕНТ 13TH")), 8000))
+        assertTrue("Main screen did not appear", device.wait(Until.hasObject(By.text("УВЕРЕННЕЕ В ДИАЛОГЕ")), 8000))
     }
 
     private fun start() {

@@ -1,6 +1,8 @@
 package com.thirteenth.codedating
 
 import android.content.Intent
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -59,11 +61,17 @@ class VisualUiTest {
                 activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 }) as MainActivity
+                compose.onNodeWithText("УВЕРЕННЕЕ В ДИАЛОГЕ").assertIsDisplayed()
                 capture("home")
                 compose.onNodeWithText("Досье").performClick(); capture("dossiers")
                 compose.onNodeWithText("Характер").performClick(); align("character-controls"); capture("character")
                 compose.onNodeWithText("Ответ").performClick()
                 compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Она: В субботу хочу прогуляться у реки 🙂\nЯ: Отличная идея. Когда тебе удобно?")
+                instrumentation.runOnMainSync {
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                        .hideSoftInputFromWindow(activity!!.window.decorView.windowToken, 0)
+                }
+                device.waitForIdle()
                 align("context-card"); capture("input")
                 compose.onNode(isToggleable()).performScrollTo().performClick()
                 align("response-controls")
@@ -80,6 +88,12 @@ class VisualUiTest {
                 server.received(); compose.waitUntil(10000) { IntelligenceSession.error != null }
                 assertEquals(3, IntelligenceSession.replies.size)
                 align("response-controls"); capture("error")
+            } catch (failure: Throwable) {
+                device.takeScreenshot(File(directory, "preview-failure.png"))
+                device.dumpWindowHierarchy(File(directory, "preview-failure.xml"))
+                device.executeShellCommand("mkdir -p /sdcard/Download/13th-qa")
+                device.executeShellCommand("cp -R ${directory.absolutePath}/. /sdcard/Download/13th-qa/")
+                throw failure
             } finally {
                 instrumentation.runOnMainSync {
                     activity?.finishAndRemoveTask(); repository.save(original)

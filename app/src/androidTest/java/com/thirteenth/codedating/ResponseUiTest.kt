@@ -3,6 +3,7 @@ package com.thirteenth.codedating
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -63,6 +64,14 @@ class ResponseUiTest {
                 }
                 assertCharacter(generated)
                 compose.waitUntil(10000) { IntelligenceSession.replies.size == 3 }
+                compose.waitUntil(3000) {
+                    var accepting = true
+                    instrumentation.runOnMainSync { accepting = (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).isAcceptingText }
+                    !accepting
+                }
+                instrumentation.runOnMainSync {
+                    assertFalse((context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).isAcceptingText)
+                }
                 compose.onNodeWithTag("reply-select-natural").performScrollTo().performClick()
                 compose.onNodeWithTag("reply-editor-natural").performScrollTo().performTextReplacement("Мой ответ перед переработкой")
                 compose.onNodeWithTag("reply-shorter-natural").performScrollTo().performClick()
