@@ -26,6 +26,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
     val images = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) IntelligenceSession.loadImage(activity.applicationContext, uri) }
     val audio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) IntelligenceSession.loadAudio(activity.applicationContext, uri) }
     val busy = IntelligenceSession.busy
+    val configured = runCatching { config.validate() }.isSuccess
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -46,7 +47,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                 }) { Text("Проверить сервер") }
                 TextButton(enabled = !busy, onClick = { store.clear(); config = BackendConfig(); url = ""; token = ""; consent = false }) { Text("Удалить подключение") }
             }
-            Text(if (config.url.isBlank()) "Сервер ещё не подключён." else "Сервер: ${config.url}", style = MaterialTheme.typography.bodySmall)
+            Text(if (!configured) "Подключение ИИ требует настройки: укажи адрес и токен в «Подключение ИИ»." else "Сервер: ${config.url}", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled = !busy, onClick = { images.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ ФОТО ИЛИ СТИКЕР") }
             IntelligenceSession.image?.let { selected ->
                 val preview = remember(selected.base64) {
@@ -69,7 +70,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
             Text("OCR остаётся на устройстве. Для ИИ передаются только поле контекста и выбранное здесь изображение; голосовой файл отправляется отдельно кнопкой расшифровки. Правила хранения провайдера применяются после отправки.", style = MaterialTheme.typography.bodySmall)
             IntelligenceSession.audio?.let { selected ->
                 Text("Голосовой файл: ${selected.format.uppercase()} · до 8 МБ")
-                Button(enabled = !busy && consent && config.url.isNotBlank(), onClick = { IntelligenceSession.transcribe(config) }, modifier = Modifier.fillMaxWidth()) { Text("РАСШИФРОВАТЬ ГОЛОСОВОЕ") }
+                Button(enabled = !busy && consent && configured, onClick = { IntelligenceSession.transcribe(config) }, modifier = Modifier.fillMaxWidth()) { Text("РАСШИФРОВАТЬ ГОЛОСОВОЕ") }
                 TextButton(enabled = !busy, onClick = { IntelligenceSession.audio = null }) { Text("Удалить голосовой файл") }
             }
             if (IntelligenceSession.transcript.isNotEmpty()) {
@@ -80,7 +81,7 @@ fun IntelligenceContent(activity: MainActivity, context: String, onContextChange
                     onContextChange(listOf(context.trim(), "${transcriptSpeaker.label} (расшифровка): ${IntelligenceSession.transcript.trim()}").filter { it.isNotBlank() }.joinToString("\n"))
                 }, modifier = Modifier.fillMaxWidth()) { Text("ДОБАВИТЬ РАСШИФРОВКУ В КОНТЕКСТ") }
             }
-            Button(enabled = !busy && consent && context.isNotBlank() && context.length <= 25000 && config.url.isNotBlank(), onClick = {
+            Button(enabled = !busy && consent && context.isNotBlank() && context.length <= 25000 && configured, onClick = {
                 IntelligenceSession.analyze(config, context, ScreenInput.draft.name)
             }, modifier = Modifier.fillMaxWidth()) { Text("АНАЛИЗИРОВАТЬ ДИАЛОГ") }
             if (context.length > 25000) Text("Для одного анализа оставь до 25 000 символов контекста.", color = MaterialTheme.colorScheme.error)

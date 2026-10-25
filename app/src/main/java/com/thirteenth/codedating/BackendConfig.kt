@@ -16,14 +16,14 @@ data class BackendConfig(val url: String = "", val token: String = "") {
     fun validate(allowLocalDebug: Boolean = BuildConfig.DEBUG): BackendConfig {
         val parsed = runCatching { URI(url.trim()) }.getOrNull()
             ?: throw IllegalArgumentException("Укажи адрес HTTPS сервера 13TH.")
-        val localDebug = allowLocalDebug && parsed.scheme == "http" && parsed.host in listOf("127.0.0.1", "localhost", "10.0.2.2")
-        require((parsed.scheme == "https" || localDebug) && !parsed.host.isNullOrBlank() && parsed.userInfo == null &&
+        val localDebug = allowLocalDebug && parsed.scheme.equals("http", true) && parsed.host in listOf("127.0.0.1", "localhost", "10.0.2.2")
+        require((parsed.scheme.equals("https", true) || localDebug) && !parsed.host.isNullOrBlank() && parsed.userInfo == null &&
             (parsed.port == -1 || parsed.port in 1..65535) &&
             parsed.rawQuery == null && parsed.rawFragment == null && parsed.path.orEmpty() in listOf("", "/")) {
             "Нужен HTTPS адрес сервера без пути, пароля и параметров."
         }
         require(!parsed.host.equals("api.openai.com", true)) { "Укажи свой сервер 13TH; ключ OpenAI хранится на сервере." }
-        require(token.length in 32..256 && token.none(Char::isWhitespace) && !token.startsWith("sk-")) {
+        require(token.length in 32..256 && token.all { it.code in 33..126 } && !token.startsWith("sk-")) {
             "Нужен отдельный токен 13TH (32–256 символов), не ключ OpenAI."
         }
         return copy(url = url.trim().trimEnd('/'))

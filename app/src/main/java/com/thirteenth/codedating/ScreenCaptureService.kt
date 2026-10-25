@@ -28,6 +28,7 @@ class ScreenCaptureService : Service() {
     private var destroyed = false
     private val callback = object : MediaProjection.Callback() {
         override fun onStop() {
+            if (projection == null || destroyed) return
             releaseProjection()
             if (!captured) { ScreenInput.error("Доступ к экрану завершён. Повтори захват или вставь текст."); stopSelf() }
         }

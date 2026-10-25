@@ -115,7 +115,7 @@ class ScreenCaptureTest {
         notification.actions.single { it.title.toString() == "Отменить" }.actionIntent.send()
         waitForResult()
         instrumentation.runOnMainSync {
-            assertTrue(ScreenInput.status!!.contains("отменено"))
+            assertTrue("Unexpected cancel status: ${ScreenInput.status}", ScreenInput.status!!.contains("отменено"))
             assertTrue(ScreenInput.draft.messages.isEmpty())
         }
     }

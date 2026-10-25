@@ -50,6 +50,7 @@ class IntelligenceClient {
         return response.getBoolean("provider_configured")
     }
     fun analyze(config: BackendConfig, conversation: String, name: String, image: ImageAttachment?): ConversationAnalysis {
+        config.validate()
         require(conversation.isNotBlank() && conversation.length <= 25000)
         val images = JSONArray().also { if (image != null) it.put(image.json()) }
         val payload = JSONObject().put("schema_version", 1).put("consent_to_cloud", true)

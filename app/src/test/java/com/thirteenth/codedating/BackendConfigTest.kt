@@ -22,5 +22,6 @@ class BackendConfigTest {
     @Test fun providerKeyCannotBeUsedAsMobileClientToken() {
         assertTrue(runCatching { BackendConfig("https://example.test", "sk-" + "x".repeat(40)).validate(false) }.isFailure)
         assertTrue(runCatching { BackendConfig("https://example.test", "short").validate(false) }.isFailure)
+        assertTrue(runCatching { BackendConfig("https://example.test", "я".repeat(40)).validate(false) }.isFailure)
     }
 }

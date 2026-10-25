@@ -18,11 +18,16 @@ class IntelligenceUiTest {
 
     private fun findText(text: String): UiObject2 {
         for (direction in listOf(Direction.DOWN, Direction.UP)) {
-            for (step in 0 until 16) {
+            for (step in 0 until 10) {
                 device.findObject(By.text(text))?.let { return it }
-                val moved = device.findObject(By.scrollable(true))?.scroll(direction, .7f) ?: false
+                // Compose can omit TYPE_VIEW_SCROLLED while its content moves.
+                // Swipe in the outer padding, away from nested text editors.
+                val x = (context.resources.displayMetrics.density * 10).toInt()
+                val top = (device.displayHeight * .28f).toInt()
+                val bottom = (device.displayHeight * .76f).toInt()
+                if (direction == Direction.DOWN) device.swipe(x, bottom, x, top, 25)
+                else device.swipe(x, top, x, bottom, 25)
                 device.waitForIdle()
-                if (!moved) break
             }
         }
         throw AssertionError("Intelligence control missing: $text")
@@ -34,7 +39,7 @@ class IntelligenceUiTest {
         var activity: MainActivity? = null
         IntelligenceClientTest.Server(200, fixture).use { server ->
             try {
-                device.wakeUp(); device.pressBack(); device.pressHome()
+                device.wakeUp(); device.pressBack(); device.pressHome(); device.setOrientationNatural()
                 context.stopService(Intent(context, OverlayService::class.java))
                 instrumentation.runOnMainSync {
                     ScreenInput.clear(); IntelligenceSession.clear()
@@ -43,6 +48,7 @@ class IntelligenceUiTest {
                 activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); putExtra("open_reply", true)
                 }) as MainActivity
+                assertTrue(device.wait(Until.hasObject(By.text("КОД ОТВЕТА")), 8000))
                 findText("КОНТЕКСТ ДИАЛОГА")
                 var input = device.findObject(By.clazz("android.widget.EditText"))
                 for (step in 0 until 4) {
@@ -85,6 +91,7 @@ class IntelligenceUiTest {
                     if (previous.url.isNotBlank() && previous.token.isNotBlank()) store.save(previous) else store.clear()
                     IntelligenceSession.clear(); ScreenInput.clear()
                 }
+                device.unfreezeRotation()
             }
         }
     }
