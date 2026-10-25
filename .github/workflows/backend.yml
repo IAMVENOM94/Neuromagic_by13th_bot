@@ -1,0 +1,46 @@
+name: Backend verification
+on:
+  push:
+    branches: ["feat/**", main]
+    paths: ["server/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["server/**", ".github/workflows/backend.yml"]
+  workflow_dispatch:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: server/*.txt
+      - name: Install pinned dependencies
+        run: python -m pip install -r server/requirements-test.txt -c server/constraints.txt
+      - name: Test API validation and real SDK protocol with mocked provider transport
+        run: python -m pytest server/tests -q --junitxml=server-test-results.xml
+      - name: Build server container
+        run: docker build -t 13th-backend-qa server
+      - name: Exercise container without provider credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name 13th-backend-qa -p 127.0.0.1:18000:8000 -e THIRTEENTH_APP_TOKEN=ci-test-only-token-never-use-in-production-123456 13th-backend-qa
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:18000/health; then break; fi
+            sleep 1
+          done
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST http://127.0.0.1:18000/v1/analyze -H 'Content-Type: application/json' -d '{"schema_version":1,"consent_to_cloud":true,"conversation":"test"}')" = 401
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST http://127.0.0.1:18000/v1/analyze -H 'Content-Type: application/json' -H 'Authorization: Bearer ci-test-only-token-never-use-in-production-123456' -d '{"schema_version":1,"consent_to_cloud":true,"conversation":"test"}')" = 503
+      - name: Clean up test container
+        if: always()
+        run: docker rm -f 13th-backend-qa || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-verification-reports
+          path: server-test-results.xml

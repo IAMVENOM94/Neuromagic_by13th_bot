@@ -284,6 +284,7 @@ private fun ReplyContent(activity: MainActivity, defaultBold: Float, context: St
     SectionCard("КОНТЕКСТ ДИАЛОГА") {
         OutlinedTextField(value = context, onValueChange = onContextChange, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Вставь сообщение или контекст") })
     }
+    IntelligenceContent(activity, context, onContextChange)
     SectionCard("НАСТРОЙКА ПЕРЕРАБОТКИ") {
         Text("Смелость: ${intensity.toInt()}%", color = Pale)
         CleanSlider(intensity) { intensity = it }
