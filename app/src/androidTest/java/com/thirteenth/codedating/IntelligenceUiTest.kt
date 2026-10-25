@@ -25,8 +25,8 @@ class IntelligenceUiTest {
                 val x = (context.resources.displayMetrics.density * 10).toInt()
                 val top = (device.displayHeight * .28f).toInt()
                 val bottom = (device.displayHeight * .76f).toInt()
-                if (direction == Direction.DOWN) device.swipe(x, bottom, x, top, 25)
-                else device.swipe(x, top, x, bottom, 25)
+                if (direction == Direction.DOWN) device.swipe(x, bottom, x, top, 100)
+                else device.swipe(x, top, x, bottom, 100)
                 device.waitForIdle()
             }
         }
