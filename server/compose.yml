@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:size=16m]
+    expose: [8000]
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      THIRTEENTH_DOMAIN: ${THIRTEENTH_DOMAIN:?Set THIRTEENTH_DOMAIN to your DNS name}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [backend]
+volumes:
+  caddy_data:
+  caddy_config:

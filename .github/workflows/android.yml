@@ -1,13 +1,16 @@
-name: Android Debug APK
+name: Android verification
 on:
   push:
     branches: [main, "feat/**"]
   pull_request:
-    branches: [main]
   workflow_dispatch:
+concurrency:
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -18,7 +21,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Locate Android SDK and install packages
         shell: bash
         run: |
@@ -34,10 +37,131 @@ jobs:
           echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
-      - name: Assemble Debug
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Verify and assemble
+        run: bash ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Check packaged privacy boundaries and native alignment
+        run: python3 scripts/verify-apks.py
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: 13th-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload unsigned release
+        uses: actions/upload-artifact@v4
+        with:
+          name: 13th-release-unsigned-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 13th-instrumentation-apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+  overlay-device-tests:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          cache-cleanup: never
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Reclaim unused SDK space on the ephemeral test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_unused_dotnet_dir=/usr/share/dotnet
+          if [[ -d "$ci_unused_dotnet_dir" && "$(realpath "$ci_unused_dotnet_dir")" == /usr/share/dotnet ]]; then
+            sudo rm -rf -- "$ci_unused_dotnet_dir"
+          fi
+          df -h "$ANDROID_HOME"
+      - name: Exercise overlay lifecycle on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash scripts/verify-device.sh
+      - name: Upload device test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: overlay-device-reports-api-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            device-diagnostics/
+  visual-tablet-preview:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          cache-cleanup: never
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Reclaim unused SDK space on the ephemeral test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_unused_dotnet_dir=/usr/share/dotnet
+          if [[ -d "$ci_unused_dotnet_dir" && "$(realpath "$ci_unused_dotnet_dir")" == /usr/share/dotnet ]]; then
+            sudo rm -rf -- "$ci_unused_dotnet_dir"
+          fi
+      - name: Render and exercise the tablet UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_c
+          ram-size: 2048M
+          disk-size: 2048M
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash scripts/verify-device.sh -Pandroid.testInstrumentationRunnerArguments.class=com.thirteenth.codedating.VisualUiTest
+      - name: Upload tablet previews and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-tablet-reports-api-35
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            device-diagnostics/
