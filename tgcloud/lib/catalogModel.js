@@ -1,7 +1,8 @@
 import {PACKAGES} from './economyModel.js';
 export const PUBLIC_CATALOG=true;
-export function publicPackage(id){return PACKAGES.find(p=>p.id===id)||null;}
-export function packageLabel(p){return p.credits+' генераций · '+p.draftStars+' ⭐';}
+export const RUB_PACKAGES=Object.freeze([{id:'single',credits:1,draftRub:39,stars:null},...PACKAGES.map(p=>({id:p.id,credits:p.credits,draftRub:p.draftRub,stars:null}))]);
+export function publicPackage(id){return RUB_PACKAGES.find(p=>p.id===id)||null;}
+export function packageLabel(p){return p.credits+(p.credits===1?' генерация':' генераций')+' · '+String(p.draftRub).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' ₽';}
 export function publicAction(data){
  if(['shop','styles','about','support','public_menu'].includes(data))return true;
  return typeof data==='string'&&data.startsWith('package:')&&!!publicPackage(data.slice(8));

@@ -101,7 +101,7 @@ export async function paySupport(id){
  const admin=adminIds(cfg)[0];
  // Public support route does not disclose internal administrator IDs.
  const username=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?'@'+cfg.supportUsername.replace(/^@/,''):null;
- return send(id,'🛟 Поддержка платежей\n\nПродажи ещё не открыты. Если Telegram показал списание Stars, сохрани чек, дату и сумму. Не отправляй пароли или коды входа. '+(username?'Напиши '+username+'.':admin?'Отправь /payhelp с описанием проблемы — сообщение получит администратор.':'Канал поддержки ещё не настроен.'));
+ return send(id,'🛟 Поддержка платежей\n\nПродажи ещё не открыты. Если обнаружилось списание, сохрани чек, дату и сумму. Не отправляй пароли или коды входа. '+(username?'Напиши '+username+'.':admin?'Отправь /payhelp с описанием проблемы — сообщение получит администратор.':'Канал поддержки ещё не настроен.'));
 }
 export async function forwardSupport(id,text){
  const cfg=await kv.get('private:config'),admin=adminIds(cfg)[0];
@@ -116,8 +116,8 @@ export async function forwardSupport(id,text){
 export async function showPayments(id){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
  try{
- const counts=await db.get(sql`SELECT count(*) AS n, coalesce(sum(CASE WHEN currency='XTR' THEN stars ELSE 0 END),0) AS stars FROM payment_receipts`);
- const rows=await db.all(sql`SELECT charge_id,user_id,stars,currency,status FROM payment_receipts ORDER BY received_at DESC LIMIT 10`);
- return send(id,'⭐ Журнал платежей\nПродажи: выключены\nЗафиксировано событий: '+(counts?.n||0)+'\nStars по полученным событиям: '+(counts?.stars||0)+' (не сверено с балансом Telegram)\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' '+r.currency+' · '+r.status+'\n'+String(r.charge_id).slice(0,128)).join('\n\n'):'Платежей пока нет.')+'\n\nСверка сохранённого чека: /payment_reconcile CHARGE_ID. Денежные возвраты пока выключены; проверяй getStarTransactions перед возвратом.');
- }catch{return send(id,'Платёжная база пока недоступна. Проверь миграцию в GitHub Actions. Продажи выключены.');}
+ const rows=await db.all(sql`SELECT provider_payment_id,order_id,amount_minor,currency,status FROM external_receipts ORDER BY received_at DESC LIMIT 10`);
+ const totals=await db.get(sql`SELECT count(*) AS n FROM external_receipts WHERE currency='RUB'`);
+ return send(id,'💳 Журнал рублёвых платежей\nПродажи: выключены\nСобытий RUB: '+(totals?.n||0)+'\n\n'+(rows.length?rows.map(r=>r.order_id+' · '+(r.amount_minor/100).toFixed(2)+' '+r.currency+' · '+r.status).join('\n'):'Платежей пока нет.')+'\n\nЮKassa не подключена. Исторический журнал Stars сохранён в базе отдельно, новые счета не выставляются.');
+ }catch{return send(id,'Платёжная база пока недоступна. Продажи выключены.');}
 }

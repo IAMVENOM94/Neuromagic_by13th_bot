@@ -211,3 +211,13 @@ test('public catalog exposes only read-only storefront actions',()=>{
  assert.equal(publicPackage('start').stars,null);
  for(const row of publicRows())for(const btn of row)assert.equal(publicAction(btn.callback_data),true);
 });
+
+import {RUB_PACKAGES,packageLabel} from './tgcloud/lib/catalogModel.js';
+test('public shop exposes ruble prices only, without purchase or Stars actions',()=>{
+ assert.deepEqual(RUB_PACKAGES.map(p=>p.draftRub),[39,149,399,699,1199]);
+ assert.equal(packageLabel(publicPackage('single')),'1 генерация · 39 ₽');
+ assert.equal(packageLabel(publicPackage('vip')),'60 генераций · 1 199 ₽');
+ assert.ok(RUB_PACKAGES.every(p=>p.stars===null&&!packageLabel(p).includes('⭐')));
+ assert.equal(publicAction('package:single'),true);
+ assert.equal(publicAction('buy:start'),false);
+});
