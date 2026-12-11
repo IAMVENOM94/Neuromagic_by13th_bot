@@ -1,4 +1,5 @@
-import { cache } from 'sdk';
+import { cache, kv } from 'sdk';
+import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
@@ -51,12 +52,9 @@ export default async function (m) {
  }
  if (m.text === '/diagnose') {
   if(!await isAdmin(id))return say(id,'Нет доступа.');
-  const mid=await cache.get('lastjob:'+id);
-  const j=mid?await cache.get('job:'+id+':'+mid):null;
-  const a=await account(id),entry=a.jobs.find(x=>x.mid===String(mid));
-  const rec=mid?await kv.get('response:'+id+':'+mid):null;
-  const trace=mid?await kv.get('trace:'+id+':'+mid):null;
-  return say(id,'🔧 Диагностика последней задачи\nID: '+(mid||'нет')+'\nЭтап: '+(j?.stage||'нет')+'\nКод: '+(j?.code||'нет')+'\nУчёт: '+(entry?.status||'нет')+'\nResponse ID сохранён: '+(rec?.responseId?'да':'нет')+(trace?'\nСеть: '+trace.phase+'\nHTTP: '+(trace.httpStatus??'нет')+'\nClient request ID: '+trace.clientRequestId+(trace.requestId?'\nRequest ID: '+trace.requestId:''):'')+'\nБлокировка: '+(await busy(id)?'активна':'нет')+'\nНовый запрос не запускается.');
+  try{
+   return await say(id,await collectDiagnostic({cache,kv,account,busy},id));
+  }catch{return say(id,'Не удалось получить диагностику. /status — последний известный этап. Новый запрос не запущен.');}
  }
  if (m.text === '/status') {
   const lock=await busy(id);
