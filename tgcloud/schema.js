@@ -12,3 +12,15 @@ export const paymentReceipts=table('payment_receipts',{
  stars:integer('stars').notNull(),credits:integer('credits').notNull(),
  status:text('status').notNull(),receivedAt:integer('received_at').notNull()
 },t=>({userIdx:index('payment_receipts_user_idx').on(t.userId),orderIdx:index('payment_receipts_order_idx').on(t.orderId)}));
+
+export const externalOrders=table('external_orders',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),
+ packageId:text('package_id').notNull(),credits:integer('credits').notNull(),
+ amountMinor:integer('amount_minor').notNull(),currency:text('currency').notNull(),
+ provider:text('provider').notNull(),status:text('status').notNull(),createdAt:integer('created_at').notNull()
+},t=>({userIdx:index('external_orders_user_idx').on(t.userId)}));
+export const externalReceipts=table('external_receipts',{
+ providerPaymentId:text('provider_payment_id').primaryKey(),orderId:text('order_id').notNull(),
+ provider:text('provider').notNull(),amountMinor:integer('amount_minor').notNull(),
+ currency:text('currency').notNull(),status:text('status').notNull(),receivedAt:integer('received_at').notNull()
+},t=>({orderIdx:index('external_receipts_order_idx').on(t.orderId)}));

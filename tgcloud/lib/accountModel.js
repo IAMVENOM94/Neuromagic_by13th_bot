@@ -5,27 +5,28 @@ export const DAILY_LIMIT=5;
 const DAY=86400000, OFFSET=10800000;
 export function dayKey(now=Date.now()){return new Date(now+OFFSET).toISOString().slice(0,10);}
 export function nextReset(now=Date.now()){return (Math.floor((now+OFFSET)/DAY)+1)*DAY-OFFSET;}
-export const newAccount=()=>({started:0,completed:0,jobs:[],history:[],daily:{day:'',used:0},testCredits:0});
+export const newAccount=()=>({started:0,completed:0,jobs:[],history:[],daily:{day:'',used:0},testCredits:0,gifts:[]});
 export function normalizeAccount(raw){
  const a=raw&&typeof raw==='object'?raw:newAccount();
  const d=a.daily;
- return {testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?Math.min(d.used,DAILY_LIMIT):0}};
+ return {gifts:Array.isArray(a.gifts)?a.gifts.slice(0,200):[],testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?Math.min(d.used,DAILY_LIMIT):0}};
 }
 export function quota(raw,now=Date.now()){
  const a=normalizeAccount(raw),day=dayKey(now);
  const used=a.daily.day===day?a.daily.used:0;
  return {day,used,remaining:DAILY_LIMIT-used,limit:DAILY_LIMIT,resetAt:nextReset(now)};
 }
-export function reserveAccount(raw,mid,now=Date.now(),creditMode=false){
+export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false){
  const a=normalizeAccount(raw);mid=String(mid);
  const q=quota(a,now);
  if(a.jobs.some(j=>j.mid===mid))return {ok:false,reason:'duplicate',account:a};
- if(q.remaining===0)return {ok:false,reason:'daily_limit',account:a};
- if(creditMode&&a.testCredits<1)return {ok:false,reason:'no_credits',account:a};
- if(creditMode)a.testCredits--;
- a.daily={day:q.day,used:q.used+1};
+ const debit=!admin&&creditMode;
+ if(!admin&&q.remaining===0)return {ok:false,reason:'daily_limit',account:a};
+ if(debit&&a.testCredits<1)return {ok:false,reason:'no_credits',account:a};
+ if(debit)a.testCredits--;
+ if(!admin)a.daily={day:q.day,used:q.used+1};
  a.started++;
- a.jobs=[{mid,status:'reserved',day:q.day,credit:creditMode},...a.jobs].slice(0,JOB_LIMIT);
+ a.jobs=[{mid,status:'reserved',day:q.day,credit:debit,admin:admin===true},...a.jobs].slice(0,JOB_LIMIT);
  return {ok:true,account:a};
 }
 export function claimAccount(raw,mid){
@@ -41,7 +42,7 @@ export function releaseAccount(raw,mid){
  const a=normalizeAccount(raw);mid=String(mid);
  const j=a.jobs.find(x=>x.mid===mid);
  if(j?.status!=='reserved')return {ok:false,account:a};
- if(j.day&&j.day===a.daily.day)a.daily.used=Math.max(0,a.daily.used-1);
+ if(!j.admin&&j.day&&j.day===a.daily.day)a.daily.used=Math.max(0,a.daily.used-1);
  if(j.credit)a.testCredits++;
  a.jobs=a.jobs.map(x=>x.mid===mid?{...x,status:'preflight_failed'}:x);
  return {ok:true,account:a};
@@ -64,3 +65,20 @@ export function adminIds(cfg){
 }
 
 export function grantTestCredits(raw,n){const a=normalizeAccount(raw);if(!Number.isSafeInteger(n)||n<1||a.testCredits+n>100000)throw Error('INVALID_CREDITS');a.testCredits+=n;return a;}
+
+export function parseGift(text){
+ const m=/^\/(?:gift|credits_add)\s+(\d{1,16})\s+(\d{1,4})$/.exec(String(text||'').trim());
+ if(!m)return null;
+ const id=Number(m[1]),count=Number(m[2]);
+ if(!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(count)||count<1||count>1000)return null;
+ return {id,count};
+}
+export function grantGift(raw,count,admin,requestId,now=Date.now()){
+ const a=normalizeAccount(raw);
+ if(!Number.isSafeInteger(admin)||admin<=0||typeof requestId!=='string'||!requestId.length||requestId.length>100)throw Error('INVALID_GIFT');
+ if(a.gifts.some(g=>g.requestId===requestId))return {ok:false,account:a};
+ if(!Number.isSafeInteger(count)||count<1||count>1000)throw Error('INVALID_GIFT');
+ const next=grantTestCredits(a,count);
+ next.gifts=[{requestId,admin,count,at:now},...next.gifts].slice(0,200);
+ return {ok:true,account:next};
+}

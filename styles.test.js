@@ -162,3 +162,26 @@ test('unexpected successful payment is quarantined, never grants credits',()=>{
  assert.equal(receiptReview({...order,user_id:124},r),'review_mismatch');
  assert.equal(normalizeReceipt(123,{...p,total_amount:-1}),null);
 });
+
+import {parseGift,grantGift} from './tgcloud/lib/accountModel.js';
+test('admin bypasses individual daily quota and credit debit only when role is supplied',()=>{
+ let a=grantTestCredits(null,3);
+ for(let i=0;i<5;i++)a=reserveAccount(a,'normal'+i,before).account;
+ assert.equal(reserveAccount(a,'six',before,true).reason,'daily_limit');
+ for(let i=0;i<8;i++){const r=reserveAccount(a,'admin'+i,before,true,true);assert.ok(r.ok);a=r.account;}
+ assert.equal(a.testCredits,3);assert.equal(quota(a,before).remaining,0);
+ const released=releaseAccount(a,'admin0').account;
+ assert.equal(released.testCredits,3);assert.equal(quota(released,before).remaining,0);
+ assert.equal(reserveAccount(released,'admin1',before,true,true).reason,'duplicate');
+ assert.ok(reserveAccount(null,'adminempty',before,true,true).ok);
+});
+test('gift command validates amount and grants once per admin message',()=>{
+ assert.deepEqual(parseGift('/gift 123 5'),{id:123,count:5});
+ assert.deepEqual(parseGift('/credits_add 123 5'),{id:123,count:5});
+ for(const t of ['/gift 0 1','/gift 123 0','/gift 123 1001','/gift 123 -1','/gift 123 1.5'])assert.equal(parseGift(t),null);
+ const r=grantGift(null,5,10,'10:55',before);assert.ok(r.ok);assert.equal(r.account.testCredits,5);
+ assert.equal(grantGift(r.account,5,10,'10:55',before).ok,false);
+ assert.equal(reserveAccount(r.account,'free',before).account.testCredits,5);
+ const spent=reserveAccount(r.account,'gift',before,true).account;
+ assert.equal(spent.testCredits,4);assert.equal(releaseAccount(spent,'gift').account.testCredits,5);
+});

@@ -1,7 +1,7 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {economyPolicy} from './economy.js';
-import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,grantTestCredits} from './accountModel.js';
+import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id)));}
 async function mutate(id,fn){
@@ -17,8 +17,8 @@ async function mutate(id,fn){
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
 }
 export async function reserveGeneration(id,mid){
- let result;const p=await economyPolicy();
- await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode);return result.ok?result.account:null;});
+ let result;const p=await economyPolicy(),admin=await isAdmin(id);
+ await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode,admin);return result.ok?result.account:null;});
  return result;
 }
 export async function claimGeneration(id,mid){
@@ -31,22 +31,23 @@ export async function recordDelivered(id,mid,doc,style,recipe){
  const fileId=doc?.document?.file_id||doc?.result?.document?.file_id;
  return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now()}));
 }
-export const balanceText=a=>{const q=quota(a);return q.remaining+' из '+q.limit;};
+export const balanceText=(a,admin=false)=>{const q=quota(a);return admin?'Без личного лимита (админ)':q.remaining+' из '+q.limit;};
 export const limitMessage='На сегодня использованы все 5 генераций. Лимит обновится в 00:00 по Москве. Готовые работы доступны в истории.';
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
 const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function showProfile(id){
- const a=await account(id);
+ const a=await account(id),admin=await isAdmin(id);
  const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')]];
- if(await isAdmin(id))rows.push([btn('⚙️ Админ-панель','admin')]);
+ if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push([btn('📸 Создать портрет','create')]);
- return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: закрытое тестирование\nДоступно сегодня: '+balanceText(a)+'\nТестовые кредиты: '+a.testCredits+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
+ return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: '+(admin?'Администратор':'Закрытое тестирование')+'\nДоступно сегодня: '+balanceText(a,admin)+'\nПодарочные генерации: '+a.testCredits+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
 }
 export async function showBalance(id){
  const a=await account(id),q=quota(a),p=await economyPolicy();
+ if(await isAdmin(id))return send(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')]]);
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nТестовые кредиты: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (режим выключен)')+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nЛимит одинаковый для всех. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
+ return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
 }
 export async function showHistory(id){
  const a=await account(id);
@@ -68,14 +69,26 @@ export async function showAdmin(id){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
- const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — осталось '+balanceText(a)+'; готово '+a.completed);}
- return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nОбщий для всех лимит: 5 генераций на человека в сутки. Сброс в 00:00 по Москве. Продажи отключены. Настройки экономики доступны отдельно.',[[btn('📊 Экономика','economy')],[btn('👤 Профиль','profile')]]);
+ const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — '+balanceText(a,adminIds(cfg).includes(uid))+'; подарков '+a.testCredits+'; готово '+a.completed);}
+ return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📊 Экономика','economy'),btn('⭐ Платежи','payments')],[btn('👤 Профиль','profile')]]);
 }
 
-export async function grantCreditsCommand(id,text){
- const cfg=await kv.get('private:config');if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
- const m=/^\/credits_add\s+(\d{1,16})\s+(\d{1,6})$/.exec(String(text).trim());
- if(!m||!cfg.allowedIds.includes(Number(m[1])))return send(id,'Формат: /credits_add ID N (только разрешённые участники).');
- try{const a=await mutate(Number(m[1]),x=>grantTestCredits(x,Number(m[2])));return send(id,'✅ Тестовых кредитов у '+m[1]+': '+a.testCredits+'. Это не оплаченный баланс.');}
- catch{return send(id,'Не удалось начислить тестовые кредиты.');}
+
+export async function giftHelp(id){
+ if(!await isAdmin(id))return send(id,'Нет доступа.');
+ return send(id,'🎁 Выдача генераций\n\nКоманда: /gift ID 5\nID — Telegram ID участника из закрытого списка. Количество: 1–1000.\n\nПодарочные генерации не сгорают и не являются оплатой. При включённом режиме кредитов расходуются по одной за запуск. Суточный лимит обычного пользователя остаётся 5. В бесплатном тесте подарки сохраняются. /admin — список участников.');
+}
+export async function grantCreditsCommand(id,text,messageId){
+ const cfg=await kv.get('private:config');
+ if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
+ const cmd=parseGift(text);
+ if(!cmd||!cfg.allowedIds.includes(cmd.id))return giftHelp(id);
+ if(!Number.isSafeInteger(messageId))return send(id,'Не удалось идентифицировать команду.');
+ let result;
+ try{
+  await mutate(cmd.id,a=>{result=grantGift(a,cmd.count,id,String(id)+':'+messageId);return result.ok?result.account:null;});
+ }catch{return send(id,'Не удалось подтвердить начисление. Проверь баланс участника через /admin перед повтором.');}
+ if(!result.ok)return send(id,'Эта команда уже учтена. Остаток: '+result.account.testCredits);
+ try{await send(cmd.id,'🎁 Тебе подарили '+cmd.count+' генераций! Подарочный баланс: '+result.account.testCredits+'. /balance — подробнее.');}catch{}
+ return send(id,'✅ Выдано '+cmd.count+' подарочных генераций участнику '+cmd.id+'\nОстаток: '+result.account.testCredits);
 }
