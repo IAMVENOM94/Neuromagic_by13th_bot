@@ -3,8 +3,18 @@ import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
+export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
 export async function mark(id,mid,stage,code){
+ const prev=await cache.get(jobKey(id,mid));
  await cache.set(jobKey(id,mid),{stage,updated:Date.now(),...(code?{code}:{})},{ttl:86400});
+ if(prev?.stage===stage&&prev?.code===code)return;
+ try{
+  const messageId=await cache.get(progressKey(id,mid));
+  if(!messageId)return;
+  const terminal=['Готово','Ошибка','Ошибка постановки в очередь','Проверка приостановлена'].includes(stage);
+  await api.editMessageText({chat_id:id,message_id:messageId,text:(stage==='Готово'?'✅':terminal?'⚠️':'🪄')+' Нейромагия\n\nЭтап: '+stage+(code?'\nКод: '+code:'')+(terminal?'':'\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:[]}});
+ }catch{}
+
 }
 export async function unlock(id,mid){
  if(String(await cache.get('busy:'+id))===String(mid)) await cache.delete('busy:'+id);
@@ -14,14 +24,21 @@ export async function fail(id,mid,code){
  await unlock(id,mid);
  await api.sendMessage({chat_id:id,text:'⚠️ Обработка не завершена. Код: '+code+'. Новый платный запрос автоматически не отправлен. /status — состояние.'});
 }
-export async function checkResponse(id,mid,data,style,started){
+export async function checkResponse(id,mid,data,style,started,recipe){
  const status=data?.status;
  const image=data?.output?.find(x=>x.type==='image_generation_call'&&typeof x.result==='string'&&x.result.length);
  if(status==='completed'&&image){
   await mark(id,mid,'Отправка PNG в Telegram');
   const bytes=decodeBase64(image.result);
   if(bytes.length<8 || bytes[0]!==137 || bytes[1]!==80 || bytes[2]!==78 || bytes[3]!==71) throw Error('INVALID_PNG');
-  await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.'});
+  let repeat={};
+  if(recipe?.fileId&&Object.hasOwn(styles,recipe.style)){
+   try{
+    await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});
+    repeat={reply_markup:{inline_keyboard:[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]}};
+   }catch{}
+  }
+  await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});
   await mark(id,mid,'Готово');
   await unlock(id,mid);
   await kv.delete(responseKey(id,mid));

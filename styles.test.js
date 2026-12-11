@@ -8,3 +8,28 @@ test('base64 binary conversion',()=>{for(let n=0;n<100;n++){const b=Buffer.from(
 
 import { encodeBase64 } from './tgcloud/lib/base64.js';
 test('base64 encoder matches Node for arbitrary byte lengths',()=>{for(let n=0;n<100;n++){const b=Buffer.from(Array.from({length:n},(_,i)=>(i*31+n)%256));assert.equal(encodeBase64(b),b.toString('base64'));assert.deepEqual(Buffer.from(decodeBase64(encodeBase64(b))),b);}});
+
+import {presetList,getPreset,presetKeyboard,detailsLabel} from './tgcloud/lib/styles.js';
+test('guided styles have distinct presets and bounded callback IDs',()=>{
+ for(const id of Object.keys(styles)){
+  if(id==='custom'){assert.equal(presetList(id).length,0);continue;}
+  const ps=presetList(id);assert.ok(ps.length>=4);assert.equal(new Set(ps.map(p=>p[0])).size,ps.length);
+  assert.ok(getPreset(id,'auto'));
+  for(const row of presetKeyboard(id,'r1234567890123456789').inline_keyboard)
+   for(const btn of row)assert.ok(Buffer.byteLength(btn.callback_data)<=64);
+  for(const p of ps)assert.ok(buildPrompt(id,'',p[0]).includes(p[2]));
+ }
+ assert.equal(presetList('magic').length,presetList('art1').length);
+ assert.equal(getPreset('fairy','__proto__'),undefined);
+});
+test('fairy transformation is explicit while identity remains protected',()=>{
+ const p=buildPrompt('fairy','keep my dress','snowqueen');
+ assert.match(p,/Full cinematic character transformation/);
+ assert.match(p,/Ice-magic queen/);
+ assert.match(p,/keep my dress/);
+ assert.match(p,/preserve the original person/);
+ assert.match(p,/explicitly requested preservation/);
+ assert.match(buildPrompt('fairy'),/Choose a fully realized/);
+ assert.match(buildPrompt('magic','','wolf'),/dark wolf spirit/);
+ assert.match(detailsLabel({style:'fairy',preset:'elsa',details:'без короны'}),/Эльза — без короны/);
+});

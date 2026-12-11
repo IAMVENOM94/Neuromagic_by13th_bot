@@ -7,7 +7,7 @@ export default async function (m) {
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
  if (m.text === '/start' || m.text === '/menu' || m.text === '/help') {
   const permitted=await allowed(m.from.id);
-  return say(id,'✨ Нейромагия | by 13th\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
+  return say(id,'✨ Нейромагия | by 13th · v0.3\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
  }
  if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
  if (m.text === '/reset') {

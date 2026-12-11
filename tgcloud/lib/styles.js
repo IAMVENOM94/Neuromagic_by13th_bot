@@ -1,18 +1,371 @@
 export const styles = {
- magic: { name: '🐺 by_13th_magic', prompt: 'Cinematic photorealistic fantasy portrait in an enchanted night forest, full moon, mist, luminous magical currents and sparks, translucent spirit animal beside or behind the subject. Elegant embroidered magical clothing only if requested. Palette follows the chosen animal.' },
- art1: { name: '🐉 by_13th_magic_art1', prompt: 'Detailed painterly fantasy digital art, subtle brush textures, fine expressive contours, dimensional chiaroscuro, restrained grain, realistic facial proportions, no cartoon or oversized anime eyes. Mystical spirit animal, energy streams, moon, forest and mist. Optional delicate gold ornament.' },
- winter: { name: '❄️ Зимняя нежность', prompt: 'Tender winter portrait, gentle snowfall, luminous soft cold daylight, pastel silver and blue, natural skin tones, warm subtle emotion, elegant winter fairy-tale atmosphere.' },
- fairy: { name: '👑 Сказочные персонажи', prompt: 'Cinematic fairy tale character portrait. Apply the requested character styling while retaining the actual person’s identity, realistic proportions and expression.' },
- cinema: { name: '🎬 Кинематограф', prompt: 'Cinematic realistic editorial portrait with motivated lighting, natural skin texture, depth and restrained color grading.' },
- dark: { name: '🌑 Тёмное фэнтези', prompt: 'Dark fantasy cinematic portrait, mystical atmosphere, dramatic lighting, ethereal shadows and subtle supernatural details.' },
- mafia: { name: '🎭 Мафия', prompt: 'Classic cinematic gangster-inspired editorial aesthetic, vintage atmosphere, moody light, elegant styling, no violence.' },
- custom: { name: '✨ Свой стиль', prompt: 'Apply the user’s requested artistic treatment to the supplied photograph.' }
+  "magic": {
+    "name": "🐺 by_13th_magic",
+    "prompt": "Create an unmistakably magical PHOTOREALISTIC cinematic fantasy portrait, not a retouch. Replace ordinary surroundings with an enchanted night forest, full visible moon, volumetric mystical fog, luminous floating sparks and flowing energy ribbons. A majestic large translucent spirit animal must be recognizable beside or behind the subject, with radiant eyes, fine energetic contours and magical light cast realistically onto the person. Refined magical cloak or embroidered fantasy couture, lunar symbols and subtle gemstones unless the user asks to keep clothing. Palette follows the spirit. Real photographic textures, detailed hair, natural skin, cinematic lighting, no illustration or cartoon. Person central, spirit prominently visible, layered depth."
+  },
+  "art1": {
+    "name": "🐉 by_13th_magic_art1",
+    "prompt": "High-end detailed fantasy digital painting, visibly artistic rather than a photo filter. Exquisite painterly brush textures, delicate expressive contours, dimensional chiaroscuro, layered atmospheric perspective, realistic facial anatomy and recognizable identity, natural-sized eyes. Large majestic translucent spirit animal, full moon, enchanted forest, fog, luminous energy currents and sparks. Elegant embroidered fantasy outfit, gold ornaments and optional fine decorative frame, lunar phases or subtle sacred geometry unless the user asks to keep clothing or omit decorations. Strong dramatic fantasy composition, handcrafted concept-art quality, no cartoon or anime exaggeration."
+  },
+  "winter": {
+    "name": "❄️ Зимняя нежность",
+    "prompt": "Clearly transformed tender cinematic winter fairy-tale portrait. Replace mundane surroundings with snow-covered winter landscape or crystalline winter set, visible gentle snowfall, pearly snow, soft silver-blue light and delicate pastel palette. Elegant winter outfit, such as ivory coat, knitted scarf or refined snowy fantasy couture unless the user asks to keep clothing. Delicate realistic frost details and soft bokeh. Luxurious winter photo shoot, not merely colder color grading. Natural skin, gentle mood, no excessive makeup."
+  },
+  "fairy": {
+    "name": "👑 Сказочные персонажи",
+    "prompt": "Full cinematic character transformation. The selected character must be unmistakable even without a caption. Redesign costume, accessories, location and lighting to match the selected fairy-tale archetype. Coherent magical world, distinctive recognizable fantasy costume or ceremonial clothing, appropriate headpiece or magical props and visible magic. Do not retain the original mundane restaurant, room, street or casual outfit by default. Change these elements unless explicitly requested to preserve them. Keep the actual person's face, expression, natural proportions and identity; do not replace them with a generic actor or fictional character's face. Premium photorealistic fantasy-film still, not a simple retouch."
+  },
+  "cinema": {
+    "name": "🎬 Кинематограф",
+    "prompt": "Professional cinematic photographic portrait with clearly designed motivated lighting, cinematic contrast, rich controlled film color, layered atmospheric depth, subtle fine film texture and realistic skin. Recompose into an intentional film still, improve background separation, use an appropriate scene or retain existing location if suited to the concept. Preserve original clothing and pose by default unless the user asks to change them. No fantasy costume or supernatural effects unless requested."
+  },
+  "dark": {
+    "name": "🌑 Тёмное фэнтези",
+    "prompt": "Dramatic dark fantasy film still with a visibly otherworldly gothic setting, deep shadows, moonlit fog, ominous magical energy and detailed gothic or mystical costume unless the user asks to keep clothing. Silver, obsidian, violet or crimson palette appropriate to the concept, visible supernatural atmosphere, ornate details, realistic human face and anatomy. Sophisticated mysterious tone, no gore, no grotesque facial mutation, not just a dark filter."
+  },
+  "mafia": {
+    "name": "🎭 Мафия",
+    "prompt": "Full luxury film-noir gangster-inspired fashion transformation: tailored period suit or sophisticated eveningwear suited to the subject, rich dark fabrics, dramatic rim light, atmospheric vintage private club or refined noir city set. Change ordinary clothing and background to the selected noir concept unless explicitly requested otherwise. Strong editorial composition and unmistakable classic crime-film aesthetic, natural face and body proportions. No violence or weapons required."
+  },
+  "custom": {
+    "name": "✨ Свой стиль",
+    "prompt": "Interpret the user's requested visual concept as the primary creative brief. Make requested changes visibly distinct and fully realized, not merely a filter. Preserve unrequested elements including clothing, pose and background unless changing them is necessary to achieve the explicitly requested concept. Maintain realistic human anatomy and identity."
+  }
 };
-export const size = '1008x1792';
-export function buildPrompt(style, details = '') {
- if (!Object.hasOwn(styles, style)) throw new Error('Unknown style');
- return styles[style].prompt + '\nAdditional creative direction: ' + String(details).slice(0,1000) + '\nMandatory: preserve the original person’s identity, facial geometry, eyes, nose, lips, eyebrows, jawline, expression and realistic anatomy. Do not beautify, reshape or replace the face. Preserve pose, body proportions and clothing unless specifically requested. Match light naturally, no unsolicited text or watermark. Vertical 9:16. These preservation constraints take precedence over artistic direction.';
+const presets = {
+  "magic": [
+    [
+      "wolf",
+      "🐺 Тёмный волк",
+      "Majestic dark wolf spirit, obsidian and silver moonlight, radiant eyes."
+    ],
+    [
+      "icewolf",
+      "❄️ Ледяной волк",
+      "Translucent ice wolf, glacial blue light, frost and silver energy."
+    ],
+    [
+      "dragon",
+      "🐉 Дракон",
+      "Majestic spectral dragon curling behind the subject, luminous scales and ancient runes."
+    ],
+    [
+      "phoenix",
+      "🔥 Феникс",
+      "Fire phoenix spirit, outspread luminous wings, amber and crimson sparks."
+    ],
+    [
+      "panther",
+      "🐈‍⬛ Пантера",
+      "Huge black panther spirit, midnight blue and golden magic."
+    ],
+    [
+      "fox",
+      "🦊 Лиса",
+      "Spectral fiery fox, flowing red-gold energy."
+    ],
+    [
+      "bear",
+      "🐻 Медведь",
+      "Majestic protective bear spirit in warm amber and emerald mist."
+    ],
+    [
+      "lynx",
+      "🐈 Рысь",
+      "Lynx spirit with tufted ears, amber eyes and golden forest magic."
+    ],
+    [
+      "caracal",
+      "🐈 Каракал",
+      "Caracal spirit with long black ear tufts, copper and gold magic."
+    ],
+    [
+      "tiger",
+      "🐅 Тигр",
+      "Majestic tiger spirit, amber, golden and smoky energy."
+    ],
+    [
+      "deer",
+      "🦌 Олень",
+      "Spectral stag with luminous branching antlers, emerald and silver light."
+    ],
+    [
+      "raven",
+      "🐦‍⬛ Ворон",
+      "Large raven spirit with outspread wings and violet-silver energy."
+    ],
+    [
+      "cat",
+      "🐈 Кот",
+      "Elegant emerald spectral cat, luminous whiskers and green currents."
+    ],
+    [
+      "griffin",
+      "🦅 Грифон",
+      "Spectral griffin with sweeping eagle wings and golden celestial energy."
+    ],
+    [
+      "leopard",
+      "🐆 Снежный барс",
+      "Spectral snow leopard with luminous silver fur and ice-blue energy."
+    ],
+    [
+      "snake",
+      "🐍 Змея",
+      "Elegant spectral serpent behind the person, emerald and gold light."
+    ],
+    [
+      "auto",
+      "✨ Подобрать тотем",
+      "Choose a visually harmonious majestic animal spirit to match the composition."
+    ]
+  ],
+  "fairy": [
+    [
+      "snowqueen",
+      "❄️ Снежная королева",
+      "Ice-magic queen, embroidered ice-blue gown or regal coat, crystal crown, ice palace, snowfall and silver magic."
+    ],
+    [
+      "elsa",
+      "🧊 Эльза",
+      "Recognizable Elsa-inspired ice sorceress: crystalline blue couture, sparkling translucent cape, ice castle and spectacular swirling frost. Retain the real person's face."
+    ],
+    [
+      "witch",
+      "🔮 Ведьма",
+      "Elegant witch in embroidered robes, moon pendant, grimoire and floating spells in an enchanted forest or ancient study."
+    ],
+    [
+      "royal",
+      "👑 Королевский образ",
+      "Regal fantasy monarch, velvet and gold ceremonial attire, delicate crown, grand candlelit palace."
+    ],
+    [
+      "elf",
+      "🧝 Лесной эльф",
+      "Woodland elf, ornate forest couture, delicate circlet, subtle pointed ears, enchanted forest and luminous leaves."
+    ],
+    [
+      "fairy",
+      "🧚 Фея",
+      "Sophisticated fairy, translucent luminous wings, floral attire, enchanted garden and glowing fireflies."
+    ],
+    [
+      "warrior",
+      "⚔️ Герой фэнтези",
+      "Noble fantasy hero, intricate ceremonial armor or embroidered travel cloak, epic mountain citadel, no violence."
+    ],
+    [
+      "auto",
+      "✨ На усмотрение ИИ",
+      "Choose a fully realized fairy-tale archetype, distinctive costume, fantastical setting and visible magic; default to an elegant royal character."
+    ]
+  ],
+  "winter": [
+    [
+      "soft",
+      "🤍 Снежная нежность",
+      "Pearly white and pastel silver-blue winter light, snowy forest, elegant winter clothing, delicate snowflakes."
+    ],
+    [
+      "ice",
+      "❄️ Ледяная сказка",
+      "Crystal winter garden, delicate ice ornaments, shimmering pale blue snow magic and elegant icy couture."
+    ],
+    [
+      "warm",
+      "🕯 Тёплая зима",
+      "Warm knitted clothing, snowy pine forest, golden lanterns, cozy glow."
+    ],
+    [
+      "auto",
+      "✨ На усмотрение ИИ",
+      "Tender visibly winter-themed scene with snow, winter wardrobe and pastel palette."
+    ]
+  ],
+  "dark": [
+    [
+      "witch",
+      "🌙 Ночная ведьма",
+      "Dark sorcerer in embroidered black attire, obsidian forest, violet moon, arcane light."
+    ],
+    [
+      "gothic",
+      "🖤 Готический образ",
+      "Gothic monarch, dramatic dark velvet costume, ancient architecture, silver moonlight."
+    ],
+    [
+      "shadow",
+      "🐉 Владыка теней",
+      "Epic dark fantasy costume, shadow dragon spirit, smoky magic and metallic silver highlights."
+    ],
+    [
+      "auto",
+      "✨ На усмотрение ИИ",
+      "Choose an elegant dark fantasy archetype with visible supernatural elements."
+    ]
+  ],
+  "mafia": [
+    [
+      "classic",
+      "🕴 Классическая мафия",
+      "1920s–1940s tailored luxury suit or period eveningwear, noir private club, dramatic contrast."
+    ],
+    [
+      "luxury",
+      "🥀 Элитная мафия",
+      "Luxury noir tailored couture, black and burgundy palette, cinematic private lounge."
+    ],
+    [
+      "dogs",
+      "🐕 Мафия с собаками",
+      "Gangster-inspired fashion editorial with two calm impressive dogs alongside the person, luxurious noir setting."
+    ],
+    [
+      "auto",
+      "✨ На усмотрение ИИ",
+      "Classic sophisticated film-noir gangster aesthetic with distinct luxury or period styling, without violence."
+    ]
+  ],
+  "cinema": [
+    [
+      "gold",
+      "🌅 Золотой свет",
+      "Golden-hour cinematic lighting, subtle film grain, realistic natural skin and shallow depth of field."
+    ],
+    [
+      "noir",
+      "🎞 Нуар",
+      "Black-and-white film-noir portrait, sculpted chiaroscuro and restrained film texture."
+    ],
+    [
+      "night",
+      "🌃 Ночной город",
+      "Cinematic night-city atmosphere, subtle neon reflections and realistic motivated lighting."
+    ],
+    [
+      "auto",
+      "✨ На усмотрение ИИ",
+      "Expressive cinematic lighting appropriate to the original photo."
+    ]
+  ],
+  "art1": [
+    [
+      "wolf",
+      "🐺 Тёмный волк",
+      "Majestic dark wolf spirit, obsidian and silver moonlight, radiant eyes."
+    ],
+    [
+      "icewolf",
+      "❄️ Ледяной волк",
+      "Translucent ice wolf, glacial blue light, frost and silver energy."
+    ],
+    [
+      "dragon",
+      "🐉 Дракон",
+      "Majestic spectral dragon curling behind the subject, luminous scales and ancient runes."
+    ],
+    [
+      "phoenix",
+      "🔥 Феникс",
+      "Fire phoenix spirit, outspread luminous wings, amber and crimson sparks."
+    ],
+    [
+      "panther",
+      "🐈‍⬛ Пантера",
+      "Huge black panther spirit, midnight blue and golden magic."
+    ],
+    [
+      "fox",
+      "🦊 Лиса",
+      "Spectral fiery fox, flowing red-gold energy."
+    ],
+    [
+      "bear",
+      "🐻 Медведь",
+      "Majestic protective bear spirit in warm amber and emerald mist."
+    ],
+    [
+      "lynx",
+      "🐈 Рысь",
+      "Lynx spirit with tufted ears, amber eyes and golden forest magic."
+    ],
+    [
+      "caracal",
+      "🐈 Каракал",
+      "Caracal spirit with long black ear tufts, copper and gold magic."
+    ],
+    [
+      "tiger",
+      "🐅 Тигр",
+      "Majestic tiger spirit, amber, golden and smoky energy."
+    ],
+    [
+      "deer",
+      "🦌 Олень",
+      "Spectral stag with luminous branching antlers, emerald and silver light."
+    ],
+    [
+      "raven",
+      "🐦‍⬛ Ворон",
+      "Large raven spirit with outspread wings and violet-silver energy."
+    ],
+    [
+      "cat",
+      "🐈 Кот",
+      "Elegant emerald spectral cat, luminous whiskers and green currents."
+    ],
+    [
+      "griffin",
+      "🦅 Грифон",
+      "Spectral griffin with sweeping eagle wings and golden celestial energy."
+    ],
+    [
+      "leopard",
+      "🐆 Снежный барс",
+      "Spectral snow leopard with luminous silver fur and ice-blue energy."
+    ],
+    [
+      "snake",
+      "🐍 Змея",
+      "Elegant spectral serpent behind the person, emerald and gold light."
+    ],
+    [
+      "auto",
+      "✨ Подобрать тотем",
+      "Choose a visually harmonious majestic animal spirit to match the composition."
+    ]
+  ]
+};
+
+export const size='1008x1792';
+export const presetList=style=>Object.hasOwn(presets,style)?presets[style]:[];
+export const getPreset=(style,id)=>presetList(style).find(p=>p[0]===id);
+export function detailsLabel(s){
+ const p=getPreset(s.style,s.preset);
+ return [p?.[1],String(s.details||'').trim()].filter(Boolean).join(' — ')||'На усмотрение ИИ';
 }
-export function styleKeyboard(messageId) {
- return {inline_keyboard: Object.entries(styles).map(([id,s]) => [{text:s.name,callback_data:'s:'+messageId+':'+id}])};
+export function buildPrompt(style,details='',preset=''){
+ if(!Object.hasOwn(styles,style))throw Error('Unknown style');
+ const p=getPreset(style,preset)||getPreset(style,'auto');
+ const extra=String(details||'').trim().slice(0,1000);
+ return [
+  'IMAGE EDITING BRIEF. Execute the full visual transformation described below. Do not dilute it into routine retouching or only adjust the lighting.',
+  styles[style].prompt,
+  p?'Selected visual concept: '+p[2]:'',
+  extra?'Specific user creative direction (overrides conflicting aesthetic defaults): '+extra:'',
+  'IDENTITY LOCK: preserve the original person, their recognizable facial geometry, eye shape and color, nose, lips, eyebrows, jawline, age, distinctive marks, expression and realistic body proportions as closely as possible. Do not beautify, reshape, swap or substitute their face. Preserve the original pose where compatible with the concept; preserve glasses when present unless the user requests removal. Change outfit, background, accessories and lighting where called for by selected style or concept; explicitly requested preservation of these elements takes priority over aesthetic defaults. Keep the person central. No unsolicited text, logo or watermark. Output vertical 9:16. These face and anatomy requirements must remain intact while the visual world around the person is transformed.'
+ ].filter(Boolean).join('\n\n');
+}
+export function styleKeyboard(messageId){
+ return {inline_keyboard:Object.entries(styles).map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}])};
+}
+export function presetKeyboard(style,mid){
+ const entries=presetList(style).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
+ const rows=[];for(let i=0;i<entries.length;i+=2)rows.push(entries.slice(i,i+2));
+ const auto=getPreset(style,'auto');
+ if(auto)rows.push([{text:auto[1],callback_data:'p:'+mid+':auto'}]);
+ rows.push([{text:'✏️ Свой вариант',callback_data:'e:'+mid}],[{text:'⬅️ К стилям',callback_data:'v:'+mid}]);
+ return {inline_keyboard:rows};
 }

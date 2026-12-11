@@ -11,6 +11,6 @@ export default async function({id,mid}){
    if(Date.now()-rec.started<540000){await mark(id,mid,'Повторная проверка OpenAI','HTTP_'+r.status);await tasks.enqueue('pollGeneration',{id,mid},{delay:30});return;}
   }
   if(!r.ok)throw Error('HTTP_'+r.status);
-  await checkResponse(id,mid,await r.json(),rec.style,rec.started);
+  await checkResponse(id,mid,await r.json(),rec.style,rec.started,rec.recipe);
  }catch(e){await fail(id,mid,httpCode(e));}
 }
