@@ -3,7 +3,7 @@ import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensiti
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
-import {showPayments} from '../lib/payments.js';
+import {showPayments,showInvoicePreview,issueInvoice} from '../lib/payments.js';
 import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
@@ -12,6 +12,8 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
+ if(String(q.data||'').startsWith('invoice_preview:')){await ack();return showInvoicePreview(id,q.data.slice(16));}
+ if(String(q.data||'').startsWith('buy:')){await ack();return issueInvoice(id,q.data.slice(4),q.id);}
  if(q.data==='wallet'){await ack();try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='payments'){await ack();return showPayments(id);}

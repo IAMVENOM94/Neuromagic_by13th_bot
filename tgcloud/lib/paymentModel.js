@@ -1,6 +1,6 @@
 import {PACKAGES} from './economyModel.js';
-// Deliberate hard gate: no production checkout until prices, redemption and
-// refund reconciliation are implemented and tested. Not a runtime toggle.
+// Hard gate until prices, refund reconciliation and real test-environment checkout pass.
+// A runtime command cannot enable production sales.
 export const LIVE_SALES=false;
 export function validOrderId(x){return typeof x==='string'&&/^nm_[A-Za-z0-9_-]{1,70}$/.test(x);}
 export function packageDefinition(id){return PACKAGES.find(p=>p.id===id);}
@@ -26,3 +26,11 @@ export function receiptReview(order,r){
  return 'review_sales_disabled';
 }
 export const CHECKOUT_DENIAL='Продажи пока отключены. Оплата не будет принята.';
+
+export function invoiceSpec(order){
+ if(!order||!validOrderId(order.id)||!Number.isSafeInteger(order.user_id)||order.user_id<=0||!Number.isSafeInteger(order.stars)||order.stars<1||!Number.isSafeInteger(order.credits)||order.credits<1||packageDefinition(order.package_id)?.credits!==order.credits)throw Error('INVALID_INVOICE');
+ return {chat_id:order.user_id,title:'Нейромагия · '+order.credits+' генераций',description:'Пакет нейропортретов. До 5 генераций в сутки. Купленные генерации не сгорают.',payload:order.id,currency:'XTR',prices:[{label:'Генерации',amount:order.stars}],start_parameter:'shop',provider_token:''};
+}
+export function canSettle(order,r){
+ return !!order&&validOrderId(r?.orderId)&&order.id===r.orderId&&order.user_id===r.userId&&r.currency==='XTR'&&order.stars===r.stars&&order.stars>0&&packageDefinition(order.package_id)?.credits===order.credits&&(order.status==='paid'||String(order.status).startsWith('approved:'));
+}

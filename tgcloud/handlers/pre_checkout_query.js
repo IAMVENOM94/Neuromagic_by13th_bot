@@ -1,2 +1,2 @@
-import {denyCheckout} from '../lib/payments.js';
-export default async function(q){return denyCheckout(q);}
+import {checkoutQuery} from '../lib/payments.js';
+export default async function(q){return checkoutQuery(q);}

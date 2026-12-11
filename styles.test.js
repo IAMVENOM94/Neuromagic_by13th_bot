@@ -193,3 +193,13 @@ test('paid credits are fallback after gifts, admins never consume them',()=>{
  const admin=reserveAccount(r.account,'admin',before,true,true,5);assert.ok(admin.ok);assert.equal(admin.account.jobs[0].paid,false);
  assert.equal(reserveAccount(null,'none',before,true,false,0).reason,'no_credits');
 });
+
+import {invoiceSpec,canSettle} from './tgcloud/lib/paymentModel.js';
+test('Stars invoice binds immutable user, single price and payload',()=>{
+ const o={id:'nm_test',user_id:123,package_id:'start',credits:5,stars:120,status:'issued'};
+ const spec=invoiceSpec(o);assert.equal(spec.chat_id,123);assert.equal(spec.currency,'XTR');assert.equal(spec.payload,o.id);assert.equal(spec.prices.length,1);assert.equal(spec.prices[0].amount,120);
+ assert.throws(()=>invoiceSpec({...o,stars:0}));assert.throws(()=>invoiceSpec({...o,credits:99}));
+ const r={orderId:o.id,userId:123,currency:'XTR',stars:120};
+ assert.equal(canSettle(o,r),false);assert.equal(canSettle({...o,status:'approved:q'},r),true);assert.equal(canSettle({...o,status:'paid'},r),true);
+ assert.equal(canSettle({...o,status:'approved:q'},{...r,userId:124}),false);
+});

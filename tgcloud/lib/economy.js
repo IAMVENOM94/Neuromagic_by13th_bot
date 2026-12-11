@@ -49,4 +49,4 @@ export async function economyCommand(id,text){
  return showEconomy(id);
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
-export function showShop(id){return send(id,'💎 Пакеты генераций (в разработке)\n\n'+PACKAGES.map(p=>p.credits+' генераций — '+p.draftStars+' ⭐ (предварительно)').join('\n')+'\n\nЦены предварительные, продажи и платежи выключены. Суточный лимит обычного пользователя 5 сохраняется. /paysupport — поддержка платежей.');}
+export async function showShop(id){const admin=adminIds(await kv.get('private:config')).includes(id);return api.sendMessage({chat_id:id,text:'💎 Пакеты генераций (в разработке)\n\n'+PACKAGES.map(p=>p.credits+' генераций — '+p.draftStars+' ⭐ (предварительно)').join('\n')+'\n\nЦены предварительные, продажи и платежи выключены. Суточный лимит обычного пользователя 5 сохраняется. /paysupport — поддержка платежей.',...(admin?{reply_markup:{inline_keyboard:PACKAGES.map(p=>[{text:'🧪 Тест счёта '+p.credits+' · '+p.draftStars+' ⭐',callback_data:'invoice_preview:'+p.id}])}}:{})});}

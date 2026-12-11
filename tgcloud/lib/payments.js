@@ -1,26 +1,100 @@
 import {api,db,kv,cache} from 'sdk';
 import {sql} from 'sdk/db';
 import {adminIds} from './accountModel.js';
-import {normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL} from './paymentModel.js';
+import {economyPolicy} from './economy.js';
+import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle} from './paymentModel.js';
+import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
-export async function denyCheckout(q){
- if(!q?.id)return;
- return api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:false,error_message:CHECKOUT_DENIAL});
+const getOrder=id=>db.get(sql`SELECT * FROM payment_orders WHERE id=${id}`);
+const getReceipt=id=>db.get(sql`SELECT * FROM payment_receipts WHERE charge_id=${id}`);
+const getCredit=id=>db.get(sql`SELECT * FROM wallet_events WHERE id=${'purchase:stars:'+id}`);
+export async function showInvoicePreview(id,packageId){
+ if(!adminIds(await kv.get('private:config')).includes(id))return send(id,CHECKOUT_DENIAL);
+ const p=packageDefinition(packageId);
+ if(!p)return send(id,'Пакет не найден.');
+ const spec=invoiceSpec({id:'nm_preview',user_id:id,package_id:p.id,credits:p.credits,stars:p.draftStars});
+ return send(id,'🧪 Предпросмотр счёта (НЕ ОПЛАТА)\n\n'+spec.title+'\n'+spec.description+'\nЦена: '+spec.prices[0].amount+' ⭐\nВалюта: '+spec.currency+'\n\nСчёт не отправлен, Stars не списываются, баланс не меняется.');
 }
-// Unexpected successful receipts must not vanish just because the store is off.
-// SQL primary key makes this insert idempotent even under concurrent delivery.
+export async function issueInvoice(id,packageId,requestId){
+ if(!LIVE_SALES)return send(id,CHECKOUT_DENIAL);
+ const cfg=await kv.get('private:config'),p=packageDefinition(packageId),policy=await economyPolicy();
+ if(!cfg?.allowedIds?.includes(id)||adminIds(cfg).includes(id)||!policy.creditMode||policy.paused||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
+ const orderId='nm_'+String(id)+'_'+String(requestId);
+ if(!validOrderId(orderId))return send(id,'Не удалось создать заказ.');
+ const created=Date.now();
+ await db.run(sql`INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(${orderId},${id},${p.id},${p.credits},${p.stars},${created},'issued') ON CONFLICT(id) DO NOTHING`);
+ const order=await getOrder(orderId);
+ if(!order||order.status!=='issued'||order.user_id!==id||order.package_id!==p.id)return send(id,'Заказ уже обработан.');
+ try{return await api.sendInvoice(invoiceSpec(order));}
+ catch{return send(id,'Не удалось подтвердить отправку счёта. Не оплачивай повторно, если Telegram уже показал списание. /paysupport');}
+}
+export async function checkoutQuery(q){
+ if(!q?.id)return;
+ const deny=error_message=>api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:false,error_message});
+ if(!LIVE_SALES)return deny(CHECKOUT_DENIAL);
+ try{
+ const cfg=await kv.get('private:config'),p=await economyPolicy();
+ if(!cfg?.allowedIds?.includes(q.from?.id)||adminIds(cfg).includes(q.from?.id)||!p.creditMode||p.paused)return deny('Покупка сейчас недоступна.');
+ if(!validOrderId(q.invoice_payload))return deny('Заказ не найден.');
+ const order=await getOrder(q.invoice_payload),now=Date.now();
+ const approval='approved:'+q.id;
+ const error=validateCheckout(order,q,LIVE_SALES,now);
+ // Same pre-checkout retry may be acknowledged; a different query cannot
+ // approve the same single-use order. Validate exact identity again.
+ if(error&&!(order?.status===approval&&validateCheckout({...order,status:'issued'},q,true,now)===null))return deny('Заказ устарел или данные оплаты не совпадают.');
+ if(order.status!==approval){
+  await db.run(APPROVE_SQL,{':approval':approval,':order':order.id,':uid':q.from.id,':stars':q.total_amount,':oldest':now-3600000,':now':now});
+  const fresh=await getOrder(order.id);
+  if(fresh?.status!==approval)return deny('Этот заказ уже используется. Создай новый счёт.');
+ }
+ }catch{return deny('Не удалось проверить заказ. Оплата не принята.');}
+ return api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:true});
+}
+async function settleStored(r){
+ const order=await getOrder(r.order_id);
+ const normalized={orderId:r.order_id,userId:r.user_id,currency:r.currency,stars:r.stars};
+ if(!canSettle(order,normalized)||!['received','verified'].includes(r.status))return 'review';
+ const params={':order':r.order_id,':charge':r.charge_id};
+ const existing=await getCredit(r.order_id);
+ await db.run(SETTLE_SQL,{...params,':now':Date.now()});
+ const credited=await getCredit(r.order_id);
+ if(!credited||credited.reference!==r.charge_id||credited.user_id!==r.user_id){
+  await db.run(sql`UPDATE payment_receipts SET status='review_duplicate_order' WHERE charge_id=${r.charge_id} AND status='received'`);
+  return 'review';
+ }
+ await db.run(MARK_PAID_SQL,params);
+ await db.run(MARK_RECEIPT_SQL,params);
+ return existing&&r.status==='verified'?'already':'credited';
+}
 export async function recordReceipt(m){
- const id=m.from?.id,p=m.successful_payment,r=normalizeReceipt(id,p);
+ const id=m.from?.id,r=normalizeReceipt(id,m.successful_payment);
  if(!r)return;
  try{
-  const order=validOrderId(r.orderId)?await db.get(sql`SELECT * FROM payment_orders WHERE id = ${r.orderId}`):null;
-  const status=receiptReview(order,r);
-  const saved=await db.run(sql`INSERT INTO payment_receipts(charge_id,order_id,user_id,currency,stars,credits,status,received_at) VALUES(${r.chargeId},${r.orderId},${r.userId},${r.currency},${r.stars},0,${status},${r.receivedAt}) ON CONFLICT(charge_id) DO NOTHING`);
-  if(saved.rowsAffected>0)await send(id,'⚠️ Платёж получен, хотя магазин закрыт. Запись сохранена для проверки администратором. Генерации автоматически не начислены. /paysupport — помощь.');
+ const order=validOrderId(r.orderId)?await getOrder(r.orderId):null;
+ // Already approved orders must be fulfilled even if sales were paused later.
+ const accepted=canSettle(order,r);
+ const status=accepted?'received':receiptReview(order,r);
+ await db.run(RECORD_SQL,{':charge':r.chargeId,':order':r.orderId,':uid':r.userId,':currency':r.currency,':stars':r.stars,':credits':accepted?order.credits:0,':status':status,':now':r.receivedAt});
+ const stored=await getReceipt(r.chargeId);
+ if(!stored||stored.user_id!==id||stored.order_id!==r.orderId||stored.stars!==r.stars||stored.currency!==r.currency)throw Error('RECEIPT_MISMATCH');
+ const result=await settleStored(stored);
+ if(result==='credited')return send(id,'✅ Оплата подтверждена! Начислено '+stored.credits+' генераций. /wallet — баланс. /paysupport — помощь.');
+ if(result==='already')return;
+ return send(id,'⚠️ Платёж сохранён для ручной проверки. Не оплачивай повторно. /paysupport — помощь.');
  }catch{
-  try{await send(id,'⚠️ Получено платёжное событие, но запись не подтверждена. Сохрани чек Telegram и обратись через /paysupport. Не оплачивай повторно.');}catch{}
-  throw Error('PAYMENT_RECEIPT_STORAGE_FAILED');
+ try{await send(id,'⚠️ Получено платёжное событие, но обработка не подтверждена. Сохрани чек Telegram и обратись через /paysupport. Не оплачивай повторно.');}catch{}
+ throw Error('PAYMENT_RECEIPT_STORAGE_FAILED');
  }
+}
+export async function reconcileStars(id,charge){
+ if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
+ if(typeof charge!=='string'||!charge.length||charge.length>512)return send(id,'Формат: /payment_reconcile CHARGE_ID');
+ try{
+ const r=await getReceipt(charge);
+ if(!r)return send(id,'Чек не найден.');
+ const result=await settleStored(r);
+ return send(id,result==='review'?'Чек требует ручной проверки. Начисление не выполнено.':'✅ Сверка начисления завершена. Повторного начисления нет.');
+ }catch{return send(id,'Сверка не завершена. Проверь журнал перед повтором.');}
 }
 export async function paySupport(id){
  const cfg=await kv.get('private:config');
@@ -44,6 +118,6 @@ export async function showPayments(id){
  try{
  const counts=await db.get(sql`SELECT count(*) AS n, coalesce(sum(CASE WHEN currency='XTR' THEN stars ELSE 0 END),0) AS stars FROM payment_receipts`);
  const rows=await db.all(sql`SELECT charge_id,user_id,stars,currency,status FROM payment_receipts ORDER BY received_at DESC LIMIT 10`);
- return send(id,'⭐ Журнал платежей\nПродажи: выключены\nЗафиксировано событий: '+(counts?.n||0)+'\nStars по полученным событиям: '+(counts?.stars||0)+' (не сверено с балансом Telegram)\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' '+r.currency+' · '+r.status+'\n'+String(r.charge_id).slice(0,128)).join('\n\n'):'Платежей пока нет.')+'\n\nАвтоматическое начисление и возвраты не включены. Необходимо сверить чек и getStarTransactions перед возвратом.');
+ return send(id,'⭐ Журнал платежей\nПродажи: выключены\nЗафиксировано событий: '+(counts?.n||0)+'\nStars по полученным событиям: '+(counts?.stars||0)+' (не сверено с балансом Telegram)\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' '+r.currency+' · '+r.status+'\n'+String(r.charge_id).slice(0,128)).join('\n\n'):'Платежей пока нет.')+'\n\nСверка сохранённого чека: /payment_reconcile CHARGE_ID. Денежные возвраты пока выключены; проверяй getStarTransactions перед возвратом.');
  }catch{return send(id,'Платёжная база пока недоступна. Проверь миграцию в GitHub Actions. Продажи выключены.');}
 }
