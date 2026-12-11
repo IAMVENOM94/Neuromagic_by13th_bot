@@ -1,6 +1,6 @@
 // Never persist provider messages, request bodies, photos, headers or keys.
 const known=new Set(['moderation_blocked','content_policy_violation','safety_violation','content_filter','invalid_image','invalid_image_format','invalid_image_url','image_too_large','image_too_small','unsupported_image','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_api_key','server_error','image_generation_user_error','image_generation_failed']);
-const codes=['FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED'];
+const codes=['STREAM_API_ERROR','STREAM_EMPTY','STREAM_INVALID_CHUNK','STREAM_EVENT_TOO_LARGE','FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED'];
 const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
 export function providerCode(data){
  const c=data?.error?.code||data?.error?.type||data?.incomplete_details?.reason||data?.code;

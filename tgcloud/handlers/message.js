@@ -55,7 +55,8 @@ export default async function (m) {
   const j=mid?await cache.get('job:'+id+':'+mid):null;
   const a=await account(id),entry=a.jobs.find(x=>x.mid===String(mid));
   const rec=mid?await kv.get('response:'+id+':'+mid):null;
-  return say(id,'🔧 Диагностика последней задачи\nID: '+(mid||'нет')+'\nЭтап: '+(j?.stage||'нет')+'\nКод: '+(j?.code||'нет')+'\nУчёт: '+(entry?.status||'нет')+'\nResponse ID сохранён: '+(rec?.responseId?'да':'нет')+'\nБлокировка: '+(await busy(id)?'активна':'нет')+'\nНовый запрос не запускается.');
+  const trace=mid?await kv.get('trace:'+id+':'+mid):null;
+  return say(id,'🔧 Диагностика последней задачи\nID: '+(mid||'нет')+'\nЭтап: '+(j?.stage||'нет')+'\nКод: '+(j?.code||'нет')+'\nУчёт: '+(entry?.status||'нет')+'\nResponse ID сохранён: '+(rec?.responseId?'да':'нет')+(trace?'\nСеть: '+trace.phase+'\nHTTP: '+(trace.httpStatus??'нет')+'\nClient request ID: '+trace.clientRequestId+(trace.requestId?'\nRequest ID: '+trace.requestId:''):'')+'\nБлокировка: '+(await busy(id)?'активна':'нет')+'\nНовый запрос не запускается.');
  }
  if (m.text === '/status') {
   const lock=await busy(id);
@@ -63,7 +64,7 @@ export default async function (m) {
   const j=mid ? await cache.get('job:'+id+':'+mid) : null;
   if (!j) return say(id,lock?'⏳ Есть блокировка старой задачи. Её этап не был записан. Не запускай повторную платную генерацию вслепую.':'Нет данных о последней обработке.');
   const sec=Math.max(0,Math.floor((Date.now()-j.updated)/1000));
-  return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(lock && j.stage==='Запрос отправляется в OpenAI' && sec>=300?'\nСтарая версия: /reset — снять блокировку без повторного запроса.':'')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)?'\nРезультат не подтверждён.':''));
+  return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(lock && ['Запрос отправляется в OpenAI','Отправка запроса OpenAI','OpenAI: получен ответ, ожидаем ID'].includes(j.stage)&&sec>=90?'\nПодтверждение OpenAI задерживается. /diagnose — данные для администратора. Не отправляй новое фото.':'')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)?'\nРезультат не подтверждён.':''));
  }
  if (m.text === '/cancel') { await removePanel(id,await state(id)); await clear(id); return say(id,'Выбор сброшен. Уже начатую генерацию остановить нельзя.'); }
  if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется. /status — проверить этап.');
