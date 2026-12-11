@@ -151,3 +151,6 @@ Telegram Serverless MVP. Восемь авторских стилей, приё�
 - Защита от позднего результата после истечения блокировки или смены задачи. Никаких повторов POST, автоматического возврата неопределённой оплаты или сброса активной задачи.
 - Локальный trace сохранён, но clientRequestId в этом режиме не передаётся поставщику; он служит внутренней меткой. Если OpenAI не вернул response ID, восстановление старого запроса по ней невозможно. Реальная генерация требует контрольного запуска после сверки предыдущих расходов.
 - Важно: прежняя успешная генерация не доказывает текущую доступность API; v0.9.3 также использовала JSON и зависла до получения ID. Этот откат устраняет лишние изменения транспорта, а не гарантирует устранение сетевой задержки.
+
+### Maintenance after v0.9.6
+- One-time maintenance for the explicitly reported administrator job 221, only on the matching maintenance commit. It checks the current administrator, exact last-job identity, stale submission stage and absence of persisted response ID. Releases only the local lock, records unknown submission outcome, never issues an OpenAI request or changes credits/usage. Existing result IDs are preserved. Other jobs are untouched.

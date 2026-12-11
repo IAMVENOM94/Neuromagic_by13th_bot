@@ -45,6 +45,9 @@ jobs:
           npx --no-install tgcloud push schema.js handlers/ lib/ tasks/
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
+          if [ "$(git log -1 --format=%s)" = "Maintenance: release stale admin job 221 without resubmission" ]; then
+            npx --no-install tgcloud run tasks/restartStaleAdminJob
+          fi
           sleep 3
           for delay in 2 4 8 16 32; do
             if npx --no-install tgcloud webhook sync; then
