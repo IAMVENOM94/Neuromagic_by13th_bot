@@ -121,3 +121,7 @@ Telegram Serverless MVP. Восемь авторских стилей, приё�
 - Единое главное меню /start, /menu, /help, различное для посетителя, участника и администратора. Карточки восьми коллекций доступны без генерации; доступны тарифы, заявки, справка, назад и главное меню.
 - Информационные экраны каталога, тарифов, кабинета, истории, лимитов, баланса и заявок редактируют сообщение, с которого нажата кнопка. Если редактировать нельзя, отправляют новый экран. Подтверждения и история операций не подменяют активную панель генерации. Запуск AI и платёжные проверки не изменены.
 - Добавлены тесты чистой навигации и mock API (edit, fallback, not modified). Нативные ограничения Telegram: оформление текст/Unicode и inline-кнопки; реальные фото коллекций и Mini App ещё не добавлены. Оплата не подключена, доступ к генерации по allowlist.
+
+## v0.9.1 — hotfix diagnostics
+- INTERNAL replaced with stage-specific safe codes. Known provider error codes, HTTP status, explicit response refusal and incomplete response are distinguished. No raw API response, prompt, file or secret is logged or sent. /diagnose (admin) shows last job, persisted response presence and accounting status without new requests.
+- PNG decode, Telegram delivery and poll enqueue have separate diagnostic codes. No automatic repeat POST, no safety-filter bypass. Preflight accounting behavior remains unchanged. This improves diagnosis of future failures; historical INTERNAL cannot be reconstructed from screenshot alone. Real user test still required.

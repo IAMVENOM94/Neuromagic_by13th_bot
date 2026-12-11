@@ -3,6 +3,7 @@ import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
 import { settleBudget } from './economy.js';
+import {diagnosticCode,responseCode,errorHint,providerCode} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -24,7 +25,7 @@ export async function unlock(id,mid){
 export async function fail(id,mid,code){
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
- await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена. Код: '+code+'. Новый платный запрос автоматически не отправлен. /status — состояние.'});
+ await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.'});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  const status=data?.status;
@@ -34,8 +35,8 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  const image=data?.output?.find(x=>x.type==='image_generation_call'&&typeof x.result==='string'&&x.result.length);
  if(status==='completed'&&image){
   await mark(id,mid,'Отправка PNG в Telegram');
-  const bytes=decodeBase64(image.result);
-  if(bytes.length<8 || bytes[0]!==137 || bytes[1]!==80 || bytes[2]!==78 || bytes[3]!==71) throw Error('INVALID_PNG');
+  let bytes;
+  try{bytes=decodeBase64(image.result);if(bytes.length<8 || bytes[0]!==137 || bytes[1]!==80 || bytes[2]!==78 || bytes[3]!==71)throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'));}
   let repeat={};
   if(recipe?.fileId&&Object.hasOwn(styles,recipe.style)){
    try{
@@ -45,7 +46,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   }
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
-  const delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
   await mark(id,mid,'Готово');
   await unlock(id,mid);
@@ -55,10 +56,11 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(status==='queued'||status==='in_progress'){
   if(Date.now()-started>540000){await mark(id,mid,'Проверка приостановлена','POLL_LIMIT');await unlock(id,mid);return api.sendMessage({chat_id:id,text:'OpenAI ещё не подтвердил результат. Новый платный запрос не отправлен. /status — состояние.'});}
   await mark(id,mid,status==='queued'?'OpenAI: в очереди':'OpenAI: генерация выполняется');
-  await tasks.enqueue('pollGeneration',{id,mid},{delay:15});
+  try{await tasks.enqueue('pollGeneration',{id,mid},{delay:15});}catch(e){return fail(id,mid,diagnosticCode(e,'POLL_ENQUEUE'));}
   return;
  }
- await fail(id,mid,'OPENAI_'+(typeof status==='string'&&/^[a-z_]+$/.test(status)?status.toUpperCase():'NO_IMAGE'));
+ await fail(id,mid,responseCode(data));
  await kv.delete(responseKey(id,mid));
 }
-export function httpCode(e){return /^HTTP_\d{3}$/.test(e?.message||'')?e.message:'INTERNAL';}
+export function httpCode(e,stage){return diagnosticCode(e,stage);}
+export async function apiError(r){let data;try{data=await r.json();}catch{}const c=providerCode(data);const s=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:500;return Error('HTTP_'+s+(c?'_'+c:''));}

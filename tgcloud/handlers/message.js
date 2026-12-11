@@ -49,6 +49,14 @@ export default async function (m) {
   if(await busy(id)===lock) await cache.delete('busy:'+id);
   return say(id,'Блокировка завершённой задачи снята. Новый запрос не запущен.');
  }
+ if (m.text === '/diagnose') {
+  if(!await isAdmin(id))return say(id,'Нет доступа.');
+  const mid=await cache.get('lastjob:'+id);
+  const j=mid?await cache.get('job:'+id+':'+mid):null;
+  const a=await account(id),entry=a.jobs.find(x=>x.mid===String(mid));
+  const rec=mid?await kv.get('response:'+id+':'+mid):null;
+  return say(id,'🔧 Диагностика последней задачи\nID: '+(mid||'нет')+'\nЭтап: '+(j?.stage||'нет')+'\nКод: '+(j?.code||'нет')+'\nУчёт: '+(entry?.status||'нет')+'\nResponse ID сохранён: '+(rec?.responseId?'да':'нет')+'\nБлокировка: '+(await busy(id)?'активна':'нет')+'\nНовый запрос не запускается.');
+ }
  if (m.text === '/status') {
   const lock=await busy(id);
   const mid=lock || await cache.get('lastjob:'+id);
