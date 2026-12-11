@@ -66,3 +66,31 @@ test('legacy long clarification is preserved across migration and fits Telegram 
  assert.equal(normalizeDetails(old).join(''),old);
  assert.ok(MAX_DETAILS*500+500<=4096);
 });
+
+import {newAccount,normalizeAccount,reserveAccount,completeAccount,setCredits,addCredits,adminIds,parseCreditCommand,HISTORY_LIMIT} from './tgcloud/lib/accountModel.js';
+test('existing testers are unlimited and duplicate starts are blocked',()=>{
+ const first=reserveAccount(newAccount(),'a');assert.ok(first.ok);assert.equal(first.account.credits,null);
+ assert.equal(first.account.started,1);assert.equal(reserveAccount(first.account,'a').reason,'duplicate');
+});
+test('limited balance is reserved once and zero blocks further requests',()=>{
+ const first=reserveAccount(setCredits(null,1),'a');assert.ok(first.ok);assert.equal(first.account.credits,0);
+ assert.equal(reserveAccount(first.account,'b').reason,'empty');
+ const done=completeAccount(first.account,'a',{fileId:'file',style:'magic',at:1});
+ assert.equal(done.completed,1);assert.equal(done.credits,0);
+ assert.deepEqual(completeAccount(done,'a',{fileId:'file',style:'magic',at:2}),done);
+ assert.equal(addCredits(done,3).credits,3);
+ assert.throws(()=>addCredits(newAccount(),1));assert.throws(()=>setCredits(null,-1));
+});
+test('history is bounded, clearing history does not reset balance or completion counts',()=>{
+ let a=newAccount();for(let i=0;i<30;i++){a=reserveAccount(a,String(i)).account;a=completeAccount(a,String(i),{fileId:'f'+i,style:'fairy',at:i});}
+ assert.equal(a.history.length,HISTORY_LIMIT);assert.equal(a.history[0].fileId,'f29');assert.equal(a.completed,30);
+ const cleared=normalizeAccount({...a,history:[]});assert.equal(cleared.completed,30);assert.equal(cleared.history.length,0);
+ assert.equal(completeAccount(cleared,'29',{fileId:'f29',style:'fairy',at:29}).history.length,0);
+});
+test('admin roles require allowlist and credit commands reject malformed input',()=>{
+ assert.deepEqual(adminIds({allowedIds:[1,2]}),[1]);
+ assert.deepEqual(adminIds({allowedIds:[1,2],adminIds:[2,3]}),[2]);
+ assert.deepEqual(parseCreditCommand('/credits_set 123 unlimited'),{op:'credits_set',id:123,value:null});
+ assert.deepEqual(parseCreditCommand('/credits_add 123 5'),{op:'credits_add',id:123,value:5});
+ for(const x of ['/credits_add 123 0','/credits_add 123 unlimited','/credits_set 123 -1','/credits_set 0 1','/credits_set 123 100001'])assert.equal(parseCreditCommand(x),null);
+});

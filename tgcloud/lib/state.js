@@ -38,7 +38,7 @@ export async function confirm(id,s,styleName,forceNew=false){
   [{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
- await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nПодтверждение запускает новый платный запрос OpenAI.',{inline_keyboard:rows},forceNew);
+ await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nПодтверждение запускает новый платный запрос OpenAI. При ограниченном балансе списывается 1 внутренний кредит.',{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false){
  s.step='details';

@@ -1,6 +1,7 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
+import { recordDelivered } from './accounts.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -40,7 +41,8 @@ export async function checkResponse(id,mid,data,style,started,recipe){
   }
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
-  await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});
+  const delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});
+  try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
   await mark(id,mid,'Готово');
   await unlock(id,mid);
   await kv.delete(responseKey(id,mid));

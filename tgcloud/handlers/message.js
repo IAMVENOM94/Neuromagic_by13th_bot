@@ -1,4 +1,5 @@
 import { cache } from 'sdk';
+import { showProfile, showHistory, showBalance, showAdmin, creditCommand, isAdmin } from '../lib/accounts.js';
 import { styles, styleKeyboard, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, removePanel } from '../lib/state.js';
 export default async function (m) {
@@ -7,9 +8,16 @@ export default async function (m) {
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
  if (m.text === '/start' || m.text === '/menu' || m.text === '/help') {
   const permitted=await allowed(m.from.id);
-  return say(id,'✨ Нейромагия | by 13th · v0.4\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
+  const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]];
+  if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'💎 Баланс',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
+  return say(id,'✨ Нейромагия | by 13th · v0.5\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
  }
  if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
+ if(m.text==='/profile')return showProfile(id);
+ if(m.text==='/history')return showHistory(id);
+ if(m.text==='/balance')return showBalance(id);
+ if(m.text==='/admin')return showAdmin(id);
+ if(/^\/credits_(set|add)(\s|$)/.test(m.text||''))return creditCommand(id,m.text);
  if (m.text === '/reset') {
   const lock=await busy(id);
   if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена.');

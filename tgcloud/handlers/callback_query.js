@@ -2,12 +2,23 @@ import { api, cache, tasks, kv } from 'sdk';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
+import { account, reserveCredit, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
  const id=q.message.chat.id;
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
+ if(q.data==='profile'){await ack();return showProfile(id);}
+ if(q.data==='balance'){await ack();return showBalance(id);}
+ if(q.data==='history'){await ack();return showHistory(id);}
+ if(q.data==='admin'){await ack();return showAdmin(id);}
+ if(q.data==='history_clear'){await ack();return confirmClearHistory(id);}
+ if(q.data==='history_clear_yes'){
+  if(await busy(id))return ack('История обновляется после текущей обработки');
+  await ack();try{return await clearHistory(id);}catch{return say(id,'Не удалось очистить историю. Попробуй позже.');}
+ }
+ if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
  if(q.data==='create'){await ack();return say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.');}
  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
@@ -68,6 +79,13 @@ export default async function(q){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
+  let reservation;
+  try{reservation=await reserveCredit(id,mid);}
+  catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить баланс. Попробуй ещё раз.');}
+  if(!reservation.ok){
+   if(String(await cache.get(lock))===mid)await cache.delete(lock);
+   return ack(reservation.reason==='empty'?'Нет доступных генераций. Обратись к администратору.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
+  }
   try{
    await ack();
    await cache.set('lastjob:'+id,mid,{ttl:86400});
@@ -80,7 +98,7 @@ export default async function(q){
   }catch{
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
    try{await mark(id,mid,'Ошибка постановки в очередь');}catch{}
-   return say(id,'Не удалось запустить обработку. Новый платный запрос не подтверждён.');
+   return say(id,'Не удалось подтвердить запуск. Внутренний кредит учтён; администратор может восстановить его. Автоматического повтора нет.');
   }
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
   await clear(id);return;
