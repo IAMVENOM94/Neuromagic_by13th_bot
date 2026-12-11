@@ -1,6 +1,6 @@
 // Never persist provider messages, request bodies, photos, headers or keys.
 const known=new Set(['moderation_blocked','content_policy_violation','safety_violation','content_filter','invalid_image','invalid_image_format','invalid_image_url','image_too_large','image_too_small','unsupported_image','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_api_key','server_error','image_generation_user_error','image_generation_failed']);
-const codes=['CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED'];
+const codes=['FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED'];
 const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
 export function providerCode(data){
  const c=data?.error?.code||data?.error?.type||data?.incomplete_details?.reason||data?.code;
@@ -15,7 +15,7 @@ export function responseCode(data){
 export function diagnosticCode(e,stage='CHECK_RESPONSE'){
  const phase=stages.has(stage)?stage:'CHECK_RESPONSE';
  const raw=typeof e?.message==='string'?e.message:'';
- if(codes.includes(raw)||/^HTTP_[1-5]\d\d(?:_[A-Z_]{1,60})?$/.test(raw))return phase+'_'+raw;
+ if(codes.includes(raw)||/^(?:TG_)?HTTP_[1-5]\d\d(?:_[A-Z_]{1,60})?$/.test(raw))return phase+'_'+raw;
  const storeType=e?.type;
  if(['LIMIT_EXCEEDED','INVALID_REQUEST','NOT_A_NUMBER','RATE_LIMITED','UNAVAILABLE'].includes(storeType))return phase+'_STORE_'+storeType;
  const status=e?.status??e?.statusCode??e?.response?.status;
@@ -33,6 +33,8 @@ export function errorHint(code){
  if(/HTTP_429|RATE_LIMIT_EXCEEDED/.test(code))return 'API временно ограничил запросы.';
  if(/HTTP_5\d\d|TIMEOUT/.test(code))return 'Временная ошибка сервиса или сети.';
  if(/INVALID_IMAGE|INVALID_INPUT|IMAGE_TOO_LARGE|IMAGE_TOO_SMALL|UNSUPPORTED_IMAGE/.test(code))return 'Не удалось обработать входное изображение.';
+ if(code==='DOWNLOAD_FILE_ID_INVALID'||code==='DOWNLOAD_TG_HTTP_400')return 'Telegram отклонил идентификатор файла. Отправь обычное фото заново, не пересылая старое сообщение.';
+ if(code==='DOWNLOAD_FILE_TOO_LARGE')return 'Исходный файл превышает лимит 10 МБ.';
  if(code.startsWith('DOWNLOAD_'))return 'Не удалось загрузить исходный файл из Telegram.';
  if(code.startsWith('BUDGET_')||code.startsWith('ACCOUNT_')||code.startsWith('CLAIM_')||code.startsWith('PAID_DEBIT_'))return 'Не удалось подтвердить внутренний учёт генерации.';
  if(code.startsWith('PNG_'))return 'Не удалось подготовить или отправить готовый PNG.';

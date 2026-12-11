@@ -1,6 +1,7 @@
 import { api, fetch, kv, cache } from 'sdk';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
+import {downloadSource} from '../lib/downloadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
 import { reserveBudget } from '../lib/economy.js';
 import {debitPaid} from '../lib/wallet.js';
@@ -15,7 +16,7 @@ export default async function(s){
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!cfg.allowedIds?.includes(id)) return preflightFail('CONFIG');
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
-  const bytes=await api.getFileContent(s.fileId);
+  const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
   const payload={model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:buildPrompt(s.style,s.details,s.preset,s.intensity)},{type:'input_image',image_url:'data:'+s.mime+';base64,'+encodeBase64(bytes),detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
