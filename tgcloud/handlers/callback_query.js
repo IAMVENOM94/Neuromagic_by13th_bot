@@ -4,6 +4,7 @@ import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, rem
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
 import {showPayments} from '../lib/payments.js';
+import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
@@ -11,6 +12,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
+ if(q.data==='wallet'){await ack();try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
@@ -91,7 +93,7 @@ export default async function(q){
   catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить суточный лимит. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
-   return ack(reservation.reason==='daily_limit'?limitMessage:reservation.reason==='no_credits'?'Нет подарочных генераций. Обратись к администратору.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
+   return ack(reservation.reason==='daily_limit'?limitMessage:reservation.reason==='no_credits'?'Нет подарочных или оплаченных генераций. Обратись к администратору.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
   }
   try{
    await ack();

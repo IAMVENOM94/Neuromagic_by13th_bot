@@ -1,8 +1,9 @@
 import { api, fetch, kv, cache } from 'sdk';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
-import { claimGeneration, releaseGeneration } from '../lib/accounts.js';
+import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
 import { reserveBudget } from '../lib/economy.js';
+import {debitPaid} from '../lib/wallet.js';
 import { mark, fail, checkResponse, responseKey, httpCode } from '../lib/generation.js';
 export default async function(s){
  const id=s.id,mid=String(s.messageId);
@@ -22,6 +23,12 @@ export default async function(s){
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
   if(!budget.ok){if(budget.reason==='duplicate')return;return preflightFail('GLOBAL_'+budget.reason.toUpperCase());}
+  const job=(await account(id)).jobs.find(j=>j.mid===mid);
+  if(job?.status!=='reserved')return;
+  if(job.paid){const debit=await debitPaid(id,mid);if(debit==='empty')return preflightFail('PAID_BALANCE_EMPTY');if(debit!=='debited')return preflightFail('PAID_DEBIT_UNKNOWN');}
+  // After attempting a persisted submission claim, a thrown error is ambiguous.
+  // Never restore paid credits on an ambiguous claim; reconciliation is manual.
+  if(job.paid)submitted=true;
   if(!await claimGeneration(id,mid))return;
   submitted=true;
   const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+cfg.openaiKey,'Content-Type':'application/json'},body:JSON.stringify(payload)});

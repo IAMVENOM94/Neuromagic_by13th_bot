@@ -185,3 +185,11 @@ test('gift command validates amount and grants once per admin message',()=>{
  const spent=reserveAccount(r.account,'gift',before,true).account;
  assert.equal(spent.testCredits,4);assert.equal(releaseAccount(spent,'gift').account.testCredits,5);
 });
+
+test('paid credits are fallback after gifts, admins never consume them',()=>{
+ let a=grantTestCredits(null,1);
+ let r=reserveAccount(a,'gift',before,true,false,5);assert.ok(r.ok);assert.equal(r.account.jobs[0].paid,false);assert.equal(r.account.testCredits,0);
+ r=reserveAccount(r.account,'paid',before,true,false,5);assert.ok(r.ok);assert.equal(r.account.jobs[0].paid,true);
+ const admin=reserveAccount(r.account,'admin',before,true,true,5);assert.ok(admin.ok);assert.equal(admin.account.jobs[0].paid,false);
+ assert.equal(reserveAccount(null,'none',before,true,false,0).reason,'no_credits');
+});

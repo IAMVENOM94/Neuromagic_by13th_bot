@@ -24,3 +24,10 @@ export const externalReceipts=table('external_receipts',{
  provider:text('provider').notNull(),amountMinor:integer('amount_minor').notNull(),
  currency:text('currency').notNull(),status:text('status').notNull(),receivedAt:integer('received_at').notNull()
 },t=>({orderIdx:index('external_receipts_order_idx').on(t.orderId)}));
+
+export const walletEvents=table('wallet_events',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),
+ kind:text('kind').notNull(),delta:integer('delta').notNull(),
+ source:text('source').notNull(),reference:text('reference').notNull(),
+ createdAt:integer('created_at').notNull()
+},t=>({userIdx:index('wallet_events_user_idx').on(t.userId)}));

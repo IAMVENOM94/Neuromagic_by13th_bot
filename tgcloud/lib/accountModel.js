@@ -16,17 +16,19 @@ export function quota(raw,now=Date.now()){
  const used=a.daily.day===day?a.daily.used:0;
  return {day,used,remaining:DAILY_LIMIT-used,limit:DAILY_LIMIT,resetAt:nextReset(now)};
 }
-export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false){
+export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false,paidAvailable=0){
  const a=normalizeAccount(raw);mid=String(mid);
  const q=quota(a,now);
  if(a.jobs.some(j=>j.mid===mid))return {ok:false,reason:'duplicate',account:a};
- const debit=!admin&&creditMode;
+ const needsCredit=!admin&&creditMode;
+ const debit=needsCredit&&a.testCredits>0;
+ const paid=needsCredit&&!debit&&Number.isSafeInteger(paidAvailable)&&paidAvailable>0;
  if(!admin&&q.remaining===0)return {ok:false,reason:'daily_limit',account:a};
- if(debit&&a.testCredits<1)return {ok:false,reason:'no_credits',account:a};
+ if(needsCredit&&!debit&&!paid)return {ok:false,reason:'no_credits',account:a};
  if(debit)a.testCredits--;
  if(!admin)a.daily={day:q.day,used:q.used+1};
  a.started++;
- a.jobs=[{mid,status:'reserved',day:q.day,credit:debit,admin:admin===true},...a.jobs].slice(0,JOB_LIMIT);
+ a.jobs=[{mid,status:'reserved',day:q.day,credit:debit,paid:paid===true,admin:admin===true},...a.jobs].slice(0,JOB_LIMIT);
  return {ok:true,account:a};
 }
 export function claimAccount(raw,mid){

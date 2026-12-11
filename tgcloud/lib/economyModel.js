@@ -1,5 +1,5 @@
 import {dayKey} from './accountModel.js';
-export const PACKAGES=Object.freeze([{id:'start',credits:5,stars:null},{id:'magic',credits:15,stars:null},{id:'premium',credits:30,stars:null},{id:'vip',credits:60,stars:null}]);
+export const PACKAGES=Object.freeze([{id:'start',credits:5,stars:null,draftStars:120,draftRub:149},{id:'magic',credits:15,stars:null,draftStars:320,draftRub:399},{id:'premium',credits:30,stars:null,draftStars:560,draftRub:699},{id:'vip',credits:60,stars:null,draftStars:960,draftRub:1199}]);
 const int=(x,min,max,fallback)=>Number.isSafeInteger(x)&&x>=min&&x<=max?x:fallback;
 export function policy(raw={}){
  raw=raw||{};

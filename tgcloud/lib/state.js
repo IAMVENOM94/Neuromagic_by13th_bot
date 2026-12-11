@@ -1,6 +1,7 @@
 import { api, kv, cache } from 'sdk';
 import { account, balanceText, isAdmin } from './accounts.js';
 import { economyPolicy } from './economy.js';
+import {paidBalance} from './wallet.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS } from './styles.js';
 export const stateKey = id => 'state:'+id;
 export const state = id => kv.get(stateKey(id));
@@ -35,13 +36,14 @@ export async function confirm(id,s,styleName,forceNew=false){
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
  const mid=s.messageId;
  const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
+ const paid=economy.creditMode&&!admin?await paidBalance(id).catch(()=>null):0;
  const rows=[
   [{text:'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   [{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
- await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nДоступно сегодня: '+remaining+'.\n'+(admin?'👑 Бесплатно для администратора. Общий лимит API действует.':'Подтверждение использует одну попытку из суточного лимита.'+(economy.creditMode?'\nСписывается 1 подарочный кредит. Баланс: '+a.testCredits:'')),{inline_keyboard:rows},forceNew);
+ await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nДоступно сегодня: '+remaining+'.\n'+(admin?'👑 Бесплатно для администратора. Общий лимит API действует.':'Подтверждение использует одну попытку из суточного лимита.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 подарочная генерация. Баланс: '+a.testCredits:paid===null?'Оплаченный баланс недоступен.':paid>0?'Списывается 1 оплаченная генерация. Баланс: '+paid:'Нет доступных кредитов.'):'')),{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false){
  s.step='details';

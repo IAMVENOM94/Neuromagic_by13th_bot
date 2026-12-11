@@ -1,6 +1,7 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {economyPolicy} from './economy.js';
+import {paidBalance,restorePaidPreflight} from './wallet.js';
 import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id)));}
@@ -18,14 +19,17 @@ async function mutate(id,fn){
 }
 export async function reserveGeneration(id,mid){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
- await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode,admin);return result.ok?result.account:null;});
+ const available=p.creditMode&&!admin?await paidBalance(id):0;
+ await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode,admin,available);return result.ok?result.account:null;});
  return result;
 }
 export async function claimGeneration(id,mid){
  let result;await mutate(id,a=>{result=claimAccount(a,mid);return result.ok?result.account:null;});return result.ok;
 }
 export async function releaseGeneration(id,mid){
- let result;await mutate(id,a=>{result=releaseAccount(a,mid);return result.ok?result.account:null;});return result.ok;
+ let result;let paid=false;await mutate(id,a=>{paid=a.jobs.find(j=>j.mid===String(mid))?.paid===true;result=releaseAccount(a,mid);return result.ok?result.account:null;});
+ if(result.ok&&paid)await restorePaidPreflight(id,mid);
+ return result.ok;
 }
 export async function recordDelivered(id,mid,doc,style,recipe){
  const fileId=doc?.document?.file_id||doc?.result?.document?.file_id;
@@ -37,17 +41,18 @@ export async function isAdmin(id){return adminIds(await kv.get('private:config')
 const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function showProfile(id){
- const a=await account(id),admin=await isAdmin(id);
- const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')]];
+ const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
+ const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')],[btn('💎 Оплаченный баланс','wallet')]];
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push([btn('📸 Создать портрет','create')]);
- return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: '+(admin?'Администратор':'Закрытое тестирование')+'\nДоступно сегодня: '+balanceText(a,admin)+'\nПодарочные генерации: '+a.testCredits+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
+ return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: '+(admin?'Администратор':'Закрытое тестирование')+'\nДоступно сегодня: '+balanceText(a,admin)+'\nПодарочные генерации: '+a.testCredits+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
 }
 export async function showBalance(id){
  const a=await account(id),q=quota(a),p=await economyPolicy();
  if(await isAdmin(id))return send(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')]]);
+ const paid=await paidBalance(id).catch(()=>null);
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
+ return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
 }
 export async function showHistory(id){
  const a=await account(id);
