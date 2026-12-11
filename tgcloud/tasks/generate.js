@@ -1,5 +1,5 @@
 import { api, fetch, kv, cache } from 'sdk';
-import { buildPrompt, size } from '../lib/styles.js';
+import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import { mark, fail, checkResponse, responseKey, httpCode } from '../lib/generation.js';
 export default async function(s){
@@ -12,14 +12,14 @@ export default async function(s){
   const bytes=await api.getFileContent(s.fileId);
   if(bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return fail(id,mid,'INVALID_INPUT');
   const imageModel=cfg.model||'gpt-image-2.6-sunburst';
-  const payload={model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:buildPrompt(s.style,s.details,s.preset)},{type:'input_image',image_url:'data:'+s.mime+';base64,'+encodeBase64(bytes),detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
+  const payload={model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:buildPrompt(s.style,s.details,s.preset,s.intensity)},{type:'input_image',image_url:'data:'+s.mime+';base64,'+encodeBase64(bytes),detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
   await mark(id,mid,'Создание фонового запроса OpenAI');
   const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+cfg.openaiKey,'Content-Type':'application/json'},body:JSON.stringify(payload)});
   if(!r.ok)throw Error('HTTP_'+r.status);
   const data=await r.json();
   if(!/^resp_[A-Za-z0-9_-]+$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
   const started=Date.now();
-  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:s.details||''};
+  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept};
   await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started,recipe},{ttl:86400});
   await checkResponse(id,mid,data,s.style,started,recipe);
  }catch(e){await fail(id,mid,httpCode(e));}

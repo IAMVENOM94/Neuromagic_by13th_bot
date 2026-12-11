@@ -342,20 +342,48 @@ const presets = {
 export const size='1008x1792';
 export const presetList=style=>Object.hasOwn(presets,style)?presets[style]:[];
 export const getPreset=(style,id)=>presetList(style).find(p=>p[0]===id);
+
+export const intensities=Object.freeze({
+ low:{label:'🌫 Лёгкая',prompt:'Subtle interpretation of the selected visual concept: restrained costume changes, soft effects and natural lighting. Keep original pose, framing and recognizable features particularly close. The selected style must still be visible.'},
+ medium:{label:'✨ Средняя',prompt:'Balanced transformation: clearly recognizable chosen costume and setting, harmonious atmosphere and moderate effects, without altering the person.'},
+ high:{label:'🔥 Сильная',prompt:'Spectacular full transformation of the environment, costume, magical effects and cinematic composition. Strong visual distinction, but never intensify changes to the face, hair or body.'}
+});
+export function normalizeIntensity(value){return Object.hasOwn(intensities,value)?value:'medium';}
+export const MAX_DETAILS=8;
+export function normalizeDetails(value){
+ const list=Array.isArray(value)?value:typeof value==='string'?[value]:[];
+ return list.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,500)).filter(Boolean).slice(0,MAX_DETAILS);
+}
+export function addDetail(value,text){
+ const list=normalizeDetails(value);
+ const next=typeof text==='string'?text.trim().slice(0,500):'';
+ if(!next||list.length>=MAX_DETAILS)return list;
+ return [...list,next];
+}
+export function intensityKeyboard(mid){
+ return {inline_keyboard:[...Object.entries(intensities).map(([id,item])=>[{text:item.label,callback_data:'i:'+mid+':'+id}]),[{text:'⬅️ К стилям',callback_data:'v:'+mid}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]};
+}
+export function normalizeDraft(s){return {...s,details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity)};}
+
 export function detailsLabel(s){
  const p=getPreset(s.style,s.preset);
- return [p?.[1],String(s.details||'').trim()].filter(Boolean).join(' — ')||'На усмотрение ИИ';
+ return [p?.[1],normalizeDetails(s.details).join(' — ')].filter(Boolean).join(' — ')||'На усмотрение ИИ';
 }
-export function buildPrompt(style,details='',preset=''){
+export function buildPrompt(style,details='',preset='',intensity='medium'){
  if(!Object.hasOwn(styles,style))throw Error('Unknown style');
  const p=getPreset(style,preset)||getPreset(style,'auto');
- const extra=String(details||'').trim().slice(0,1000);
+ const extra=normalizeDetails(details).map((d,i)=>(i+1)+'. '+d).join('\n');
+ const strength=intensities[normalizeIntensity(intensity)];
  return [
-  'IMAGE EDITING BRIEF. Execute the full visual transformation described below. Do not dilute it into routine retouching or only adjust the lighting.',
+  'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
   styles[style].prompt,
   p?'Selected visual concept: '+p[2]:'',
-  extra?'Specific user creative direction (overrides conflicting aesthetic defaults): '+extra:'',
-  'IDENTITY LOCK: preserve the original person, their recognizable facial geometry, eye shape and color, nose, lips, eyebrows, jawline, age, distinctive marks, expression and realistic body proportions as closely as possible. Do not beautify, reshape, swap or substitute their face. Preserve the original pose where compatible with the concept; preserve glasses when present unless the user requests removal. Change outfit, background, accessories and lighting where called for by selected style or concept; explicitly requested preservation of these elements takes priority over aesthetic defaults. Keep the person central. No unsolicited text, logo or watermark. Output vertical 9:16. These face and anatomy requirements must remain intact while the visual world around the person is transformed.'
+  'TRANSFORMATION INTENSITY: '+strength.prompt,
+  extra?'Specific user creative direction (overrides conflicting aesthetic defaults; apply all compatible instructions; later explicit refinements take precedence over conflicting earlier ones):\n'+extra:'',
+  'IDENTITY LOCK: preserve the original person, their exact recognizable facial geometry, eye shape and color, nose, lips, eyebrows, jawline, age, distinctive marks, asymmetry, expression and natural skin texture as closely as possible. Never substitute a generic model or fictional face, apply automatic beautification, smooth away distinctive features, change age or alter facial proportions. Preserve glasses unless explicitly requested otherwise.',
+  'BODY LOCK: retain the original natural body build, silhouette and relative proportions. Do not enlarge breasts or buttocks, add cleavage, narrow the waist, widen hips, reshape shoulders, thin or lengthen arms or legs, exaggerate curves, add muscle or change apparent weight by default. Fit the costume to the original body rather than reshaping the body to fit a costume. Do not sexualize or idealize the person by default. Do not infer hidden anatomy; preserve visible source proportions. Explicit user requests about clothing coverage and natural proportions override aesthetic presets.',
+  'HAIR LOCK: retain original hair color, approximate length, hairline, texture and overall hairstyle unless the user specifically asks for a hair change. A character archetype is not itself permission to dye hair, replace the face or change the body.',
+  'Change outfit, background, accessories and lighting according to style and selected intensity; explicitly requested preservation of these elements takes priority over aesthetic defaults. Keep the original pose where compatible with the concept. Keep person central, no unsolicited text, logo or watermark. Output vertical 9:16. Face and body preservation are independent of intensity; artistic intensity never overrides them.'
  ].filter(Boolean).join('\n\n');
 }
 export function styleKeyboard(messageId){

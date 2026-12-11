@@ -33,3 +33,30 @@ test('fairy transformation is explicit while identity remains protected',()=>{
  assert.match(buildPrompt('magic','','wolf'),/dark wolf spirit/);
  assert.match(detailsLabel({style:'fairy',preset:'elsa',details:'без короны'}),/Эльза — без короны/);
 });
+
+import {intensities,normalizeIntensity,normalizeDetails,addDetail,intensityKeyboard,normalizeDraft,MAX_DETAILS} from './tgcloud/lib/styles.js';
+test('legacy recipes migrate without losing text and default to medium',()=>{
+ assert.deepEqual(normalizeDraft({details:'без короны'}),{details:['без короны'],intensity:'medium'});
+ assert.equal(normalizeIntensity('__proto__'),'medium');
+});
+test('refinements accumulate in order, ignore empties and stop at limit',()=>{
+ let d=addDetail('без короны','грудь не увеличивать');
+ d=addDetail(d,'сохранить цвет волос');
+ assert.deepEqual(d,['без короны','грудь не увеличивать','сохранить цвет волос']);
+ assert.deepEqual(addDetail(d,'  '),d);
+ for(let i=0;i<20;i++)d=addDetail(d,'detail '+i);
+ assert.equal(d.length,MAX_DETAILS);
+ assert.equal(normalizeDetails('x'.repeat(600))[0].length,500);
+});
+test('all intensity choices preserve face, body and hair rules',()=>{
+ for(const level of Object.keys(intensities)){
+  const p=buildPrompt('fairy',['без короны','грудь не увеличивать'],'elsa',level);
+  assert.ok(p.includes(intensities[level].prompt));
+  assert.match(p,/IDENTITY LOCK/);assert.match(p,/BODY LOCK/);assert.match(p,/HAIR LOCK/);
+  assert.match(p,/Do not enlarge breasts/);assert.match(p,/retain original hair color/);
+  assert.ok(p.indexOf('без короны')<p.indexOf('грудь не увеличивать'));
+ }
+ assert.equal(new Set(Object.keys(intensities).map(x=>buildPrompt('magic','','wolf',x))).size,3);
+ for(const row of intensityKeyboard('r1234567890123456789').inline_keyboard)
+  for(const btn of row)assert.ok(Buffer.byteLength(btn.callback_data)<=64);
+});

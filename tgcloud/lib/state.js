@@ -1,5 +1,5 @@
 import { api, kv, cache } from 'sdk';
-import { detailsLabel } from './styles.js';
+import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS } from './styles.js';
 export const stateKey = id => 'state:'+id;
 export const state = id => kv.get(stateKey(id));
 export const save = (id, value) => kv.set(stateKey(id), value, {ttl: 3600});
@@ -10,6 +10,40 @@ export async function allowed(id) {
  return !!cfg && Array.isArray(cfg.allowedIds) && cfg.allowedIds.includes(id);
 }
 export const say = (id,text,extra={}) => api.sendMessage({chat_id:id,text,...extra});
-export async function confirm(id,s,styleName) {
- await say(id,'🎨 Стиль: '+styleName+'\n✨ Образ: '+detailsLabel(s)+'\n\n9:16 • высокое качество • PNG\nЛицо и пропорции сохраняем максимально близко к исходнику.\n\nПодтверждение запускает новый платный запрос OpenAI.',{reply_markup:{inline_keyboard:[[{text:'✨ Создать портрет',callback_data:'g:'+s.messageId}],[{text:'✏️ Уточнить детали',callback_data:'e:'+s.messageId},{text:'🎨 Другой стиль',callback_data:'v:'+s.messageId}],[{text:'❌ Отмена',callback_data:'x:'+s.messageId}]]}});
+
+export async function removePanel(id,s){
+ if(!s?.panelId)return;
+ try{await api.editMessageReplyMarkup({chat_id:id,message_id:s.panelId,reply_markup:{inline_keyboard:[]}});}catch{}
+}
+export async function panel(id,s,text,keyboard,forceNew=false){
+ const extra={reply_markup:keyboard||{inline_keyboard:[]}};
+ await save(id,s);
+ if(s.panelId&&!forceNew){
+  try{await api.editMessageText({chat_id:id,message_id:s.panelId,text,...extra});return;}catch{}
+ }
+ if(s.panelId)await removePanel(id,s);
+ const sent=await say(id,text,extra);
+ const newId=sent?.message_id||sent?.result?.message_id;
+ if(newId){s.panelId=newId;await save(id,s);}
+}
+export async function confirm(id,s,styleName,forceNew=false){
+ s.step='confirm';
+ const p=getPreset(s.style,s.preset);
+ const details=normalizeDetails(s.details);
+ const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
+ const mid=s.messageId;
+ const rows=[
+  [{text:'✨ Создать портрет',callback_data:'g:'+mid}],
+  [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
+  [{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
+  [{text:'❌ Отмена',callback_data:'x:'+mid}]
+ ];
+ await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nПодтверждение запускает новый платный запрос OpenAI.',{inline_keyboard:rows},forceNew);
+}
+export async function askDetails(id,s,forceNew=false){
+ s.step='details';
+ const rows=[];
+ if(s.style!=='custom'||normalizeDetails(s.details).length)rows.push([{text:'✅ К подтверждению',callback_data:'d:'+s.messageId}]);
+ rows.push([{text:'❌ Отмена',callback_data:'x:'+s.messageId}]);
+ return panel(id,s,'✏️ Напиши одно уточнение (до 500 символов).\nПредыдущие пожелания сохраняются. После этого можно добавить ещё.\nПлатный запрос пока не запускается.',{inline_keyboard:rows},forceNew);
 }

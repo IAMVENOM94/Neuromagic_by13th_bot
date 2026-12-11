@@ -38,6 +38,8 @@ export async function checkResponse(id,mid,data,style,started,recipe){
     repeat={reply_markup:{inline_keyboard:[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]}};
    }catch{}
   }
+  // Preview is optional; the full-resolution PNG remains the authoritative delivery.
+  try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
   await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});
   await mark(id,mid,'Готово');
   await unlock(id,mid);

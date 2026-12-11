@@ -1,6 +1,6 @@
 import { api, cache, tasks, kv } from 'sdk';
-import { styles, styleKeyboard, presetKeyboard, presetList, getPreset } from '../lib/styles.js';
-import { allowed, state, save, clear, say, confirm, busy } from '../lib/state.js';
+import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
+import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
@@ -9,42 +9,63 @@ export default async function(q){
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(q.data==='create'){await ack();return say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.');}
+ if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='r'){
-  if(await busy(id))return ack('Сначала дождись завершения текущей задачи');
   const recipe=await kv.get('recipe:'+id+':'+mid);
   if(!recipe||!Object.hasOwn(styles,recipe.style))return ack('Исходник больше недоступен. Пришли фото заново.');
   if(await state(id))return ack('Сначала заверши или отмени текущий выбор');
-  const draft={...recipe,messageId:'r'+q.id,step:'confirm'};
-  await save(id,draft);await ack();return confirm(id,draft,styles[draft.style].name);
+  const draft=normalizeDraft({...recipe,messageId:'r'+q.id,step:'confirm'});
+  await ack();return confirm(id,draft,styles[draft.style].name,true);
  }
- const s=await state(id);
- if(!s||String(s.messageId)!==mid)return ack('Этот выбор устарел. Пришли новое фото.');
- if(op==='v'&&['preset','details','confirm'].includes(s.step)){
-  delete s.style;delete s.preset;delete s.details;s.step='style';await save(id,s);await ack();
-  return say(id,'🎨 Выбери стиль:',{reply_markup:styleKeyboard(mid)});
+ const raw=await state(id);
+ const s=raw?normalizeDraft(raw):null;
+ if(!s||String(s.messageId)!==mid||(s.panelId&&String(s.panelId)!==String(q.message.message_id)))return ack('Этот выбор устарел. Используй последнее меню.');
+ if(!s.panelId)s.panelId=q.message.message_id;
+ if(op==='v'&&['preset','details','confirm','intensity'].includes(s.step)){
+  delete s.style;delete s.preset;delete s.customConcept;s.details=[];s.step='style';await ack();
+  return panel(id,s,'🎨 Выбери стиль:',styleKeyboard(mid));
  }
  if(op==='s'&&s.step==='style'&&Object.hasOwn(styles,value)){
-  s.style=value;delete s.preset;delete s.details;
+  s.style=value;delete s.preset;delete s.customConcept;s.details=[];await ack();
   if(presetList(value).length){
-   s.step='preset';await save(id,s);await ack();
-   return say(id,['magic','art1'].includes(value)?'🐾 Выбери тотем:':'✨ Выбери образ:',{reply_markup:presetKeyboard(value,mid)});
+   s.step='preset';
+   return panel(id,s,['magic','art1'].includes(value)?'🐾 Выбери тотем:':'✨ Выбери образ:',presetKeyboard(value,mid));
   }
-  s.step='details';await save(id,s);await ack();
-  return say(id,'✏️ Опиши желаемый образ, одежду, фон и атмосферу.');
+  s.step='intensity';return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
  if(op==='p'&&s.step==='preset'&&getPreset(s.style,value)){
-  s.preset=value;s.details='';s.step='confirm';await save(id,s);await ack();return confirm(id,s,styles[s.style].name);
+  s.preset=value;delete s.customConcept;s.details=[];s.step='intensity';await ack();
+  return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='e'&&['preset','confirm'].includes(s.step)&&Object.hasOwn(styles,s.style)){
-  s.step='details';await save(id,s);await ack();
-  return say(id,'✏️ Напиши свой образ или уточни детали: одежда, фон, цвет магии, тотем. Новый запрос пока не запускается.');
+ if(op==='e'&&s.step==='preset'){
+  delete s.preset;s.step='intensity';s.customConcept=true;await ack();
+  return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='d'&&s.step==='details'&&s.style!=='custom'){
-  s.step='confirm';s.details='';s.preset='auto';await save(id,s);await ack();return confirm(id,s,styles[s.style].name);
+ if(op==='h'&&s.step==='confirm'){
+  s.step='intensity';await ack();return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='x'){await ack();await clear(id);return say(id,'Выбор отменён.');}
+ if(op==='i'&&s.step==='intensity'&&Object.hasOwn(intensities,value)){
+  s.intensity=value;await ack();
+  if((s.style==='custom'||s.customConcept)&&!s.details.length)return askDetails(id,s);
+  return confirm(id,s,styles[s.style].name);
+ }
+ if(op==='e'&&s.step==='confirm'){
+  if(s.details.length>=MAX_DETAILS)return ack('Достигнут лимит уточнений. Можно очистить список.');
+  await ack();return askDetails(id,s);
+ }
+ if(op==='c'&&s.step==='confirm'){
+  s.details=[];await ack();
+  if(s.style==='custom'||s.customConcept)return askDetails(id,s);
+  return confirm(id,s,styles[s.style].name);
+ }
+ if(op==='d'&&s.step==='details'){
+  if((s.style==='custom'||s.customConcept)&&!s.details.length)return ack('Сначала опиши свой образ');
+  await ack();return confirm(id,s,styles[s.style].name);
+ }
+ if(op==='x'){await ack();await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(styles,s.style)){
+  if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   try{
@@ -62,6 +83,7 @@ export default async function(q){
    return say(id,'Не удалось запустить обработку. Новый платный запрос не подтверждён.');
   }
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
-  await clear(id);
+  await clear(id);return;
  }
+ return ack('Кнопка больше не актуальна');
 }
