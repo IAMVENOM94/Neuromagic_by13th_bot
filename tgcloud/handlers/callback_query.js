@@ -30,7 +30,8 @@ export default async function(q) {
    await cache.set('job:'+id+':'+mid,{stage:'Ошибка постановки в очередь',updated:Date.now()},{ttl:86400}).catch(()=>{});
    return say(id,'Не удалось запустить обработку. Попробуй ещё раз.');
   }
-  await clear(id); return say(id,'🪄 Портрет поставлен в очередь. Результат пришлю сюда.');
+  try { await tasks.enqueue('watchGeneration',{id,mid},{delay:300}); } catch {}
+  await clear(id); return say(id,'🪄 Портрет поставлен в очередь. /status — проверить этап.');
  }
  return ack('Кнопка больше не актуальна');
 }

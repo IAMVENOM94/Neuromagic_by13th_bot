@@ -40,6 +40,6 @@ export default async function(s) {
   console.error('Generation failed', e?.message?.startsWith('Image API HTTP ')?e.message:'internal');
   await say(s.id,'Не удалось завершить обработку. Этап: '+failedStage+'. Код: '+code+'. /status — подробности. Не повторяй платный запрос автоматически.');
  } finally {
-  if(await cache.get(lock)===String(s.messageId)) await cache.delete(lock);
+  if(String(await cache.get(lock))===String(s.messageId)) await cache.delete(lock);
  }
 }

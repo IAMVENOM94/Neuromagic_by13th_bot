@@ -1,0 +1,8 @@
+import { cache, api } from 'sdk';
+export default async function({id,mid}) {
+ const j=await cache.get('job:'+id+':'+mid);
+ if(!j || ['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)) return;
+ if(String(await cache.get('lastjob:'+id))!==String(mid)) return;
+ const sec=Math.max(0,Math.floor((Date.now()-j.updated)/1000));
+ await api.sendMessage({chat_id:id,text:'⏳ Результат пока не подтверждён. Последний этап: '+j.stage+'. Обновление '+sec+' сек. назад. /status — проверить. Повторный платный запрос не запускался.'});
+}

@@ -10,6 +10,17 @@ export default async function (m) {
   return say(id,'✨ Нейромагия | by 13th\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
  }
  if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
+ if (m.text === '/reset') {
+  const lock=await busy(id);
+  if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена.');
+  const j=await cache.get('job:'+id+':'+lock);
+  if (j && !['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)) return say(id,'Новая задача ещё не завершена. /status — подробности. Сброс не выполнен.');
+  if (!j) {
+   return say(id,'Это старая задача без диагностики. Блокировка истечёт автоматически. /status — состояние. Новый платный запрос не запущен.');
+  }
+  if(await busy(id)===lock) await cache.delete('busy:'+id);
+  return say(id,'Блокировка завершённой задачи снята. Новый запрос не запущен.');
+ }
  if (m.text === '/status') {
   const lock=await busy(id);
   const mid=lock || await cache.get('lastjob:'+id);
