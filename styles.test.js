@@ -138,3 +138,27 @@ test('optional test credits do not bypass five daily generations',()=>{
  assert.equal(a.testCredits,5);assert.equal(reserveAccount(a,'six',before,true).reason,'daily_limit');
  assert.equal(reserveAccount(null,'free',before).account.testCredits,0);
 });
+
+import {LIVE_SALES,validateCheckout,normalizeReceipt,receiptReview,validOrderId} from './tgcloud/lib/paymentModel.js';
+test('checkout cannot be opened in production; test validation binds order, user and amount',()=>{
+ const now=Date.now(),order={id:'nm_test1',user_id:123,package_id:'start',credits:5,stars:100,created_at:now,status:'issued'};
+ const q={invoice_payload:order.id,from:{id:123},currency:'XTR',total_amount:100};
+ assert.equal(LIVE_SALES,false);
+ assert.equal(validateCheckout(order,q), 'SALES_DISABLED');
+ assert.equal(validateCheckout(order,q,true,now),null);
+ assert.equal(validateCheckout(order,{...q,from:{id:124}},true,now),'WRONG_USER');
+ assert.equal(validateCheckout(order,{...q,total_amount:101},true,now),'WRONG_AMOUNT');
+ assert.equal(validateCheckout(order,{...q,currency:'USD'},true,now),'WRONG_AMOUNT');
+ assert.equal(validateCheckout(order,q,true,now+3600001),'ORDER_EXPIRED');
+ assert.equal(validateCheckout({...order,status:'paid'},q,true,now),'ORDER_EXPIRED');
+ assert.equal(validOrderId('nm_test1'),true);
+});
+test('unexpected successful payment is quarantined, never grants credits',()=>{
+ const p={telegram_payment_charge_id:'charge_1',invoice_payload:'nm_test1',currency:'XTR',total_amount:100};
+ const r=normalizeReceipt(123,p,42);assert.equal(r.chargeId,'charge_1');assert.equal(r.receivedAt,42);
+ assert.equal(receiptReview(null,r),'review_unknown_order');
+ const order={id:'nm_test1',user_id:123,package_id:'start',credits:5,stars:100};
+ assert.equal(receiptReview(order,r),'review_sales_disabled');
+ assert.equal(receiptReview({...order,user_id:124},r),'review_mismatch');
+ assert.equal(normalizeReceipt(123,{...p,total_amount:-1}),null);
+});

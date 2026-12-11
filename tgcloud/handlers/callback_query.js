@@ -3,6 +3,7 @@ import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensiti
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
+import {showPayments} from '../lib/payments.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
@@ -10,6 +11,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
+ if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
  if(q.data==='shop'){await ack();return showShop(id);}
  if(q.data==='profile'){await ack();return showProfile(id);}

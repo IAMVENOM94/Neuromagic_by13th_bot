@@ -42,7 +42,9 @@ jobs:
             exit 0
           fi
           npx --no-install tgcloud fetch
-          npx --no-install tgcloud push handlers/ lib/ tasks/
+          npx --no-install tgcloud push schema.js handlers/ lib/ tasks/
+          npx --no-install tgcloud migrate --safe
+          npx --no-install tgcloud run tasks/checkPaymentSchema
           sleep 3
           for delay in 2 4 8 16 32; do
             if npx --no-install tgcloud webhook sync; then

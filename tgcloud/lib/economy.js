@@ -49,4 +49,4 @@ export async function economyCommand(id,text){
  return showEconomy(id);
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
-export function showShop(id){return send(id,'💎 Пакеты генераций (в разработке)\n\n'+PACKAGES.map(p=>p.credits+' генераций — цена Stars ещё не установлена').join('\n')+'\n\nПродажи и платежи выключены. Суточный лимит 5 сохраняется.');}
+export function showShop(id){return send(id,'💎 Пакеты генераций (в разработке)\n\n'+PACKAGES.map(p=>p.credits+' генераций — цена Stars ещё не установлена').join('\n')+'\n\nПродажи и платежи выключены. Суточный лимит 5 сохраняется. /paysupport — поддержка платежей.');}
