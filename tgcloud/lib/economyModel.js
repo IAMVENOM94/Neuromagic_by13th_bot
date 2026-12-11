@@ -1,0 +1,44 @@
+import {dayKey} from './accountModel.js';
+export const PACKAGES=Object.freeze([{id:'start',credits:5,stars:null},{id:'magic',credits:15,stars:null},{id:'premium',credits:30,stars:null},{id:'vip',credits:60,stars:null}]);
+const int=(x,min,max,fallback)=>Number.isSafeInteger(x)&&x>=min&&x<=max?x:fallback;
+export function policy(raw={}){
+ raw=raw||{};
+ return {cap:int(raw.cap,0,100,25),paused:raw.paused===true,budgetCents:int(raw.budgetCents,0,1000000,0),reserveCents:int(raw.reserveCents,0,100000,0),creditMode:raw.creditMode===true};
+}
+export function normalizeLedger(raw,day){return {day,entries:raw?.day===day&&Array.isArray(raw.entries)?raw.entries.slice(0,100):[]};}
+export function reserveGlobal(raw,settings,job,now=Date.now()){
+ const day=dayKey(now),l=normalizeLedger(raw,day),p=policy(settings);
+ if(l.entries.some(e=>e.job===job))return {ok:false,reason:'duplicate',ledger:l};
+ if(p.paused)return {ok:false,reason:'paused',ledger:l};
+ if(l.entries.length>=p.cap)return {ok:false,reason:'global_cap',ledger:l};
+ const estimated=l.entries.reduce((n,e)=>n+(e.reserveCents||0),0);
+ if(p.budgetCents>0&&(!p.reserveCents||estimated+p.reserveCents>p.budgetCents))return {ok:false,reason:'estimated_budget',ledger:l};
+ l.entries.push({job,reserveCents:p.reserveCents,status:'reserved'});
+ return {ok:true,ledger:l,day};
+}
+const token=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+export function extractUsage(data){
+ const u=data?.usage,i=data?.tool_usage?.image_gen;
+ return {
+ base:u?{input:token(u.input_tokens),output:token(u.output_tokens),total:token(u.total_tokens),cached:token(u.input_tokens_details?.cached_tokens)}:null,
+ image:i?{input:token(i.input_tokens),output:token(i.output_tokens),total:token(i.total_tokens),textInput:token(i.input_tokens_details?.text_tokens),imageInput:token(i.input_tokens_details?.image_tokens),cached:token(i.cached_tokens),cachedText:token(i.cached_tokens_details?.cached_text_tokens),cachedImage:token(i.cached_tokens_details?.cached_image_tokens),imageOutput:token(i.output_tokens_details?.image_tokens)}:null
+ };
+}
+export function settleGlobal(raw,day,job,data){
+ const l=normalizeLedger(raw,day),e=l.entries.find(e=>e.job===job);
+ if(!e||e.status!=='reserved')return {ok:false,ledger:l};
+ const status=['completed','failed','cancelled','incomplete'].includes(data?.status)?data.status:'unknown';
+ l.entries=l.entries.map(x=>x.job===job?{...x,status,usage:extractUsage(data)}:x);
+ return {ok:true,ledger:l};
+}
+export function summarize(raw,day){
+ const l=normalizeLedger(raw,day),s={requests:l.entries.length,completed:0,unresolved:0,baseReported:0,imageReported:0,baseTokens:0,imageTokens:0,estimatedCents:0};
+ for(const e of l.entries){
+ s.estimatedCents+=e.reserveCents||0;
+ if(e.status==='completed')s.completed++;
+ if(e.status==='reserved'||e.status==='unknown')s.unresolved++;
+ if(Number.isSafeInteger(e.usage?.base?.total)){s.baseReported++;s.baseTokens+=e.usage.base.total;}
+ if(Number.isSafeInteger(e.usage?.image?.total)){s.imageReported++;s.imageTokens+=e.usage.image.total;}
+ }
+ return s;
+}

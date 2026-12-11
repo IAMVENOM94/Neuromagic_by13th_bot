@@ -1,5 +1,6 @@
 import { cache } from 'sdk';
-import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText } from '../lib/accounts.js';
+import { economyCommand,showShop } from '../lib/economy.js';
+import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand } from '../lib/accounts.js';
 import { styles, styleKeyboard, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, removePanel } from '../lib/state.js';
 export default async function (m) {
@@ -10,15 +11,18 @@ export default async function (m) {
   const permitted=await allowed(m.from.id);
   const quotaLine=permitted?'\nДоступно сегодня: '+balanceText(await account(id))+'. Сброс в 00:00 по Москве.':'';
   const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]];
-  if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'📊 Лимит',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
-  return say(id,'✨ Нейромагия | by 13th · v0.6\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
+  if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'📊 Лимит',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}],[{text:'💎 Пакеты (скоро)',callback_data:'shop'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
+  return say(id,'✨ Нейромагия | by 13th · v0.7\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
  }
  if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
  if(m.text==='/profile')return showProfile(id);
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);
- if(/^\/credits_(set|add)(\s|$)/.test(m.text||''))return say(id,'Команды кредитов отключены. Для всех действует 5 генераций в сутки. /limit — остаток.');
+ if(m.text==='/shop')return showShop(id);
+ if(/^\/economy(?:_[a-z]+)?(?:\s|$)/.test(m.text||''))return economyCommand(id,m.text);
+ if(/^\/credits_add(?:\s|$)/.test(m.text||''))return grantCreditsCommand(id,m.text);
+ if(/^\/credits_set(?:\s|$)/.test(m.text||''))return say(id,'Команда отключена. /economy — настройки для администратора.');
  if (m.text === '/reset') {
   const lock=await busy(id);
   if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена.');

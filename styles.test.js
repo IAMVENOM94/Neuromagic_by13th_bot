@@ -108,3 +108,33 @@ test('admin role requires allowlist and does not change the five-attempt quota',
  assert.deepEqual(adminIds({allowedIds:[1,2],adminIds:[2,3]}),[2]);
  assert.equal(quota(newAccount(),before).limit,5);
 });
+
+import {grantTestCredits} from './tgcloud/lib/accountModel.js';
+import {policy,reserveGlobal,settleGlobal,summarize,extractUsage,PACKAGES} from './tgcloud/lib/economyModel.js';
+test('global daily cap, pause, duplicates and date rollover',()=>{
+ let l;const p={cap:2};for(let i=0;i<2;i++){const r=reserveGlobal(l,p,'j'+i,before);assert.ok(r.ok);l=r.ledger;}
+ assert.equal(reserveGlobal(l,p,'j0',before).reason,'duplicate');
+ assert.equal(reserveGlobal(l,p,'j2',before).reason,'global_cap');
+ assert.equal(reserveGlobal(l,{paused:true},'j2',after).reason,'paused');
+ assert.ok(reserveGlobal(l,p,'j2',after).ok);assert.equal(policy(null).cap,25);
+});
+test('estimated budget is conservative and missing usage is not zero',()=>{
+ const p={budgetCents:40,reserveCents:20,cap:25};
+ let r=reserveGlobal(null,p,'a',before);r=reserveGlobal(r.ledger,p,'b',before);
+ assert.equal(reserveGlobal(r.ledger,p,'c',before).reason,'estimated_budget');
+ const d=r.day;
+ const done=settleGlobal(r.ledger,d,'a',{status:'completed',usage:{total_tokens:100},tool_usage:{image_gen:{total_tokens:200}}});
+ assert.ok(done.ok);assert.equal(settleGlobal(done.ledger,d,'a',{}).ok,false);
+ const s=summarize(done.ledger,d);assert.equal(s.baseTokens,100);assert.equal(s.imageTokens,200);assert.equal(s.unresolved,1);assert.equal(s.estimatedCents,40);
+ assert.equal(extractUsage({}).image,null);assert.equal(extractUsage({usage:{input_tokens:1}}).base.total,null);
+ assert.ok(PACKAGES.every(p=>p.stars===null));
+});
+test('optional test credits do not bypass five daily generations',()=>{
+ let a=grantTestCredits(null,10);assert.equal(a.testCredits,10);
+ assert.equal(reserveAccount(null,'none',before,true).reason,'no_credits');
+ a=reserveAccount(a,'a',before,true).account;assert.equal(a.testCredits,9);
+ a=releaseAccount(a,'a').account;assert.equal(a.testCredits,10);
+ for(let i=0;i<5;i++)a=reserveAccount(a,'paid'+i,before,true).account;
+ assert.equal(a.testCredits,5);assert.equal(reserveAccount(a,'six',before,true).reason,'daily_limit');
+ assert.equal(reserveAccount(null,'free',before).account.testCredits,0);
+});

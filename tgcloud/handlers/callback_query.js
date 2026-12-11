@@ -2,6 +2,7 @@ import { api, cache, tasks, kv } from 'sdk';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
+import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
@@ -9,6 +10,8 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
+ if(q.data==='economy'){await ack();return showEconomy(id);}
+ if(q.data==='shop'){await ack();return showShop(id);}
  if(q.data==='profile'){await ack();return showProfile(id);}
  if(q.data==='balance'){await ack();return showBalance(id);}
  if(q.data==='history'){await ack();return showHistory(id);}
@@ -77,6 +80,7 @@ export default async function(q){
  if(op==='x'){await ack();await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(styles,s.style)){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
+  if((await economyPolicy()).paused)return ack('Генерация временно приостановлена администратором.');
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
@@ -84,7 +88,7 @@ export default async function(q){
   catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить суточный лимит. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
-   return ack(reservation.reason==='daily_limit'?limitMessage:'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
+   return ack(reservation.reason==='daily_limit'?limitMessage:reservation.reason==='no_credits'?'Нет тестовых кредитов. Обратись к администратору.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
   }
   try{
    await ack();

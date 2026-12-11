@@ -2,6 +2,7 @@ import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
+import { settleBudget } from './economy.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -23,10 +24,13 @@ export async function unlock(id,mid){
 export async function fail(id,mid,code){
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
- await api.sendMessage({chat_id:id,text:'⚠️ Обработка не завершена. Код: '+code+'. Новый платный запрос автоматически не отправлен. /status — состояние.'});
+ await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена. Код: '+code+'. Новый платный запрос автоматически не отправлен. /status — состояние.'});
 }
-export async function checkResponse(id,mid,data,style,started,recipe){
+export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  const status=data?.status;
+ if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
+  try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
+ }
  const image=data?.output?.find(x=>x.type==='image_generation_call'&&typeof x.result==='string'&&x.result.length);
  if(status==='completed'&&image){
   await mark(id,mid,'Отправка PNG в Telegram');

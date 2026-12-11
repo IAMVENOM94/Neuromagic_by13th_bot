@@ -1,6 +1,7 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
-import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota} from './accountModel.js';
+import {economyPolicy} from './economy.js';
+import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,grantTestCredits} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id)));}
 async function mutate(id,fn){
@@ -16,8 +17,8 @@ async function mutate(id,fn){
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
 }
 export async function reserveGeneration(id,mid){
- let result;
- await mutate(id,a=>{result=reserveAccount(a,mid);return result.ok?result.account:null;});
+ let result;const p=await economyPolicy();
+ await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode);return result.ok?result.account:null;});
  return result;
 }
 export async function claimGeneration(id,mid){
@@ -40,12 +41,12 @@ export async function showProfile(id){
  const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')]];
  if(await isAdmin(id))rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push([btn('📸 Создать портрет','create')]);
- return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: закрытое тестирование\nДоступно сегодня: '+balanceText(a)+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
+ return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: закрытое тестирование\nДоступно сегодня: '+balanceText(a)+'\nТестовые кредиты: '+a.testCredits+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
 }
 export async function showBalance(id){
- const a=await account(id),q=quota(a);
+ const a=await account(id),q=quota(a),p=await economyPolicy();
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nЛимит одинаковый для всех. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
+ return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nТестовые кредиты: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (режим выключен)')+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nЛимит одинаковый для всех. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
 }
 export async function showHistory(id){
  const a=await account(id);
@@ -68,5 +69,13 @@ export async function showAdmin(id){
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
  const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — осталось '+balanceText(a)+'; готово '+a.completed);}
- return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nОбщий для всех лимит: 5 генераций на человека в сутки. Сброс в 00:00 по Москве. Продажи, пополнение и ручные обходы лимита отключены.',[[btn('👤 Профиль','profile')]]);
+ return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nОбщий для всех лимит: 5 генераций на человека в сутки. Сброс в 00:00 по Москве. Продажи отключены. Настройки экономики доступны отдельно.',[[btn('📊 Экономика','economy')],[btn('👤 Профиль','profile')]]);
+}
+
+export async function grantCreditsCommand(id,text){
+ const cfg=await kv.get('private:config');if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
+ const m=/^\/credits_add\s+(\d{1,16})\s+(\d{1,6})$/.exec(String(text).trim());
+ if(!m||!cfg.allowedIds.includes(Number(m[1])))return send(id,'Формат: /credits_add ID N (только разрешённые участники).');
+ try{const a=await mutate(Number(m[1]),x=>grantTestCredits(x,Number(m[2])));return send(id,'✅ Тестовых кредитов у '+m[1]+': '+a.testCredits+'. Это не оплаченный баланс.');}
+ catch{return send(id,'Не удалось начислить тестовые кредиты.');}
 }
