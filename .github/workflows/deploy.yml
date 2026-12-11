@@ -1,0 +1,58 @@
+name: Deploy Telegram Serverless
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tgcloud/**'
+      - 'tgcloud.jsonc'
+      - 'package.json'
+      - 'styles.test.js'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+    inputs:
+      configure_ai:
+        description: 'Configure private AI access from repository secrets'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: telegram-serverless-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npm test
+      - name: Validate syntax
+        run: find tgcloud -name '*.js' -exec node --check {} \;
+      - name: Deploy
+        shell: bash
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then
+            echo "::warning::Add TGCLOUD_TOKEN repository secret and run this workflow manually."
+            exit 0
+          fi
+          npx --no-install tgcloud fetch
+          npx --no-install tgcloud push handlers/ lib/ tasks/
+          npx --no-install tgcloud webhook sync
+      - name: Configure private AI access
+        if: github.event_name == 'workflow_dispatch' && inputs.configure_ai
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TELEGRAM_ALLOWED_IDS: ${{ vars.TELEGRAM_ALLOWED_IDS }}
+          OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then exit 1; fi
+          node scripts/prepare-private.mjs
+          trap 'rm -f tgcloud/tasks/setupPrivate.js' EXIT
+          npx --no-install tgcloud run tasks/setupPrivate > /dev/null 2>&1 || { echo "::error::Private configuration failed"; exit 1; }
+          echo "Private configuration saved."
