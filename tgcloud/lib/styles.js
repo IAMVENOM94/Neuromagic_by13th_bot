@@ -349,9 +349,9 @@ export const intensities=Object.freeze({
  high:{label:'🔥 Сильная',prompt:'Spectacular full transformation of the environment, costume, magical effects and cinematic composition. Strong visual distinction, but never intensify changes to the face, hair or body.'}
 });
 export function normalizeIntensity(value){return Object.hasOwn(intensities,value)?value:'medium';}
-export const MAX_DETAILS=8;
+export const MAX_DETAILS=7;
 export function normalizeDetails(value){
- const list=Array.isArray(value)?value:typeof value==='string'?[value]:[];
+ const list=Array.isArray(value)?value:typeof value==='string'?Array.from({length:Math.ceil(Math.min(value.length,1000)/500)},(_,i)=>value.slice(i*500,(i+1)*500)):[];
  return list.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,500)).filter(Boolean).slice(0,MAX_DETAILS);
 }
 export function addDetail(value,text){

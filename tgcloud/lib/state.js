@@ -43,7 +43,7 @@ export async function confirm(id,s,styleName,forceNew=false){
 export async function askDetails(id,s,forceNew=false){
  s.step='details';
  const rows=[];
- if(s.style!=='custom'||normalizeDetails(s.details).length)rows.push([{text:'✅ К подтверждению',callback_data:'d:'+s.messageId}]);
+ if((s.style!=='custom'&&!s.customConcept)||normalizeDetails(s.details).length)rows.push([{text:'✅ К подтверждению',callback_data:'d:'+s.messageId}]);
  rows.push([{text:'❌ Отмена',callback_data:'x:'+s.messageId}]);
  return panel(id,s,'✏️ Напиши одно уточнение (до 500 символов).\nПредыдущие пожелания сохраняются. После этого можно добавить ещё.\nПлатный запрос пока не запускается.',{inline_keyboard:rows},forceNew);
 }

@@ -60,3 +60,9 @@ test('all intensity choices preserve face, body and hair rules',()=>{
  for(const row of intensityKeyboard('r1234567890123456789').inline_keyboard)
   for(const btn of row)assert.ok(Buffer.byteLength(btn.callback_data)<=64);
 });
+
+test('legacy long clarification is preserved across migration and fits Telegram summary limit',()=>{
+ const old='a'.repeat(500)+'b'.repeat(500);
+ assert.equal(normalizeDetails(old).join(''),old);
+ assert.ok(MAX_DETAILS*500+500<=4096);
+});
