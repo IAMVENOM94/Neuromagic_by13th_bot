@@ -2,6 +2,7 @@ import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
+import {queueArchive} from './archive.js';
 import { settleBudget } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
@@ -53,6 +54,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   await mark(id,mid,'Готово');
   await unlock(id,mid);
   await kv.delete(responseKey(id,mid));
+  try{await queueArchive(id,mid,'result','image/png',delivered?.document?.file_id||delivered?.result?.document?.file_id);}catch{}
   return;
  }
  if(status==='queued'||status==='in_progress'){

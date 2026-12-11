@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {archiveMenu,queueArchive,retryArchive} from '../lib/archive.js';
 import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
@@ -21,6 +22,8 @@ export default async function (m) {
  if(m.text==='/styles')return publicStyles(id);
  if(m.text==='/about')return publicAbout(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
+ if(m.text==='/archive')return archiveMenu(id);
+ if(m.text==='/archive_retry')return retryArchive(id);
  if(m.text==='/profile')return showProfile(id);
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
@@ -74,7 +77,9 @@ export default async function (m) {
   if ((file.file_size || 0)>10*1024*1024) return say(id,'Пришли изображение до 10 МБ.');
   await removePanel(id,await state(id));
   const draft={messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type,step:'style',details:[],intensity:'medium'};
-  return panel(id,draft,'🎨 Выбери стиль обработки:',styleKeyboard(m.message_id),true);
+  await panel(id,draft,'🎨 Выбери стиль обработки:',styleKeyboard(m.message_id),true);
+  try{await queueArchive(id,m.message_id,'original',draft.mime,file.file_id);}catch{}
+  return;
  }
  const raw=await state(id);
  const s=raw?normalizeDraft(raw):null;

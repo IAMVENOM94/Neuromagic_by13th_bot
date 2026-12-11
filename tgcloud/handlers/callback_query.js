@@ -7,6 +7,7 @@ import {showPayments,paySupport} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {registerRequest,myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
+import {archiveMenu,changeArchive,retryArchive} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
@@ -30,6 +31,9 @@ export default async function(q){
  }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(String(q.data||'').startsWith('invoice_preview:')||String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
+ if(q.data==='archive'){await ack();return archiveMenu(id);}
+ if(q.data==='archive_on'||q.data==='archive_off'){await ack();return changeArchive(id,q.data==='archive_on');}
+ if(q.data==='archive_retry'){await ack();return retryArchive(id);}
  if(q.data==='wallet'){await ack();try{return await showWallet(id,screenId);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='admin_orders'){await ack();return adminRequests(id,screenId);}

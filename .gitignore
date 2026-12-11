@@ -3,3 +3,5 @@ node_modules/
 .env*
 local-config*
 tgcloud/tasks/setupPrivate.js
+
+tgcloud/tasks/setupArchive.js

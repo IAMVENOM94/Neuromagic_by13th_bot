@@ -14,6 +14,10 @@ on:
         description: 'Configure private AI access from repository secrets'
         type: boolean
         default: false
+      configure_archive:
+        description: 'Configure Yandex Disk archive from repository secret'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -75,3 +79,13 @@ jobs:
           trap 'rm -f tgcloud/tasks/setupPrivate.js' EXIT
           npx --no-install tgcloud run tasks/setupPrivate > /dev/null 2>&1 || { echo "::error::Private configuration failed"; exit 1; }
           echo "Private configuration saved."
+      - name: Configure Yandex Disk archive
+        if: github.event_name == 'workflow_dispatch' && inputs.configure_archive
+        env:
+          YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then exit 1; fi
+          node scripts/prepare-archive.mjs
+          trap 'rm -f tgcloud/tasks/setupArchive.js' EXIT
+          npx --no-install tgcloud run tasks/setupArchive > /dev/null 2>&1 || { echo "::error::Archive configuration failed"; exit 1; }
+          echo "Archive token configured."

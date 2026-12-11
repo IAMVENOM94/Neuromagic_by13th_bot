@@ -35,3 +35,7 @@ export const walletEvents=table('wallet_events',{
 export const orderRequests=table('order_requests',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),packageId:text('package_id').notNull(),credits:integer('credits').notNull(),amountMinor:integer('amount_minor').notNull(),currency:text('currency').notNull(),status:text('status').notNull(),createdAt:integer('created_at').notNull()
 },t=>({userIdx:index('order_requests_user_idx').on(t.userId)}));
+
+export const archiveItems=table('archive_items',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),mid:text('mid').notNull(),kind:text('kind').notNull(),mime:text('mime').notNull(),fileId:text('file_id').notNull(),epoch:text('epoch').notNull(),status:text('status').notNull(),attempts:integer('attempts').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),code:text('code').notNull()
+},t=>({userIdx:index('archive_items_user_idx').on(t.userId)}));

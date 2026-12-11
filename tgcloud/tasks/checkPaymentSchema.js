@@ -23,5 +23,7 @@ export default async function(){
   const report=summarize(await kv.get(key,{consistent:true}),r.day);
   if(report.completed!==1||report.baseTokens!==10||report.imageReported!==0)throw Error('BUDGET_SMOKE_SETTLE');
  }finally{try{await kv.delete(key);}finally{await cache.delete(key);}}
- return {schemaReady:true,budgetStorageReady:true};
+ const archive=await db.get('SELECT count(*) AS n FROM archive_items');
+ if(!Number.isSafeInteger(archive?.n))throw Error('ARCHIVE_SCHEMA_UNAVAILABLE');
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true};
 }
