@@ -43,6 +43,14 @@ jobs:
           fi
           npx --no-install tgcloud fetch
           npx --no-install tgcloud push handlers/ lib/ tasks/
+          sleep 3
+          for delay in 2 4 8 16 32; do
+            if npx --no-install tgcloud webhook sync; then
+              exit 0
+            fi
+            echo "Webhook sync failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
           npx --no-install tgcloud webhook sync
       - name: Configure private AI access
         if: github.event_name == 'workflow_dispatch' && inputs.configure_ai
