@@ -1,4 +1,6 @@
 import {db,api} from 'sdk';
+import {screen} from './ui.js';
+import {homeRow} from './uiModel.js';
 import {BALANCE_SQL,CREDIT_STARS_SQL,CREDIT_EXTERNAL_SQL,DEBIT_SQL,RESTORE_SQL,EVENT_SQL,jobKeys} from './walletSql.js';
 export async function paidBalance(id){
  const r=await db.get(BALANCE_SQL,{':uid':id});
@@ -27,9 +29,9 @@ export async function restorePaidPreflight(id,mid){
  const r=await db.run(RESTORE_SQL,{':id':k.restore,':debit':k.debit,':uid':id,':now':Date.now()});
  return r.rowsAffected===1;
 }
-export async function showWallet(id){
+export async function showWallet(id,mid){
  const balance=await paidBalance(id);
  const rows=await db.all('SELECT kind,delta,source,created_at FROM wallet_events WHERE user_id=:uid ORDER BY created_at DESC,id DESC LIMIT 10',{':uid':id});
  const labels={purchase:'Покупка',generation:'Генерация',preflight_restore:'Возврат попытки до запроса'};
- return api.sendMessage({chat_id:id,text:'💎 Оплаченный баланс: '+balance+'\n\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(labels[r.kind]||r.kind)+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nПодарочный баланс учитывается отдельно. Продажи пока закрыты.',reply_markup:{inline_keyboard:[[{text:'👤 Профиль',callback_data:'profile'}]]}});
+ return screen(id,'💎 Оплаченный баланс: '+balance+'\n\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(labels[r.kind]||r.kind)+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nПодарочный баланс учитывается отдельно. Продажи пока закрыты.',[[{text:'👤 Профиль',callback_data:'profile'}],[{text:'💎 Тарифы',callback_data:'shop'}],homeRow()],mid);
 }

@@ -1,5 +1,7 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
+import {screen} from './ui.js';
+import {section,homeRow} from './uiModel.js';
 import {economyPolicy} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
 import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift} from './accountModel.js';
@@ -40,26 +42,26 @@ export const limitMessage='На сегодня использованы все 5
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
 const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
-export async function showProfile(id){
+export async function showProfile(id,mid){
  const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
- const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')],[btn('💎 Оплаченный баланс','wallet')]];
+ const rows=[[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Лимит','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
- rows.push([btn('📸 Создать портрет','create')]);
- return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: '+(admin?'Администратор':'Закрытое тестирование')+'\nДоступно сегодня: '+balanceText(a,admin)+'\nПодарочные генерации: '+a.testCredits+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
+ rows.push(homeRow());
+ return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Участник тестирования')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Оплаченные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
 }
-export async function showBalance(id){
+export async function showBalance(id,mid){
  const a=await account(id),q=quota(a),p=await economyPolicy();
- if(await isAdmin(id))return send(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')]]);
+ if(await isAdmin(id))return screen(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')],homeRow()],mid);
  const paid=await paidBalance(id).catch(()=>null);
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
+ return screen(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')],homeRow()],mid);
 }
-export async function showHistory(id){
+export async function showHistory(id,mid){
  const a=await account(id);
  const rows=a.history.map((w,i)=>[btn((i+1)+'. '+(styles[w.style]?.name||'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:'')+' · '+new Date(w.at).toISOString().slice(0,10),'work:'+w.mid)]);
  if(rows.length)rows.push([btn('🗑 Очистить историю','history_clear')]);
- rows.push([btn('👤 Профиль','profile')]);
- return send(id,'🖼 Мои работы\n\n'+(a.history.length?'Последние '+a.history.length+' работ. Нажми, чтобы получить оригинальный PNG без новой генерации.':'История пока пуста. Новые работы появятся после успешной обработки.')+'\nХраним до '+HISTORY_LIMIT+' ссылок на файлы Telegram, не сами изображения.',rows);
+ rows.push([btn('👤 Профиль','profile')],homeRow());
+ return screen(id,'🖼 Мои работы\n\n'+(a.history.length?'Последние '+a.history.length+' работ. Нажми, чтобы получить оригинальный PNG без новой генерации.':'История пока пуста. Новые работы появятся после успешной обработки.')+'\nХраним до '+HISTORY_LIMIT+' ссылок на файлы Telegram, не сами изображения.',rows,mid);
 }
 export async function resendWork(id,mid){
  const a=await account(id);
@@ -70,12 +72,12 @@ export async function resendWork(id,mid){
 }
 export async function clearHistory(id){await mutate(id,a=>({...a,history:[]}));return send(id,'История в боте очищена. Сообщения в Telegram и кратковременные настройки повтора не удалены.',[[btn('👤 Профиль','profile')]]);}
 export function confirmClearHistory(id){return send(id,'Удалить ссылки на все работы из личного кабинета? Уже отправленные файлы в чате сохранятся.',[[btn('Да, очистить','history_clear_yes')],[btn('Отмена','history')]]);}
-export async function showAdmin(id){
+export async function showAdmin(id,mid){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
  const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — '+balanceText(a,adminIds(cfg).includes(uid))+'; подарков '+a.testCredits+'; готово '+a.completed);}
- return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📊 Экономика','economy'),btn('💳 Платежи','payments')],[btn('👤 Профиль','profile')]]);
+ return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📊 Экономика','economy'),btn('💳 Платежи','payments')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 
 

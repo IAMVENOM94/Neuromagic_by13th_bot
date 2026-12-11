@@ -4,7 +4,7 @@ import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, rem
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport} from '../lib/payments.js';
-import {publicMenu,publicStyles,publicAbout,showPackage} from '../lib/catalog.js';
+import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {registerRequest,myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
 import {showWallet} from '../lib/wallet.js';
@@ -13,29 +13,32 @@ export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
  const id=q.message.chat.id;
+ if(q.from?.id!==id)return ack('Нет доступа');
+ const screenId=q.message.message_id;
  if(publicAction(q.data)){
   await ack();
-  if(q.data==='shop')return showShop(id);
-  if(q.data==='styles')return publicStyles(id);
-  if(q.data==='about')return publicAbout(id);
+  if(q.data==='shop')return showShop(id,screenId);
+  if(q.data==='styles')return publicStyles(id,screenId);
+  if(q.data==='about')return publicAbout(id,screenId);
   if(q.data==='support')return paySupport(id);
-  if(q.data==='public_menu')return publicMenu(id);
-  if(q.data==='my_orders')return myRequests(id);
+  if(q.data==='public_menu')return publicMenu(id,screenId);
+  if(q.data==='my_orders')return myRequests(id,screenId);
   if(q.data.startsWith('request:'))return registerRequest(id,q.data.slice(8),q.id);
   if(q.data.startsWith('cancel_request:'))return cancelRequest(id,q.data.slice(15));
-  return showPackage(id,q.data.slice(8));
+  if(q.data.startsWith('style_info:'))return publicStyleInfo(id,q.data.slice(11),screenId);
+  return showPackage(id,q.data.slice(8),screenId);
  }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(String(q.data||'').startsWith('invoice_preview:')||String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
- if(q.data==='wallet'){await ack();try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
+ if(q.data==='wallet'){await ack();try{return await showWallet(id,screenId);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
- if(q.data==='admin_orders'){await ack();return adminRequests(id);}
+ if(q.data==='admin_orders'){await ack();return adminRequests(id,screenId);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
- if(q.data==='profile'){await ack();return showProfile(id);}
- if(q.data==='balance'){await ack();return showBalance(id);}
- if(q.data==='history'){await ack();return showHistory(id);}
- if(q.data==='admin'){await ack();return showAdmin(id);}
+ if(q.data==='profile'){await ack();return showProfile(id,screenId);}
+ if(q.data==='balance'){await ack();return showBalance(id,screenId);}
+ if(q.data==='history'){await ack();return showHistory(id,screenId);}
+ if(q.data==='admin'){await ack();return showAdmin(id,screenId);}
  if(q.data==='history_clear'){await ack();return confirmClearHistory(id);}
  if(q.data==='history_clear_yes'){
   if(await busy(id))return ack('История обновляется после текущей обработки');

@@ -1,12 +1,34 @@
-import {api} from 'sdk';
 import {styles} from './styles.js';
 import {publicPackage,packageLabel,publicRows} from './catalogModel.js';
-const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
-export function publicMenu(id){return send(id,'✨ Нейромагия | by 13th\n\nАвторская AI-фотостудия. Создание персональных цифровых нейропортретов по фотографии.\n\nКаталог открыт для всех. Генерации пока доступны участникам закрытого тестирования. Оплата ещё не подключена. Можешь познакомиться с услугами и выбрать будущий пакет.',publicRows());}
-export function publicStyles(id){return send(id,'🎨 Каталог стилей\n\n'+Object.values(styles).map(x=>x.name).join('\n')+'\n\nПерсональные уточнения образа, три степени интенсивности, вертикальный формат 9:16 и оригинал PNG. AI стремится сохранить внешность, но абсолютное совпадение не гарантируется.',[[{text:'💎 Тарифы и заказ',callback_data:'shop'}],[{text:'🏠 Меню',callback_data:'public_menu'}]]);}
-export function publicAbout(id){return send(id,'ℹ️ Об услуге\n\nНейромагия | by 13th — художественная обработка фотографий с помощью AI. Результат — цифровой файл PNG, без физической доставки. Одна генерация — один портрет. После открытия продаж обычный пользователь сможет запускать до 5 генераций в сутки.\n\nЗагружай только фотографии, на обработку которых имеешь право. При генерации фото передаётся OpenAI. Сейчас витрина открыта, оплата отключена, заказ не создаёт обязательства оплаты.\n\nВопросы: /paysupport. Данные продавца и окончательные условия будут опубликованы до запуска продаж.',publicRows());}
-export function showPackage(id,key){
+import {allowed} from './state.js';
+import {account,isAdmin,balanceText} from './accounts.js';
+import {screen} from './ui.js';
+import {STYLE_INFO,styleInfo,memberRows,uiButton as btn,homeRow,section} from './uiModel.js';
+export async function publicMenu(id,mid){
+ const member=await allowed(id);
+ if(!member)return screen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · авторская AI-фотостудия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
+ const [a,admin]=await Promise.all([account(id),isAdmin(id)]);
+ return screen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · авторская AI-фотостудия\n\nТвой образ. Твоя история. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\nВыбери раздел или отправь фотографию.\nОплата пока не подключена.'),memberRows(admin),mid);
+}
+export function publicStyles(id,mid){
+ const rows=Object.keys(styles).filter(key=>styleInfo(key)).map(key=>[btn(styles[key].name,'style_info:'+key)]);
+ rows.push(homeRow());
+ return screen(id,section('✧  КОЛЛЕКЦИИ','Восемь направлений авторской обработки.\n\nВыбери образ, чтобы узнать его особенности.\n\nКаждый портрет: индивидуальные уточнения, три степени интенсивности, формат 9:16 и оригинал PNG.'),rows,mid);
+}
+export async function publicStyleInfo(id,key,mid){
+ const info=styleInfo(key);
+ if(!info||!Object.hasOwn(styles,key))return publicStyles(id,mid);
+ const rows=[];
+ if(await allowed(id))rows.push([btn('✨ Создать портрет','create')]);
+ rows.push([btn('💎 Тарифы','shop')],[btn('‹ Все коллекции','styles')],homeRow());
+ return screen(id,section('✧  '+info.title,styles[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
+}
+export function publicAbout(id,mid){
+ return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь стиль и детали.\n3. Получаешь цифровой портрет PNG.\n\nОдна генерация — один портрет. Физической доставки нет. Обычный лимит — 5 в сутки.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI.\n\nПродажи ещё не открыты; заявки не требуют оплаты. Данные продавца и окончательные условия будут опубликованы до запуска.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
+}
+export function showPackage(id,key,mid){
  const p=publicPackage(key);
- if(!p)return send(id,'Пакет не найден.',publicRows());
- return send(id,'💎 '+packageLabel(p)+'\n\nПакет цифровых нейропортретов. До 5 генераций в сутки. После запуска оплаченные генерации не сгорают.\n\nПредварительная цена в рублях. Можно оставить предварительную заявку без оплаты и обязательств. Счёт не выставляется, деньги не принимаются, генерации не начисляются. Продажи будут открыты после завершения подключения и тестирования.',[[{text:'📝 Оставить заявку без оплаты',callback_data:'request:'+p.id}],[{text:'🛟 Вопрос по заказу',callback_data:'support'}],[{text:'⬅️ Все тарифы',callback_data:'shop'}],[{text:'🏠 Меню',callback_data:'public_menu'}]]);
+ if(!p)return screen(id,'Пакет не найден.',publicRows(),mid);
+ const labels={single:'ПРОБНЫЙ',start:'START',magic:'MAGIC',premium:'PREMIUM',vip:'VIP'};
+ return screen(id,section('✦  '+labels[p.id],packageLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nПосле запуска купленные генерации не сгорают.\n\nЦена предварительная. Заявка без оплаты и обязательств, счёт не выставляется.'),[[btn('📝 Оставить заявку без оплаты','request:'+p.id)],[btn('‹ Все тарифы','shop'),btn('🛟 Помощь','support')],homeRow()],mid);
 }

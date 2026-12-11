@@ -14,14 +14,7 @@ export default async function (m) {
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
- if (m.text === '/start' || m.text === '/menu' || m.text === '/help') {
-  const permitted=await allowed(m.from.id);
-  if(!permitted)return publicMenu(id);
-  const quotaLine=permitted?'\nДоступно сегодня: '+balanceText(await account(id),await isAdmin(id))+'.':'';
-  const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}],[{text:'ℹ️ Об услуге',callback_data:'about'},{text:'🛟 Поддержка',callback_data:'support'}]];
-  if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'📊 Лимит',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}],[{text:'💎 Тарифы и заказ',callback_data:'shop'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
-  return say(id,'✨ Нейромагия | by 13th · v0.8.4\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
- }
+ if (m.text === '/start' || m.text === '/menu' || m.text === '/help')return publicMenu(id);
  if(m.text==='/shop')return showShop(id);
  if(m.text==='/orders')return myRequests(id);
  if(m.text==='/styles')return publicStyles(id);

@@ -1,0 +1,34 @@
+// Screen navigation is separate from portrait draft panels and payment actions.
+export function screenPayload(id,text,rows=[]){
+ return {chat_id:id,text,reply_markup:{inline_keyboard:rows}};
+}
+export async function renderScreenWith(api,id,text,rows=[],mid=null){
+ const payload=screenPayload(id,text,rows);
+ if(Number.isSafeInteger(mid)&&mid>0){
+  try{return await api.editMessageText({...payload,message_id:mid});}
+  catch(e){
+   if(/message is not modified/i.test(String(e?.message||e)))return;
+   // Old/deleted messages may not be editable. Send a fresh screen, no state changes.
+  }
+ }
+ return api.sendMessage(payload);
+}
+export const uiButton=(text,callback_data)=>({text,callback_data});
+export const homeRow=()=>[uiButton('⌂ Главное меню','public_menu')];
+export const section=(name,body)=>name+'\n━━━━━━━━━━━━━━━━\n\n'+body;
+export const STYLE_INFO=Object.freeze({
+ magic:{title:'Магия тотемов',description:'Ночной лес, лунный свет, мистический туман и дух животного. Фотореалистичный авторский стиль.'},
+ art1:{title:'Fantasy Art',description:'Детализированная художественная прорисовка, магические существа, живописная светотень и изящные орнаменты.'},
+ winter:{title:'Зимняя нежность',description:'Снежная сказка, серебристый свет, мягкое боке и деликатная зимняя палитра.'},
+ fairy:{title:'Сказочные персонажи',description:'Волшебный образ, костюм и окружение в духе сказочного кинематографа.'},
+ cinema:{title:'Кинематограф',description:'Выразительный свет, глубокие цвета и атмосферный кадр в стилистике кино.'},
+ dark:{title:'Тёмное фэнтези',description:'Готическая атмосфера, лунный туман, тёмная магия и драматический свет.'},
+ mafia:{title:'Мафия',description:'Характерный образ, кинематографическая атмосфера и уверенная подача.'},
+ custom:{title:'Свой образ',description:'Опиши собственную идею, настроение, окружение и детали.'}
+});
+export function styleInfo(key){return Object.hasOwn(STYLE_INFO,key)?STYLE_INFO[key]:null;}
+export function memberRows(admin=false){
+ const rows=[[uiButton('✨ Создать портрет','create')],[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[uiButton('👤 Кабинет','profile'),uiButton('🖼 Мои работы','history')],[uiButton('📋 Мои заявки','my_orders'),uiButton('🛟 Помощь','support')],[uiButton('ℹ️ О студии','about')]];
+ if(admin)rows.push([uiButton('⚙️ Управление студией','admin')]);
+ return rows;
+}

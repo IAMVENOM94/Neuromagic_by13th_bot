@@ -1,6 +1,8 @@
 import {api,kv,cache} from 'sdk';
 import {dayKey,adminIds} from './accountModel.js';
 import {packageLabel,RUB_PACKAGES} from './catalogModel.js';
+import {screen} from './ui.js';
+import {section,homeRow,uiButton as btn} from './uiModel.js';
 import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES} from './economyModel.js';
 const POLICY='economy:policy:v1';
 const key=day=>'economy:day:'+day;
@@ -50,8 +52,9 @@ export async function economyCommand(id,text){
  return showEconomy(id);
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
-export async function showShop(id){
- const rows=RUB_PACKAGES.map(p=>[{text:'Выбрать '+packageLabel(p),callback_data:'package:'+p.id}]);
- rows.push([{text:'🏠 Меню',callback_data:'public_menu'},{text:'🛟 Поддержка',callback_data:'support'}]);
- return api.sendMessage({chat_id:id,text:'💎 Нейромагия · пакеты генераций\n\n'+RUB_PACKAGES.map(p=>packageLabel(p)).join('\n')+'\n\nПредварительные цены в рублях. Выбор пакета открывает подробности заказа. Оплата пока отключена. Суточный лимит обычного пользователя — 5. /paysupport — помощь.',reply_markup:{inline_keyboard:rows}});
+export async function showShop(id,mid){
+ const names={single:'Пробный',start:'START',magic:'MAGIC',premium:'PREMIUM',vip:'VIP'};
+ const rows=RUB_PACKAGES.map(p=>[btn(names[p.id]+' · '+packageLabel(p),'package:'+p.id)]);
+ rows.push([btn('📋 Мои заявки','my_orders'),btn('🛟 Помощь','support')],homeRow());
+ return screen(id,section('✦  ТАРИФЫ','Выбери количество будущих портретов.\n\n'+RUB_PACKAGES.map(p=>names[p.id]+'  ·  '+packageLabel(p)).join('\n')+'\n\nВсе цены предварительные, в рублях.\nОплата ещё недоступна. Можно оставить заявку без обязательств.'),rows,mid);
 }
