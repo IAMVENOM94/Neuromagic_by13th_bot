@@ -16,6 +16,8 @@ export function diagnosticCode(e,stage='CHECK_RESPONSE'){
  const phase=stages.has(stage)?stage:'CHECK_RESPONSE';
  const raw=typeof e?.message==='string'?e.message:'';
  if(codes.includes(raw)||/^HTTP_[1-5]\d\d(?:_[A-Z_]{1,60})?$/.test(raw))return phase+'_'+raw;
+ const storeType=e?.type;
+ if(['LIMIT_EXCEEDED','INVALID_REQUEST','NOT_A_NUMBER','RATE_LIMITED','UNAVAILABLE'].includes(storeType))return phase+'_STORE_'+storeType;
  const status=e?.status??e?.statusCode??e?.response?.status;
  const c=providerCode(e)||providerCode(e?.response?.data);
  if(Number.isInteger(status)&&status>=100&&status<=599)return phase+'_HTTP_'+status+(c?'_'+c:'');

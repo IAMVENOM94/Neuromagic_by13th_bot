@@ -1,4 +1,5 @@
-import {db} from 'sdk';
+import {db,kv,cache} from 'sdk';
+import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
 export default async function(){
  const o=await db.get('SELECT count(*) AS n FROM payment_orders');
  const r=await db.get('SELECT count(*) AS n FROM payment_receipts');
@@ -7,5 +8,20 @@ export default async function(){
  const w=await db.get('SELECT count(*) AS n FROM wallet_events');
  const q=await db.get('SELECT count(*) AS n FROM order_requests');
  if(!Number.isSafeInteger(q?.n)||!Number.isSafeInteger(w?.n)||!Number.isSafeInteger(e?.n)||!Number.isSafeInteger(er?.n)||!Number.isSafeInteger(o?.n)||!Number.isSafeInteger(r?.n))throw Error('PAYMENT_SCHEMA_UNAVAILABLE');
- return {schemaReady:true};
+ // Exercise the real runtime storage with an isolated synthetic ledger.
+ // Does not consume any user or global generation quota; no external API.
+ const key='smoke:budget:'+Date.now()+':'+Math.floor(Math.random()*1000000);
+ try{
+  if(!await cache.add(key,'1',{ttl:30}))throw Error('BUDGET_SMOKE_LOCK');
+  const now=Date.now(),r=reserveGlobal(null,{cap:2,reserveCents:20,budgetCents:40},'smoke:1',now);
+  if(!r.ok)throw Error('BUDGET_SMOKE_RESERVE');
+  await kv.set(key,storageSafe(r.ledger),{ttl:LEDGER_TTL});
+  const saved=await kv.get(key,{consistent:true});
+  if(summarize(saved,r.day).requests!==1)throw Error('BUDGET_SMOKE_READ');
+  const settled=settleGlobal(saved,r.day,'smoke:1',{status:'completed',usage:{total_tokens:10}});
+  await kv.set(key,storageSafe(settled.ledger),{ttl:LEDGER_TTL});
+  const report=summarize(await kv.get(key,{consistent:true}),r.day);
+  if(report.completed!==1||report.baseTokens!==10||report.imageReported!==0)throw Error('BUDGET_SMOKE_SETTLE');
+ }finally{try{await kv.delete(key);}finally{await cache.delete(key);}}
+ return {schemaReady:true,budgetStorageReady:true};
 }

@@ -125,3 +125,9 @@ Telegram Serverless MVP. Восемь авторских стилей, приё�
 ## v0.9.1 — hotfix diagnostics
 - INTERNAL replaced with stage-specific safe codes. Known provider error codes, HTTP status, explicit response refusal and incomplete response are distinguished. No raw API response, prompt, file or secret is logged or sent. /diagnose (admin) shows last job, persisted response presence and accounting status without new requests.
 - PNG decode, Telegram delivery and poll enqueue have separate diagnostic codes. No automatic repeat POST, no safety-filter bypass. Preflight accounting behavior remains unchanged. This improves diagnosis of future failures; historical INTERNAL cannot be reconstructed from screenshot alone. Real user test still required.
+
+## v0.9.2 — исправление BUDGET_ERROR
+- Причина: KV TTL 90 дней при документированном пределе 30 дней. Резервирование отклонялось до POST OpenAI. TTL исправлен в записи резерва и завершении, история экономики теперь до 30 дней.
+- Вложенные null/undefined удаляются перед записью статистики (не считаются нулевым использованием). Последовательное чтение дневного журнала использует consistent:true. Ошибки KV/cache различаются по безопасному типу.
+- checkPaymentSchema дополнительно проверяет реальное резервирование и сохранение статистики на изолированном тестовом ключе с очисткой, без OpenAI и без реальных списаний. Лимиты и цены не изменены.
+- https://core.telegram.org/bots/serverless/#cache-and-key-value-storage
