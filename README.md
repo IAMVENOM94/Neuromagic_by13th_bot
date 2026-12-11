@@ -168,3 +168,7 @@ Telegram Serverless MVP. Восемь авторских стилей, приё�
 
 ### Maintenance — generation pause
 Owner-requested persistent pause, applied by the matching deployment commit. New image generation is blocked for all roles by the callback and budget reservation; queued workers also check pause before processing. Existing response polling/delivery and Yandex Disk archive are unchanged. Existing submitted requests cannot be recalled by this pause. Resume explicitly via /economy_resume.
+
+## v0.9.9 — полный локальный сброс
+- Кнопка в основном меню, админ-панели и сообщениях активной генерации. /reset — тот же сценарий. Активная задача требует подтверждения с точным ID; устаревшие подтверждения не сбрасывают другую задачу. Сохраняется маркер отмены в KV, снимается локальная блокировка и текущий выбор, старые задачи проверяют маркер перед POST, polling и доставкой. Уже начатый сетевой вызов нельзя отозвать локально; расходы и фактически доставленные файлы сохраняются. Не обнуляет баланс, лимиты, историю, архив, глобальную паузу и сохранённый response ID. Автоматического возврата кредитов нет при неопределённом исходе. Новая генерация только вручную.
+- Большой отчёт экономики убран из меню и заменён коротким статусом. Скрытые админ-команды и контроль расходов сохранены. Модель и настройки генерации не изменены.

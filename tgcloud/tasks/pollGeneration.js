@@ -1,8 +1,9 @@
 import { fetch, kv, cache, tasks } from 'sdk';
+import {activeJob} from '../lib/resetModel.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function({id,mid}){
  const rec=await kv.get(responseKey(id,mid));
- if(!rec||String(await cache.get('busy:'+id))!==String(mid))return;
+ if(!rec||!await activeJob({cache,kv},id,mid))return;
  const cfg=await kv.get('private:config');
  if(!cfg?.openaiKey||!cfg.allowedIds?.includes(id))return fail(id,mid,'CONFIG');
  let stage='POLL_FETCH';

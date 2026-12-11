@@ -29,6 +29,7 @@ export const STYLE_INFO=Object.freeze({
 export function styleInfo(key){return Object.hasOwn(STYLE_INFO,key)?STYLE_INFO[key]:null;}
 export function memberRows(admin=false){
  const rows=[[uiButton('✨ Создать портрет','create')],[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[uiButton('👤 Кабинет','profile'),uiButton('🖼 Мои работы','history')],[uiButton('📋 Мои заявки','my_orders'),uiButton('🛟 Помощь','support')],[uiButton('ℹ️ О студии','about')]];
+ rows.push([uiButton('🔄 Полный сброс генерации','generation_reset')]);
  if(admin)rows.push([uiButton('⚙️ Управление студией','admin')]);
  return rows;
 }

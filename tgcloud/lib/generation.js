@@ -1,4 +1,5 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
+import {activeJob,resetRows} from './resetModel.js';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
@@ -9,6 +10,7 @@ export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
 export async function mark(id,mid,stage,code){
+ if(!await activeJob({cache,kv},id,mid))return;
  const prev=await cache.get(jobKey(id,mid));
  await cache.set(jobKey(id,mid),{stage,updated:Date.now(),...(code?{code}:{})},{ttl:86400});
  if(prev?.stage===stage&&prev?.code===code)return;
@@ -16,7 +18,7 @@ export async function mark(id,mid,stage,code){
   const messageId=await cache.get(progressKey(id,mid));
   if(!messageId)return;
   const terminal=['Готово','Ошибка','Ошибка постановки в очередь','Проверка приостановлена'].includes(stage);
-  await api.editMessageText({chat_id:id,message_id:messageId,text:(stage==='Готово'?'✅':terminal?'⚠️':'🪄')+' Нейромагия\n\nЭтап: '+stage+(code?'\nКод: '+code:'')+(terminal?'':'\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:[]}});
+  await api.editMessageText({chat_id:id,message_id:messageId,text:(stage==='Готово'?'✅':terminal?'⚠️':'🪄')+' Нейромагия\n\nЭтап: '+stage+(code?'\nКод: '+code:'')+(terminal?'':'\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:terminal?[]:resetRows()}});
  }catch{}
 
 }
@@ -24,13 +26,13 @@ export async function unlock(id,mid){
  if(String(await cache.get('busy:'+id))===String(mid)) await cache.delete('busy:'+id);
 }
 export async function fail(id,mid,code){
- if(String(await cache.get('busy:'+id))!==String(mid))return;
+ if(!await activeJob({cache,kv},id,mid))return;
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
  await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.'});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
- if(String(await cache.get('busy:'+id))!==String(mid))return;
+ if(!await activeJob({cache,kv},id,mid))return;
  const status=data?.status;
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
@@ -47,11 +49,13 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
     repeat={reply_markup:{inline_keyboard:[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]}};
    }catch{}
   }
+  if(!await activeJob({cache,kv},id,mid))return;
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
+  if(!await activeJob({cache,kv},id,mid))return;
   let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
-  await mark(id,mid,'Готово');
+  if(await activeJob({cache,kv},id,mid))await mark(id,mid,'Готово');
   await unlock(id,mid);
   await kv.delete(responseKey(id,mid));
   try{await queueArchive(id,mid,'result','image/png',delivered?.document?.file_id||delivered?.result?.document?.file_id);}catch{}
@@ -59,6 +63,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  }
  if(status==='queued'||status==='in_progress'){
   if(Date.now()-started>540000){await mark(id,mid,'Проверка приостановлена','POLL_LIMIT');await unlock(id,mid);return api.sendMessage({chat_id:id,text:'OpenAI ещё не подтвердил результат. Новый платный запрос не отправлен. /status — состояние.'});}
+  if(!await activeJob({cache,kv},id,mid))return;
   await mark(id,mid,status==='queued'?'OpenAI: в очереди':'OpenAI: генерация выполняется');
   try{await tasks.enqueue('pollGeneration',{id,mid},{delay:15});}catch(e){return fail(id,mid,diagnosticCode(e,'POLL_ENQUEUE'));}
   return;

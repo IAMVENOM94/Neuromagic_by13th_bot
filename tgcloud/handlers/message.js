@@ -1,5 +1,6 @@
 import { cache, kv } from 'sdk';
 import {archiveMenu,queueArchive,retryArchive} from '../lib/archive.js';
+import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
@@ -35,24 +36,7 @@ export default async function (m) {
  if(/^\/economy(?:_[a-z]+)?(?:\s|$)/.test(m.text||''))return economyCommand(id,m.text);
  if(/^\/(?:gift|credits_add)(?:\s|$)/.test(m.text||''))return grantCreditsCommand(id,m.text,m.message_id);
  if(/^\/credits_set(?:\s|$)/.test(m.text||''))return say(id,'Команда отключена. /economy — настройки для администратора.');
- if (m.text === '/reset') {
-  const lock=await busy(id);
-  if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена. Если предыдущий результат неизвестен, проверь расходы OpenAI перед новым запросом.');
-  const j=await cache.get('job:'+id+':'+lock);
-  const legacyStale=j && j.stage==='Запрос отправляется в OpenAI' && Date.now()-j.updated>=300000;
-  if (legacyStale) {
-   if(await busy(id)!==lock) return say(id,'Состояние изменилось. Проверь /status.');
-   await cache.set('job:'+id+':'+lock,{stage:'Старая обработка оставлена без результата',updated:Date.now(),code:'LEGACY_RESULT_UNKNOWN'},{ttl:86400});
-   if(await busy(id)===lock) await cache.delete('busy:'+id);
-   return say(id,'🔓 Старая блокировка снята. Это не отменяет запрос в OpenAI и не возвращает возможную оплату. Новая генерация не запущена. Для нового теста отправь фото.');
-  }
-  if (j && !['Готово','Ошибка','Ошибка постановки в очередь','Проверка приостановлена','Старая обработка оставлена без результата'].includes(j.stage)) return say(id,'Новая задача ещё не завершена. /status — подробности. Сброс не выполнен.');
-  if (!j) {
-   return say(id,'Это старая задача без диагностики. Блокировка истечёт автоматически. /status — состояние. Новый платный запрос не запущен.');
-  }
-  if(await busy(id)===lock) await cache.delete('busy:'+id);
-  return say(id,'Блокировка завершённой задачи снята. Новый запрос не запущен.');
- }
+ if (m.text === '/reset') return resetPrompt(id);
  if (m.text === '/diagnose') {
   if(!await isAdmin(id))return say(id,'Нет доступа.');
   try{
@@ -65,10 +49,10 @@ export default async function (m) {
   const j=mid ? await cache.get('job:'+id+':'+mid) : null;
   if (!j) return say(id,lock?'⏳ Есть блокировка старой задачи. Её этап не был записан. Не запускай повторную платную генерацию вслепую.':'Нет данных о последней обработке.');
   const sec=Math.max(0,Math.floor((Date.now()-j.updated)/1000));
-  return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(lock && ['Запрос отправляется в OpenAI','Отправка запроса OpenAI','OpenAI: получен ответ, ожидаем ID'].includes(j.stage)&&sec>=90?'\nПодтверждение OpenAI задерживается. /diagnose — данные для администратора. Не отправляй новое фото.':'')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)?'\nРезультат не подтверждён.':''));
+  return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(lock && ['Запрос отправляется в OpenAI','Отправка запроса OpenAI','OpenAI: получен ответ, ожидаем ID'].includes(j.stage)&&sec>=90?'\nПодтверждение OpenAI задерживается. /diagnose — данные для администратора. Не отправляй новое фото.':'')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь','Генерация сброшена'].includes(j.stage)?'\nРезультат не подтверждён.':''));
  }
  if (m.text === '/cancel') { await removePanel(id,await state(id)); await clear(id); return say(id,'Выбор сброшен. Уже начатую генерацию остановить нельзя.'); }
- if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется. /status — проверить этап.');
+ if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется.',{reply_markup:{inline_keyboard:[[{text:'🔄 Полный сброс генерации',callback_data:'generation_reset'}]]}});
  const photo=m.photo?.[m.photo.length-1];
  const doc=m.document;
  const validDoc=doc && ['image/jpeg','image/png','image/webp'].includes(doc.mime_type);

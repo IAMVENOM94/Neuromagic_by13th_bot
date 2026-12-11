@@ -1,6 +1,8 @@
 import { api, cache, tasks, kv } from 'sdk';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
+import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
+import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport} from '../lib/payments.js';
@@ -31,6 +33,8 @@ export default async function(q){
  }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(String(q.data||'').startsWith('invoice_preview:')||String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
+ if(q.data==='generation_reset'){await ack();return resetPrompt(id);}
+ if(String(q.data||'').startsWith('generation_reset:')){await ack();return resetGeneration(id,q.data.slice(17));}
  if(q.data==='archive'){await ack();return archiveMenu(id);}
  if(q.data==='archive_on'||q.data==='archive_off'){await ack();return changeArchive(id,q.data==='archive_on');}
  if(q.data==='archive_retry'){await ack();return retryArchive(id);}
@@ -123,8 +127,9 @@ export default async function(q){
    await cache.set('job:'+id+':'+mid,{stage:'В очереди',updated:Date.now()},{ttl:86400});
    try{
     await cache.set(progressKey(id,mid),q.message.message_id,{ttl:86400});
-    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+styles[s.style].name+'\n\nЭтап: В очереди\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:[]}});
+    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+styles[s.style].name+'\n\nЭтап: В очереди\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
    }catch{}
+   if(!await activeJob({cache,kv},id,mid))return;
    await tasks.enqueue('generate',{id,...s});
   }catch{
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
@@ -132,7 +137,7 @@ export default async function(q){
    return say(id,'Не удалось подтвердить запуск. Попытка учтена из-за неизвестного результата постановки в очередь. Автоматического повтора нет.');
   }
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
-  await clear(id);return;
+  const latest=await state(id);if(latest&&String(latest.messageId)===mid)await clear(id);return;
  }
  return ack('Кнопка больше не актуальна');
 }

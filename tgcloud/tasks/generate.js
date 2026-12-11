@@ -1,4 +1,5 @@
 import { api, fetch, kv, cache } from 'sdk';
+import {activeJob} from '../lib/resetModel.js';
 import {makePayload,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
@@ -9,7 +10,7 @@ import {debitPaid} from '../lib/wallet.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function(s){
  const id=s.id,mid=String(s.messageId);
- if(String(await cache.get('busy:'+id))!==mid) return;
+ if(!await activeJob({cache,kv},id,mid))return;
  if(!await cache.add('worker:'+id+':'+mid,'1',{ttl:900}))return;
  let submitted=false,stage='CONFIG';
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
@@ -22,12 +23,14 @@ export default async function(s){
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
   const payload=makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)});
+  if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка лимита студии');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
   if(!budget.ok){if(budget.reason==='duplicate')return;return preflightFail('GLOBAL_'+budget.reason.toUpperCase());}
   stage='ACCOUNT';const job=(await account(id)).jobs.find(j=>j.mid===mid);
   if(job?.status!=='reserved')return fail(id,mid,'ACCOUNT_CLAIM_REJECTED');
+  if(!await activeJob({cache,kv},id,mid))return;
   stage='PAID_DEBIT';if(job.paid){const debit=await debitPaid(id,mid);if(debit==='empty')return preflightFail('PAID_BALANCE_EMPTY');if(debit!=='debited')return preflightFail('PAID_DEBIT_UNKNOWN');}
   // After attempting a persisted submission claim, a thrown error is ambiguous.
   // Never restore paid credits on an ambiguous claim; reconciliation is manual.
@@ -40,6 +43,7 @@ export default async function(s){
   const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept};
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers'},{ttl:86400});
   stage='SUBMIT';await mark(id,mid,'Отправка запроса OpenAI');
+  if(!await activeJob({cache,kv},id,mid))return;
   submitted=true;
   const r=await submitBackground(fetch,cfg.openaiKey,payload);
   const header=r.headers?.get('x-request-id');

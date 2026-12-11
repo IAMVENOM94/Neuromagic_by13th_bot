@@ -29,11 +29,9 @@ export async function settleBudget(id,mid,day,data){
  if(r.ok)await kv.set(key(day),storageSafe(r.ledger),{ttl:LEDGER_TTL});
  });
 }
-export async function showEconomy(id,day=dayKey()){
+export async function showEconomy(id){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
- if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return send(id,'Формат: /economy YYYY-MM-DD');
- const p=await economyPolicy(),s=summarize(await kv.get(key(day),{consistent:true}),day);
- return send(id,'📊 Экономика · '+day+' (МСК)\n\n'+(p.paused?'⏸ Пауза':'🟢 Генерация разрешена')+'\nЗарезервировано запросов: '+s.requests+' / '+p.cap+'\nЗавершено API: '+s.completed+'\nНе подтверждено: '+s.unresolved+'\nТокены управляющей модели: '+s.baseTokens+' ('+s.baseReported+' ответов)\nТокены изображения: '+s.imageTokens+' ('+s.imageReported+' ответов)\nРасчётный резерв: $'+(s.estimatedCents/100).toFixed(2)+'\nРасчётный бюджет: '+(p.budgetCents?'$'+(p.budgetCents/100).toFixed(2):'не настроен')+'\nРежим подарочных кредитов: '+(p.creditMode?'включены':'выключены')+'\n\n/economy_cap 25 — общий лимит\n/economy_budget 500 20 — бюджет и резерв в центах\n/economy_budget 0 0 — отключить оценочный бюджет\n/economy_pause — остановить новые запросы\n/economy_resume — разрешить\n/economy_credits on|off — режим тестовых кредитов\n/gift ID N — начислить подарочные генерации\n\nРезерв не равен счёту OpenAI. Отсутствие токенов не означает нулевую стоимость. Учёт до 30 дней. Продажи выключены.');
+ return send(id,(await economyPolicy()).paused?'⏸ Новые генерации приостановлены.':'🟢 Генерация разрешена.');
 }
 export async function economyCommand(id,text){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');

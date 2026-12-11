@@ -17,7 +17,7 @@ export async function collectDiagnostic({cache,kv,account,busy},id,now=Date.now(
  const age=j.ok&&Number.isFinite(j.value?.updated)?Math.max(0,Math.floor((now-j.value.updated)/1000)):null;
  const entry=a.ok&&Array.isArray(a.value?.jobs)?a.value.jobs.find(x=>x.mid===String(mid)):null;
  return [
-  '🔧 Диагностика · v0.9.5',
+  '🔧 Диагностика · v0.9.9',
   'ID задачи: '+(hasMid?safe(String(mid),/^[A-Za-z0-9_-]{1,100}$/):'нет'),
   'Этап: '+show(j,v=>v?.stage||'нет'),
   'Последнее обновление: '+(age===null?'нет данных':age+' сек. назад'),
