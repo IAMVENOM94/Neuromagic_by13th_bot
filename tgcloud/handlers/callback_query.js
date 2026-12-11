@@ -20,8 +20,16 @@ export default async function(q) {
  if (op==='g' && s.step==='confirm') {
   const lock='busy:'+id;
   if (!await cache.add(lock,mid,{ttl:900})) return ack('Обработка уже запущена');
-  try { await ack(); await tasks.enqueue('generate',{id,...s}); }
-  catch { await cache.delete(lock); return say(id,'Не удалось запустить обработку. Попробуй ещё раз.'); }
+  try {
+   await ack();
+   await cache.set('lastjob:'+id,mid,{ttl:86400});
+   await cache.set('job:'+id+':'+mid,{stage:'В очереди',updated:Date.now()},{ttl:86400});
+   await tasks.enqueue('generate',{id,...s});
+  } catch {
+   await cache.delete(lock);
+   await cache.set('job:'+id+':'+mid,{stage:'Ошибка постановки в очередь',updated:Date.now()},{ttl:86400}).catch(()=>{});
+   return say(id,'Не удалось запустить обработку. Попробуй ещё раз.');
+  }
   await clear(id); return say(id,'🪄 Портрет поставлен в очередь. Результат пришлю сюда.');
  }
  return ack('Кнопка больше не актуальна');

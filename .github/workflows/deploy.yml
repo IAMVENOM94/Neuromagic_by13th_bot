@@ -52,6 +52,12 @@ jobs:
             sleep "$delay"
           done
           npx --no-install tgcloud webhook sync
+      - name: Inspect background task queue
+        if: always()
+        run: |
+          if [ -n "$TGCLOUD_TOKEN" ]; then
+            npx --no-install tgcloud tasks
+          fi
       - name: Configure private AI access
         if: github.event_name == 'workflow_dispatch' && inputs.configure_ai
         env:

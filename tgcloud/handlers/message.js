@@ -1,3 +1,4 @@
+import { cache } from 'sdk';
 import { styles, styleKeyboard } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy } from '../lib/state.js';
 export default async function (m) {
@@ -6,11 +7,19 @@ export default async function (m) {
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
  if (m.text === '/start' || m.text === '/menu' || m.text === '/help') {
   const permitted=await allowed(m.from.id);
-  return say(id,'✨ Нейромагия | by 13th\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
+  return say(id,'✨ Нейромагия | by 13th\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+'\n/id — твой ID\n/status — состояние обработки\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]]}});
  }
  if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
+ if (m.text === '/status') {
+  const lock=await busy(id);
+  const mid=lock || await cache.get('lastjob:'+id);
+  const j=mid ? await cache.get('job:'+id+':'+mid) : null;
+  if (!j) return say(id,lock?'⏳ Есть блокировка старой задачи. Её этап не был записан. Не запускай повторную платную генерацию вслепую.':'Нет данных о последней обработке.');
+  const sec=Math.max(0,Math.floor((Date.now()-j.updated)/1000));
+  return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь'].includes(j.stage)?'\nРезультат не подтверждён.':''));
+ }
  if (m.text === '/cancel') { await clear(id); return say(id,'Выбор сброшен. Уже начатую генерацию остановить нельзя.'); }
- if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется.');
+ if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется. /status — проверить этап.');
  const photo=m.photo?.[m.photo.length-1];
  const doc=m.document;
  const validDoc=doc && ['image/jpeg','image/png','image/webp'].includes(doc.mime_type);
