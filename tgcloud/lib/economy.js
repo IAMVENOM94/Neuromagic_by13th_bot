@@ -7,7 +7,8 @@ import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageS
 const POLICY='economy:policy:v1';
 const key=day=>'economy:day:'+day;
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
-export async function economyPolicy(){return policy(await kv.get(POLICY));}
+export async function economyPolicy(){return policy(await kv.get(POLICY,{consistent:true}));}
+export async function pauseStudio(){return serialized(async()=>{const p=await economyPolicy();p.paused=true;await kv.set(POLICY,p);return (await economyPolicy()).paused;});}
 async function serialized(fn){
  const lock='economy:mutex:v1',token=String(Date.now())+':'+String(Math.random());
  if(!await cache.add(lock,token,{ttl:30}))throw Error('ECONOMY_BUSY');

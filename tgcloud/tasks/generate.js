@@ -4,7 +4,7 @@ import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
-import { reserveBudget } from '../lib/economy.js';
+import { reserveBudget,economyPolicy } from '../lib/economy.js';
 import {debitPaid} from '../lib/wallet.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function(s){
@@ -14,6 +14,7 @@ export default async function(s){
  let submitted=false,stage='CONFIG';
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
+  if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!cfg.allowedIds?.includes(id)) return preflightFail('CONFIG');
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');

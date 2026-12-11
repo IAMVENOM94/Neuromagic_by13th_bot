@@ -47,6 +47,9 @@ jobs:
           fi
           npx --no-install tgcloud fetch
           npx --no-install tgcloud push schema.js handlers/ lib/ tasks/
+          if [ "$(git log -1 --format=%s)" = "Maintenance: pause all new image generations at owner request" ]; then
+            npx --no-install tgcloud run tasks/pauseStudio
+          fi
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
           if [ "$(git log -1 --format=%s)" = "Maintenance: release stale admin job 221 without resubmission" ]; then
