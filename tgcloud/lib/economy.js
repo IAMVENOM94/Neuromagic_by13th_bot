@@ -1,5 +1,6 @@
 import {api,kv,cache} from 'sdk';
 import {dayKey,adminIds} from './accountModel.js';
+import {packageLabel} from './catalogModel.js';
 import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES} from './economyModel.js';
 const POLICY='economy:policy:v1';
 const key=day=>'economy:day:'+day;
@@ -49,4 +50,10 @@ export async function economyCommand(id,text){
  return showEconomy(id);
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
-export async function showShop(id){const admin=adminIds(await kv.get('private:config')).includes(id);return api.sendMessage({chat_id:id,text:'💎 Пакеты генераций (в разработке)\n\n'+PACKAGES.map(p=>p.credits+' генераций — '+p.draftStars+' ⭐ (предварительно)').join('\n')+'\n\nЦены предварительные, продажи и платежи выключены. Суточный лимит обычного пользователя 5 сохраняется. /paysupport — поддержка платежей.',...(admin?{reply_markup:{inline_keyboard:PACKAGES.map(p=>[{text:'🧪 Тест счёта '+p.credits+' · '+p.draftStars+' ⭐',callback_data:'invoice_preview:'+p.id}])}}:{})});}
+export async function showShop(id){
+ const admin=adminIds(await kv.get('private:config')).includes(id);
+ const rows=PACKAGES.map(p=>[{text:'Выбрать '+packageLabel(p),callback_data:'package:'+p.id}]);
+ if(admin)rows.push(...PACKAGES.map(p=>[{text:'🧪 Тест счёта '+p.credits+' · '+p.draftStars+' ⭐',callback_data:'invoice_preview:'+p.id}]));
+ rows.push([{text:'🏠 Меню',callback_data:'public_menu'},{text:'🛟 Поддержка',callback_data:'support'}]);
+ return api.sendMessage({chat_id:id,text:'💎 Нейромагия · пакеты генераций\n\n'+PACKAGES.map(p=>packageLabel(p)).join('\n')+'\n\nЦены предварительные. Выбор пакета открывает подробности заказа. Оплата отключена. Суточный лимит обычного пользователя — 5. /paysupport — помощь.',reply_markup:{inline_keyboard:rows}});
+}

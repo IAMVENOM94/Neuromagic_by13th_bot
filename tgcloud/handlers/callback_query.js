@@ -3,14 +3,24 @@ import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensiti
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
-import {showPayments,showInvoicePreview,issueInvoice} from '../lib/payments.js';
+import {showPayments,showInvoicePreview,issueInvoice,paySupport} from '../lib/payments.js';
+import {publicMenu,publicStyles,publicAbout,showPackage} from '../lib/catalog.js';
+import {publicAction} from '../lib/catalogModel.js';
 import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
  const id=q.message.chat.id;
- if(q.data==='styles'){await ack();return say(id,'🎨 Каталог:\n'+Object.values(styles).map(x=>x.name).join('\n')+'\nПришли фото, чтобы выбрать образ.');}
+ if(publicAction(q.data)){
+  await ack();
+  if(q.data==='shop')return showShop(id);
+  if(q.data==='styles')return publicStyles(id);
+  if(q.data==='about')return publicAbout(id);
+  if(q.data==='support')return paySupport(id);
+  if(q.data==='public_menu')return publicMenu(id);
+  return showPackage(id,q.data.slice(8));
+ }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(String(q.data||'').startsWith('invoice_preview:')){await ack();return showInvoicePreview(id,q.data.slice(16));}
  if(String(q.data||'').startsWith('buy:')){await ack();return issueInvoice(id,q.data.slice(4),q.id);}
@@ -18,7 +28,6 @@ export default async function(q){
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
- if(q.data==='shop'){await ack();return showShop(id);}
  if(q.data==='profile'){await ack();return showProfile(id);}
  if(q.data==='balance'){await ack();return showBalance(id);}
  if(q.data==='history'){await ack();return showHistory(id);}

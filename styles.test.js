@@ -203,3 +203,11 @@ test('Stars invoice binds immutable user, single price and payload',()=>{
  assert.equal(canSettle(o,r),false);assert.equal(canSettle({...o,status:'approved:q'},r),true);assert.equal(canSettle({...o,status:'paid'},r),true);
  assert.equal(canSettle({...o,status:'approved:q'},{...r,userId:124}),false);
 });
+
+import {publicAction,publicPackage,publicRows} from './tgcloud/lib/catalogModel.js';
+test('public catalog exposes only read-only storefront actions',()=>{
+ for(const a of ['shop','styles','about','support','public_menu','package:start','package:vip'])assert.equal(publicAction(a),true);
+ for(const a of ['create','admin','wallet','payments','gift_help','invoice_preview:start','buy:start','g:123','package:__proto__','package:unknown'])assert.equal(publicAction(a),false);
+ assert.equal(publicPackage('start').stars,null);
+ for(const row of publicRows())for(const btn of row)assert.equal(publicAction(btn.callback_data),true);
+});

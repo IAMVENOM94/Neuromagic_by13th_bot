@@ -1,4 +1,5 @@
 import { cache } from 'sdk';
+import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars} from '../lib/payments.js';
 import { economyCommand,showShop } from '../lib/economy.js';
@@ -14,17 +15,20 @@ export default async function (m) {
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
  if (m.text === '/start' || m.text === '/menu' || m.text === '/help') {
   const permitted=await allowed(m.from.id);
+  if(!permitted)return publicMenu(id);
   const quotaLine=permitted?'\nДоступно сегодня: '+balanceText(await account(id),await isAdmin(id))+'.':'';
-  const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}]];
+  const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}],[{text:'ℹ️ Об услуге',callback_data:'about'},{text:'🛟 Поддержка',callback_data:'support'}]];
   if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'📊 Лимит',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}],[{text:'💎 Пакеты (скоро)',callback_data:'shop'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
-  return say(id,'✨ Нейромагия | by 13th · v0.8.3\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
+  return say(id,'✨ Нейромагия | by 13th · v0.8.3.1\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
  }
- if (!await allowed(m.from.id)) return say(id,'🔒 Бот находится в закрытом тестировании.');
+ if(m.text==='/shop')return showShop(id);
+ if(m.text==='/styles')return publicStyles(id);
+ if(m.text==='/about')return publicAbout(id);
+ if (!await allowed(m.from.id)) return publicMenu(id);
  if(m.text==='/profile')return showProfile(id);
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);
- if(m.text==='/shop')return showShop(id);
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(m.text==='/payments')return showPayments(id);
  if(/^\/payment_reconcile(?:\s|$)/.test(m.text||''))return reconcileStars(id,m.text.replace(/^\/payment_reconcile\s*/,''));
