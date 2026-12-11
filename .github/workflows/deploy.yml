@@ -33,7 +33,7 @@ jobs:
       - run: npm install --ignore-scripts
       - run: npm test
       - name: Validate syntax
-        run: find tgcloud -name '*.js' -exec node --check {} \;
+        run: find tgcloud -name '*.js' -print0 | xargs -0 -r -n 1 node --check
       - name: Deploy
         shell: bash
         run: |
