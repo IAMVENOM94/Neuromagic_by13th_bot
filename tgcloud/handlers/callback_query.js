@@ -2,7 +2,7 @@ import { api, cache, tasks, kv } from 'sdk';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import { progressKey, mark } from '../lib/generation.js';
-import { account, reserveCredit, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory } from '../lib/accounts.js';
+import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -80,11 +80,11 @@ export default async function(q){
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
-  try{reservation=await reserveCredit(id,mid);}
-  catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить баланс. Попробуй ещё раз.');}
+  try{reservation=await reserveGeneration(id,mid);}
+  catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить суточный лимит. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
-   return ack(reservation.reason==='empty'?'Нет доступных генераций. Обратись к администратору.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
+   return ack(reservation.reason==='daily_limit'?limitMessage:'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
   }
   try{
    await ack();
@@ -98,7 +98,7 @@ export default async function(q){
   }catch{
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
    try{await mark(id,mid,'Ошибка постановки в очередь');}catch{}
-   return say(id,'Не удалось подтвердить запуск. Внутренний кредит учтён; администратор может восстановить его. Автоматического повтора нет.');
+   return say(id,'Не удалось подтвердить запуск. Попытка учтена из-за неизвестного результата постановки в очередь. Автоматического повтора нет.');
   }
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
   await clear(id);return;

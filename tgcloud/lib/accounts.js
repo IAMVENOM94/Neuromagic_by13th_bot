@@ -1,6 +1,6 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
-import {normalizeAccount,reserveAccount,completeAccount,setCredits,addCredits,adminIds,parseCreditCommand,HISTORY_LIMIT} from './accountModel.js';
+import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id)));}
 async function mutate(id,fn){
@@ -15,29 +15,37 @@ async function mutate(id,fn){
   return next;
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
 }
-export async function reserveCredit(id,mid){
+export async function reserveGeneration(id,mid){
  let result;
  await mutate(id,a=>{result=reserveAccount(a,mid);return result.ok?result.account:null;});
  return result;
+}
+export async function claimGeneration(id,mid){
+ let result;await mutate(id,a=>{result=claimAccount(a,mid);return result.ok?result.account:null;});return result.ok;
+}
+export async function releaseGeneration(id,mid){
+ let result;await mutate(id,a=>{result=releaseAccount(a,mid);return result.ok?result.account:null;});return result.ok;
 }
 export async function recordDelivered(id,mid,doc,style,recipe){
  const fileId=doc?.document?.file_id||doc?.result?.document?.file_id;
  return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now()}));
 }
-export const balanceText=a=>a.credits===null?'Без внутреннего лимита':String(a.credits)+' генераций';
+export const balanceText=a=>{const q=quota(a);return q.remaining+' из '+q.limit;};
+export const limitMessage='На сегодня использованы все 5 генераций. Лимит обновится в 00:00 по Москве. Готовые работы доступны в истории.';
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
 const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function showProfile(id){
  const a=await account(id);
- const rows=[[btn('🖼 Мои работы','history')],[btn('💎 Баланс','balance')]];
+ const rows=[[btn('🖼 Мои работы','history')],[btn('📊 Лимит на сегодня','balance')]];
  if(await isAdmin(id))rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push([btn('📸 Создать портрет','create')]);
- return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: закрытое тестирование\nБаланс: '+balanceText(a)+'\nЗапущено с v0.5: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
+ return send(id,'👤 Личный кабинет\n\nTelegram ID: '+id+'\nДоступ: закрытое тестирование\nДоступно сегодня: '+balanceText(a)+'\nПодтверждённых запусков: '+a.started+'\nГотовых работ: '+a.completed+'\nВ истории: '+a.history.length,rows);
 }
 export async function showBalance(id){
- const a=await account(id);
- return send(id,'💎 Баланс генераций\n\n'+balanceText(a)+'\n\n1 подтверждённый запуск = 1 внутренний кредит для ограниченного аккаунта. Это не деньги и не баланс OpenAI. При неясном результате кредит автоматически не возвращается. Администратор может восстановить лимит.',[[btn('👤 Профиль','profile')]]);
+ const a=await account(id),q=quota(a);
+ const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
+ return send(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nЛимит одинаковый для всех. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')]]);
 }
 export async function showHistory(id){
  const a=await account(id);
@@ -59,18 +67,6 @@ export async function showAdmin(id){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
- const sample=ids.slice(0,20);
- const lines=[];for(const uid of sample){const a=await account(uid);lines.push(uid+' — '+balanceText(a)+'; готово '+a.completed);}
- return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nУстановить лимит: /credits_set ID 10\nДобавить кредиты: /credits_add ID 5\nБез внутреннего лимита: /credits_set ID unlimited\n\nКоманды меняют только внутренние кредиты. Доступ новых пользователей и реальные платежи не включены.',[[btn('👤 Профиль','profile')]]);
-}
-export async function creditCommand(id,text){
- const cfg=await kv.get('private:config');
- if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
- const cmd=parseCreditCommand(text);
- if(!cmd)return send(id,'Формат: /credits_set ID 10, /credits_add ID 5 или /credits_set ID unlimited.');
- if(!cfg.allowedIds.includes(cmd.id))return send(id,'Пользователь не входит в закрытый список доступа.');
- try{
-  const a=await mutate(cmd.id,x=>cmd.op==='credits_set'?setCredits(x,cmd.value):addCredits(x,cmd.value));
-  return send(id,'✅ Аккаунт '+cmd.id+'\nБаланс: '+balanceText(a));
- }catch(e){return send(id,e?.message==='UNLIMITED_ACCOUNT'?'Сначала установи конечный лимит командой /credits_set.':'Не удалось изменить баланс. Проверь сумму или повтори позже.');}
+ const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — осталось '+balanceText(a)+'; готово '+a.completed);}
+ return send(id,'⚙️ Админ-панель\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nОбщий для всех лимит: 5 генераций на человека в сутки. Сброс в 00:00 по Москве. Продажи, пополнение и ручные обходы лимита отключены.',[[btn('👤 Профиль','profile')]]);
 }

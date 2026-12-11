@@ -67,30 +67,44 @@ test('legacy long clarification is preserved across migration and fits Telegram 
  assert.ok(MAX_DETAILS*500+500<=4096);
 });
 
-import {newAccount,normalizeAccount,reserveAccount,completeAccount,setCredits,addCredits,adminIds,parseCreditCommand,HISTORY_LIMIT} from './tgcloud/lib/accountModel.js';
-test('existing testers are unlimited and duplicate starts are blocked',()=>{
- const first=reserveAccount(newAccount(),'a');assert.ok(first.ok);assert.equal(first.account.credits,null);
- assert.equal(first.account.started,1);assert.equal(reserveAccount(first.account,'a').reason,'duplicate');
+
+import {newAccount,normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,quota,dayKey,nextReset,DAILY_LIMIT,HISTORY_LIMIT} from './tgcloud/lib/accountModel.js';
+const before=Date.parse('2026-12-11T20:59:59Z'),after=Date.parse('2026-12-11T21:00:00Z');
+test('five launches per Moscow calendar day, including legacy unlimited accounts',()=>{
+ let a=normalizeAccount({credits:null});
+ for(let i=0;i<DAILY_LIMIT;i++){const r=reserveAccount(a,'j'+i,before);assert.ok(r.ok);a=r.account;}
+ assert.equal(quota(a,before).remaining,0);
+ assert.equal(reserveAccount(a,'six',before).reason,'daily_limit');
+ assert.equal(reserveAccount(a,'j0',after).reason,'duplicate');
+ assert.equal(quota(a,after).remaining,5);
+ assert.equal(quota(reserveAccount(a,'newday',after).account,after).remaining,4);
+ assert.equal(nextReset(before),after);assert.equal(dayKey(after),'2026-12-12');
+ assert.equal(quota(newAccount(),after).remaining,5);
 });
-test('limited balance is reserved once and zero blocks further requests',()=>{
- const first=reserveAccount(setCredits(null,1),'a');assert.ok(first.ok);assert.equal(first.account.credits,0);
- assert.equal(reserveAccount(first.account,'b').reason,'empty');
- const done=completeAccount(first.account,'a',{fileId:'file',style:'magic',at:1});
- assert.equal(done.completed,1);assert.equal(done.credits,0);
- assert.deepEqual(completeAccount(done,'a',{fileId:'file',style:'magic',at:2}),done);
- assert.equal(addCredits(done,3).credits,3);
- assert.throws(()=>addCredits(newAccount(),1));assert.throws(()=>setCredits(null,-1));
+test('submission claim is once only, preflight release is idempotent and cannot refund a submitted request',()=>{
+ let a=reserveAccount(null,'a',before).account;
+ const claim=claimAccount(a,'a');assert.ok(claim.ok);a=claim.account;
+ assert.equal(claimAccount(a,'a').ok,false);
+ assert.equal(releaseAccount(a,'a').ok,false);
+ a=reserveAccount(a,'b',before).account;
+ const release=releaseAccount(a,'b');assert.ok(release.ok);a=release.account;
+ assert.equal(quota(a,before).remaining,4);
+ assert.equal(releaseAccount(a,'b').ok,false);assert.equal(claimAccount(a,'b').ok,false);
+ a=reserveAccount(a,'old',before).account;a=reserveAccount(a,'today',after).account;
+ assert.equal(quota(releaseAccount(a,'old').account,after).remaining,4);
 });
-test('history is bounded, clearing history does not reset balance or completion counts',()=>{
- let a=newAccount();for(let i=0;i<30;i++){a=reserveAccount(a,String(i)).account;a=completeAccount(a,String(i),{fileId:'f'+i,style:'fairy',at:i});}
- assert.equal(a.history.length,HISTORY_LIMIT);assert.equal(a.history[0].fileId,'f29');assert.equal(a.completed,30);
- const cleared=normalizeAccount({...a,history:[]});assert.equal(cleared.completed,30);assert.equal(cleared.history.length,0);
- assert.equal(completeAccount(cleared,'29',{fileId:'f29',style:'fairy',at:29}).history.length,0);
+test('delivery and history do not debit the daily allowance again',()=>{
+ let a=reserveAccount(null,'x',before).account;a=claimAccount(a,'x').account;
+ const done=completeAccount(a,'x',{fileId:'file',style:'magic',at:1});
+ assert.equal(done.completed,1);assert.equal(quota(done,before).remaining,4);
+ assert.deepEqual(completeAccount(done,'x',{fileId:'file',style:'magic',at:2}),done);
+ const cleared=normalizeAccount({...done,history:[]});assert.equal(cleared.completed,1);assert.equal(quota(cleared,before).remaining,4);
+ assert.equal(completeAccount(cleared,'x',{fileId:'file',style:'magic',at:2}).history.length,0);
+ let h=newAccount();for(let i=0;i<30;i++){const t=before+i*86400000;h=reserveAccount(h,String(i),t).account;h=completeAccount(h,String(i),{fileId:'f'+i,style:'fairy',at:t});}
+ assert.equal(h.history.length,HISTORY_LIMIT);assert.equal(h.history[0].fileId,'f29');assert.equal(h.completed,30);
 });
-test('admin roles require allowlist and credit commands reject malformed input',()=>{
+test('admin role requires allowlist and does not change the five-attempt quota',()=>{
  assert.deepEqual(adminIds({allowedIds:[1,2]}),[1]);
  assert.deepEqual(adminIds({allowedIds:[1,2],adminIds:[2,3]}),[2]);
- assert.deepEqual(parseCreditCommand('/credits_set 123 unlimited'),{op:'credits_set',id:123,value:null});
- assert.deepEqual(parseCreditCommand('/credits_add 123 5'),{op:'credits_add',id:123,value:5});
- for(const x of ['/credits_add 123 0','/credits_add 123 unlimited','/credits_set 123 -1','/credits_set 0 1','/credits_set 123 100001'])assert.equal(parseCreditCommand(x),null);
+ assert.equal(quota(newAccount(),before).limit,5);
 });

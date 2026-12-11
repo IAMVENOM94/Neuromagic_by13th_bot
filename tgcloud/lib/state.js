@@ -1,4 +1,5 @@
 import { api, kv, cache } from 'sdk';
+import { account, balanceText } from './accounts.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS } from './styles.js';
 export const stateKey = id => 'state:'+id;
 export const state = id => kv.get(stateKey(id));
@@ -32,13 +33,14 @@ export async function confirm(id,s,styleName,forceNew=false){
  const details=normalizeDetails(s.details);
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
  const mid=s.messageId;
+ const remaining=balanceText(await account(id));
  const rows=[
   [{text:'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   [{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
- await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nПодтверждение запускает новый платный запрос OpenAI. При ограниченном балансе списывается 1 внутренний кредит.',{inline_keyboard:rows},forceNew);
+ await panel(id,s,'🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label+'\n\nУточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nДоступно сегодня: '+remaining+'.\nПодтверждение использует одну попытку из суточного лимита.',{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false){
  s.step='details';
