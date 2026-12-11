@@ -45,7 +45,7 @@ const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_mark
 export async function showProfile(id,mid){
  const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
  const rows=[[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Лимит','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
- rows.push([btn('📁 Архив на Диске','archive')]);
+ if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push(homeRow());
  return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Участник тестирования')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Оплаченные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
@@ -78,7 +78,7 @@ export async function showAdmin(id,mid){
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
  const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — '+balanceText(a,adminIds(cfg).includes(uid))+'; подарков '+a.testCredits+'; готово '+a.completed);}
- return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📊 Экономика','economy'),btn('💳 Платежи','payments')],[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('📊 Экономика','economy'),btn('💳 Платежи','payments')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 
 

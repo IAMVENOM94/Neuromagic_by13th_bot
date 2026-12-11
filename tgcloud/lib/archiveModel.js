@@ -8,6 +8,14 @@ export function archiveSpec(uid,mid,kind,mime){
  return {id:uid+':'+kind+':'+mid,folders:[ARCHIVE_ROOT,user,folder],path:folder+'/'+kind+'_'+mid+'.'+extensions[mime]};
 }
 export function consentValid(c){return c?.enabled===true&&c.version===ARCHIVE_VERSION&&typeof c.epoch==='string'&&c.epoch.length>0;}
+// Explicit disable always wins. Only the studio administrator gets a
+// default archive policy; other members retain their own optional consent.
+export function effectiveArchiveConsent(saved,admin=false){
+ if(saved?.enabled===false)return null;
+ if(consentValid(saved))return saved;
+ if(admin&&saved==null)return {enabled:true,version:ARCHIVE_VERSION,epoch:'admin-auto-v1'};
+ return null;
+}
 export function validUploadLink(link){
  return typeof link==='string'&&/^https:\/\/[a-z0-9.-]+\.yandex\.(?:net|ru)(?::443)?\/[^\s]*$/i.test(link);
 }

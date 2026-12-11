@@ -1,24 +1,29 @@
 import {api,db,kv,cache,tasks} from 'sdk';
 import {sql} from 'sdk/db';
-import {archiveSpec,consentValid,ARCHIVE_VERSION} from './archiveModel.js';
+import {archiveSpec,consentValid,effectiveArchiveConsent,ARCHIVE_VERSION} from './archiveModel.js';
 import {allowed} from './state.js';
+import {adminIds} from './accountModel.js';
 const key=id=>'archive:consent:'+id;
 export const archiveConfig=()=>kv.get('private:archive',{consistent:true});
-export const archiveConsent=id=>kv.get(key(id),{consistent:true});
+const storedConsent=id=>kv.get(key(id),{consistent:true});
+const archiveAdmin=async id=>adminIds(await kv.get('private:config')).includes(id);
+export const archiveConsent=async id=>effectiveArchiveConsent(await storedConsent(id),await archiveAdmin(id));
 export const mayArchive=async(id,epoch)=>{
  const c=await archiveConsent(id);
  return consentValid(c)&&c.epoch===epoch&&await allowed(id);
 };
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function archiveMenu(id){
- const c=await archiveConsent(id),cfg=await archiveConfig();
- const rows=await db.all(sql`SELECT status,count(*) AS n FROM archive_items WHERE user_id=${id} GROUP BY status`);
+ const admin=await archiveAdmin(id),c=await archiveConsent(id),cfg=await archiveConfig();
+ if(!admin)return send(id,'🔒 Конфиденциальность\n\nПри обработке фото передаётся OpenAI. Отправляй только изображения, на обработку которых имеешь право.\n\nДополнительный архив на Яндекс Диске: '+(consentValid(c)?'включён':'выключен')+'. Он необязателен. Если включить, новые исходники и готовые PNG сохраняются в закрытой папке владельца студии по Telegram ID. Отключение останавливает будущие загрузки, но уже сохранённые файлы остаются; начатая передача может завершиться. Для удаления обратись через /payhelp Удалить архив. Срок хранения и окончательные условия будут утверждены до публичного запуска.',[[{text:'Включить архив',callback_data:'archive_on'}],[{text:'Отключить архив',callback_data:'archive_off'}],[{text:'⌂ Главное меню',callback_data:'public_menu'}]]);
+ const rows=await db.all('SELECT status,count(*) AS n FROM archive_items GROUP BY status');
  const counts=Object.fromEntries(rows.map(r=>[r.status,r.n]));
- return send(id,'📁 Архив на Яндекс Диске\n\n'+(cfg?.token?'Подключение настроено (проверяется при загрузке).':'Подключение ещё не настроено.')+'\nАвтосохранение: '+(consentValid(c)?'включено':'выключено')+'\nСохранено: '+(counts.saved||0)+'\nОжидают: '+((counts.pending||0)+(counts.uploading||0))+'\nОшибки: '+(counts.failed||0)+'\n\nПри согласии новые принятые исходники и доставленные PNG сохраняются в закрытой папке владельца студии по твоему Telegram ID. Архив необязателен; без него генерация работает. Хранение до запроса удаления; срок и правила будут уточнены до публичного запуска. Отключение останавливает будущие загрузки, уже сохранённые файлы остаются, начатая передача может завершиться. /payhelp Удалить архив — запрос на удаление владельцу. История Telegram и архив — разные хранилища.',[[{text:'✅ Согласен, включить архив',callback_data:'archive_on'}],[{text:'⏸ Отключить архив',callback_data:'archive_off'}],[{text:'🔄 Повторить неудачные загрузки',callback_data:'archive_retry'}],[{text:'⌂ Главное меню',callback_data:'public_menu'}]]);
+ const errors=await db.all("SELECT code,count(*) AS n FROM archive_items WHERE status='failed' GROUP BY code ORDER BY n DESC LIMIT 8");
+ return send(id,'📁 Яндекс Диск · управление\n\n'+(cfg?.token?'Подключение настроено':'Токен ещё не настроен')+'\nТвой архив: '+(consentValid(c)?'автоматически':'выключен')+'\n\nВсе разрешённые архивы:\nСохранено: '+(counts.saved||0)+'\nОжидают: '+((counts.pending||0)+(counts.uploading||0))+'\nОшибки: '+(counts.failed||0)+(errors.length?'\n'+errors.map(e=>e.code+': '+e.n).join('\n'):'')+'\n\nНовые фото твоего аккаунта сохраняются автоматически, без отдельного подтверждения. Другие участники могут включить архив в разделе конфиденциальности. Отключение останавливает новые передачи, но не удаляет файлы на Диске.',[[{text:consentValid(c)?'⏸ Отключить мой архив':'▶️ Включить мой архив',callback_data:consentValid(c)?'archive_off':'archive_on'}],[{text:'🔄 Повторить мои неудачные загрузки',callback_data:'archive_retry'}],[{text:'⚙️ Админ-панель',callback_data:'admin'}]]);
 }
 export async function changeArchive(id,enable){
  if(!await allowed(id))return send(id,'Нет доступа.');
- const old=await archiveConsent(id);
+ const old=await storedConsent(id);
  if(enable&&!consentValid(old))await kv.set(key(id),{enabled:true,version:ARCHIVE_VERSION,epoch:String(Date.now())+'-'+Math.floor(Math.random()*1e9),at:Date.now()});
  if(!enable){await kv.set(key(id),{enabled:false,version:ARCHIVE_VERSION,at:Date.now()});await db.run(sql`UPDATE archive_items SET status='cancelled',file_id='' WHERE user_id=${id} AND status IN ('pending','failed')`);}
  return archiveMenu(id);
@@ -37,6 +42,7 @@ export async function queueArchive(id,mid,kind,mime,fileId){
 }
 export async function retryArchive(id){
  const c=await archiveConsent(id);
+ if(!await archiveAdmin(id))return send(id,'Для восстановления загрузки обратись в поддержку.');
  if(!consentValid(c))return send(id,'Сначала включи архив.');
  const rows=await db.all(sql`SELECT id FROM archive_items WHERE user_id=${id} AND epoch=${c.epoch} AND file_id<>'' AND (status IN ('pending','failed') OR (status='uploading' AND updated_at<${Date.now()-900000})) ORDER BY created_at LIMIT 10`);
  let n=0;

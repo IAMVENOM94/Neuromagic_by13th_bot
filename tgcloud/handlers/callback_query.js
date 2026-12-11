@@ -49,7 +49,7 @@ export default async function(q){
   await ack();try{return await clearHistory(id);}catch{return say(id,'Не удалось очистить историю. Попробуй позже.');}
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
- if(q.data==='create'){await ack();return say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.');}
+ if(q.data==='create'){await ack();return say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI. Настройки дополнительного хранения — в личном кабинете или /archive.');}
  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='r'){
