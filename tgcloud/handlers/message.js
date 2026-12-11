@@ -34,7 +34,7 @@ export default async function (m) {
  if(/^\/credits_set(?:\s|$)/.test(m.text||''))return say(id,'Команда отключена. /economy — настройки для администратора.');
  if (m.text === '/reset') {
   const lock=await busy(id);
-  if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена.');
+  if (!lock) return say(id,'Блокировка уже снята. Новая генерация не запущена. Если предыдущий результат неизвестен, проверь расходы OpenAI перед новым запросом.');
   const j=await cache.get('job:'+id+':'+lock);
   const legacyStale=j && j.stage==='Запрос отправляется в OpenAI' && Date.now()-j.updated>=300000;
   if (legacyStale) {

@@ -23,11 +23,13 @@ export async function unlock(id,mid){
  if(String(await cache.get('busy:'+id))===String(mid)) await cache.delete('busy:'+id);
 }
 export async function fail(id,mid,code){
+ if(String(await cache.get('busy:'+id))!==String(mid))return;
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
  await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.'});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
+ if(String(await cache.get('busy:'+id))!==String(mid))return;
  const status=data?.status;
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}

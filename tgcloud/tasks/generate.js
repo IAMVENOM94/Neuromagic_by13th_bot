@@ -1,5 +1,5 @@
-import { api, fetch, kv, cache, tasks } from 'sdk';
-import {captureResponseId} from '../lib/responseStream.js';
+import { api, fetch, kv, cache } from 'sdk';
+import {makePayload,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
@@ -11,7 +11,7 @@ export default async function(s){
  const id=s.id,mid=String(s.messageId);
  if(String(await cache.get('busy:'+id))!==mid) return;
  if(!await cache.add('worker:'+id+':'+mid,'1',{ttl:900}))return;
- let submitted=false,pollQueued=false,stage='CONFIG';
+ let submitted=false,stage='CONFIG';
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
   const cfg=await kv.get('private:config');
@@ -20,7 +20,7 @@ export default async function(s){
   const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
-  const payload={model:'gpt-5.4-mini',background:true,stream:true,store:true,input:[{role:'user',content:[{type:'input_text',text:buildPrompt(s.style,s.details,s.preset,s.intensity)},{type:'input_image',image_url:'data:'+s.mime+';base64,'+encodeBase64(bytes),detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
+  const payload=makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)});
   stage='BUDGET';await mark(id,mid,'Проверка лимита студии');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
@@ -40,18 +40,22 @@ export default async function(s){
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers'},{ttl:86400});
   stage='SUBMIT';await mark(id,mid,'Отправка запроса OpenAI');
   submitted=true;
-  const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+cfg.openaiKey,'Content-Type':'application/json',Accept:'text/event-stream','X-Client-Request-Id':clientRequestId},body:JSON.stringify(payload)});
+  const r=await submitBackground(fetch,cfg.openaiKey,payload);
   const header=r.headers?.get('x-request-id');
   const requestId=typeof header==='string'&&/^req_[A-Za-z0-9_-]{1,200}$/.test(header)?header:'';
-  await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status},{ttl:86400});
-  if(!r.ok)throw await apiError(r);
-  stage='PARSE';await mark(id,mid,'OpenAI: получен ответ, ожидаем ID');
-  await captureResponseId(r,async responseId=>{
-   stage='SAVE_RESPONSE';
-   await kv.set(responseKey(id,mid),{responseId,style:s.style,started,recipe,budgetDay:budget.day},{ttl:86400});
-   await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status},{ttl:86400});
-   await mark(id,mid,'OpenAI: задача принята');
-   stage='CHECK_RESPONSE';await tasks.enqueue('pollGeneration',{id,mid},{delay:15});pollQueued=true;
-  });
- }catch(e){if(pollQueued)return;if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
+  if(!r.ok){
+   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status},{ttl:86400});}catch{}
+   throw await apiError(r);
+  }
+  stage='PARSE';
+  const data=await r.json();
+  if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
+  // Persist the provider ID before optional diagnostics or Telegram updates.
+  stage='SAVE_RESPONSE';
+  const acceptedAt=Date.now();
+  await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started:acceptedAt,recipe,budgetDay:budget.day},{ttl:86400});
+  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status},{ttl:86400});}catch{}
+  // Exactly the previous JSON response/polling sequence.
+  stage='CHECK_RESPONSE';await checkResponse(id,mid,data,s.style,acceptedAt,recipe,budget.day);
+ }catch(e){if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
 }
