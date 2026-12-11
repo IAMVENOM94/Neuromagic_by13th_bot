@@ -6,6 +6,7 @@ import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
+import {registerRequest,myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
 import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
@@ -19,12 +20,16 @@ export default async function(q){
   if(q.data==='about')return publicAbout(id);
   if(q.data==='support')return paySupport(id);
   if(q.data==='public_menu')return publicMenu(id);
+  if(q.data==='my_orders')return myRequests(id);
+  if(q.data.startsWith('request:'))return registerRequest(id,q.data.slice(8),q.id);
+  if(q.data.startsWith('cancel_request:'))return cancelRequest(id,q.data.slice(15));
   return showPackage(id,q.data.slice(8));
  }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
  if(String(q.data||'').startsWith('invoice_preview:')||String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
  if(q.data==='wallet'){await ack();try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
+ if(q.data==='admin_orders'){await ack();return adminRequests(id);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
  if(q.data==='profile'){await ack();return showProfile(id);}

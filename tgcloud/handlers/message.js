@@ -1,4 +1,5 @@
 import { cache } from 'sdk';
+import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars} from '../lib/payments.js';
@@ -19,9 +20,10 @@ export default async function (m) {
   const quotaLine=permitted?'\nДоступно сегодня: '+balanceText(await account(id),await isAdmin(id))+'.':'';
   const rows=[[{text:'📸 Создать портрет',callback_data:'create'}],[{text:'🎨 Каталог стилей',callback_data:'styles'}],[{text:'ℹ️ Об услуге',callback_data:'about'},{text:'🛟 Поддержка',callback_data:'support'}]];
   if(permitted){rows.push([{text:'👤 Профиль',callback_data:'profile'},{text:'📊 Лимит',callback_data:'balance'}],[{text:'🖼 Мои работы',callback_data:'history'}],[{text:'💎 Тарифы и заказ',callback_data:'shop'}]);if(await isAdmin(m.from.id))rows.push([{text:'⚙️ Админ-панель',callback_data:'admin'}]);}
-  return say(id,'✨ Нейромагия | by 13th · v0.8.3.2\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
+  return say(id,'✨ Нейромагия | by 13th · v0.8.4\n\nСоздай свою альтернативную реальность!\n'+(permitted?'Отправь портрет фото или файлом JPG/PNG/WEBP, выбери стиль и укажи детали. Для генерации изображение будет передано OpenAI. Отправляй только фото, которые имеешь право обрабатывать.':'🔒 Закрытое тестирование. Генерация доступна только участникам теста.')+quotaLine+'\n/id — твой ID\n/status — состояние обработки\n/reset — снять старую блокировку\n/cancel — отмена выбора',{reply_markup:{inline_keyboard:rows}});
  }
  if(m.text==='/shop')return showShop(id);
+ if(m.text==='/orders')return myRequests(id);
  if(m.text==='/styles')return publicStyles(id);
  if(m.text==='/about')return publicAbout(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
@@ -29,6 +31,7 @@ export default async function (m) {
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);
+ if(m.text==='/admin_orders')return adminRequests(id);
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(m.text==='/payments')return showPayments(id);
  if(/^\/payment_reconcile(?:\s|$)/.test(m.text||''))return reconcileStars(id,m.text.replace(/^\/payment_reconcile\s*/,''));
