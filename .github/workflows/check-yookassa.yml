@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test payment validation (synthetic data only)
-        run: node --test payments/yookassa.test.mjs
+        run: node --test payments/*.test.mjs
       - name: Verify live API credentials without creating payments
         env:
           YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
