@@ -1,0 +1,27 @@
+name: Check YooKassa API (read only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'payments/**'
+      - 'scripts/check-yookassa.mjs'
+      - '.github/workflows/check-yookassa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test payment validation (synthetic data only)
+        run: node --test payments/yookassa.test.mjs
+      - name: Verify live API credentials without creating payments
+        env:
+          YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
+          YOOKASSA_SECRET_KEY: ${{ secrets.YOOKASSA_SECRET_KEY }}
+        run: node scripts/check-yookassa.mjs
