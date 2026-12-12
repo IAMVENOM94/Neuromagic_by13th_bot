@@ -8,12 +8,14 @@ export function archiveSpec(uid,mid,kind,mime){
  return {id:uid+':'+kind+':'+mid,folders:[ARCHIVE_ROOT,user,folder],path:folder+'/'+kind+'_'+mid+'.'+extensions[mime]};
 }
 export function consentValid(c){return c?.enabled===true&&c.version===ARCHIVE_VERSION&&typeof c.epoch==='string'&&c.epoch.length>0;}
-// Explicit disable always wins. Only the studio administrator gets a
-// default archive policy; other members retain their own optional consent.
-export function effectiveArchiveConsent(saved,admin=false){
+// Existing opt-outs always win. Default archiving applies only after the
+// member has been shown the notice; notice is not recorded as consent.
+export const ARCHIVE_NOTICE='Исходные фото и готовые портреты автоматически сохраняются в закрытом облачном хранилище студии. Поставщик — Яндекс Диск. Отключить сохранение или запросить удаление: /archive.';
+export function effectiveArchiveConsent(saved,admin=false,notified=false){
  if(saved?.enabled===false)return null;
  if(consentValid(saved))return saved;
  if(admin&&saved==null)return {enabled:true,version:ARCHIVE_VERSION,epoch:'admin-auto-v1'};
+ if(notified&&saved==null)return {enabled:true,version:ARCHIVE_VERSION,epoch:'member-auto-v1'};
  return null;
 }
 export function validUploadLink(link){

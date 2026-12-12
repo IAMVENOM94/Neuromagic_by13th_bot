@@ -7,7 +7,10 @@ const key=id=>'archive:consent:'+id;
 export const archiveConfig=()=>kv.get('private:archive',{consistent:true});
 const storedConsent=id=>kv.get(key(id),{consistent:true});
 const archiveAdmin=async id=>adminIds(await kv.get('private:config')).includes(id);
-export const archiveConsent=async id=>effectiveArchiveConsent(await storedConsent(id),await archiveAdmin(id));
+const noticeKey=id=>'archive:notice:v1:'+id;
+export const archiveNoticeSeen=async id=>!!await kv.get(noticeKey(id),{consistent:true});
+export async function markArchiveNotice(id){try{if(await allowed(id))await kv.set(noticeKey(id),{shownAt:Date.now()});}catch{}}
+export const archiveConsent=async id=>effectiveArchiveConsent(await storedConsent(id),await archiveAdmin(id),await archiveNoticeSeen(id));
 export const mayArchive=async(id,epoch)=>{
  const c=await archiveConsent(id);
  return consentValid(c)&&c.epoch===epoch&&await allowed(id);
@@ -15,18 +18,42 @@ export const mayArchive=async(id,epoch)=>{
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function archiveMenu(id){
  const admin=await archiveAdmin(id),c=await archiveConsent(id),cfg=await archiveConfig();
- if(!admin)return send(id,'🔒 Конфиденциальность\n\nПри обработке фото передаётся OpenAI. Отправляй только изображения, на обработку которых имеешь право.\n\nСохранение файлов: '+(consentValid(c)?'включено':'выключено')+'.\n\nПри включении исходные фотографии и готовые PNG сохраняются на сервере закрытого облачного хранилища студии в индивидуальной папке по Telegram ID. Сохранение необязательно.\n\nТы можешь отключить дальнейшее сохранение в любой момент. Уже сохранённые файлы остаются в архиве, а начатая передача может завершиться. Для удаления файлов обратись через /payhelp Удалить архив. Сведения о поставщике хранения — /about. Срок хранения и окончательные условия будут утверждены до публичного запуска.',[[{text:'Включить сохранение',callback_data:'archive_on'}],[{text:'Отключить сохранение',callback_data:'archive_off'}],[{text:'⌂ Главное меню',callback_data:'public_menu'}]]);
+ if(!admin){
+ const enabled=consentValid(c);
+ const rows=[[{text:'🗑 Удалить мои файлы',callback_data:'archive_delete'}],[{text:enabled?'Отключить сохранение':'Возобновить сохранение',callback_data:enabled?'archive_off':'archive_on'}],[{text:'⌂ Главное меню',callback_data:'public_menu'}]];
+ const sent=await send(id,'🔒 Конфиденциальность\n\nПри обработке фото передаётся OpenAI. Новые исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск), если ты не отключил сохранение.\n\nСохранение: '+(enabled?'включено':(await storedConsent(id))?.enabled===false?'выключено':'будет включено для новых фото после уведомления')+'.\n\nМожно отключить сохранение без отказа от генерации. Уже сохранённые файлы удаляются по запросу администратору. Начатая передача может завершиться. Срок хранения и окончательные условия будут утверждены до публичного запуска.',rows);
+ await markArchiveNotice(id);return sent;
+ }
+
  const rows=await db.all('SELECT status,count(*) AS n FROM archive_items GROUP BY status');
  const counts=Object.fromEntries(rows.map(r=>[r.status,r.n]));
  const errors=await db.all("SELECT code,count(*) AS n FROM archive_items WHERE status='failed' GROUP BY code ORDER BY n DESC LIMIT 8");
- return send(id,'📁 Яндекс Диск · управление\n\n'+(cfg?.token?'Подключение настроено':'Токен ещё не настроен')+'\nТвой архив: '+(consentValid(c)?'автоматически':'выключен')+'\n\nВсе разрешённые архивы:\nСохранено: '+(counts.saved||0)+'\nОжидают: '+((counts.pending||0)+(counts.uploading||0))+'\nОшибки: '+(counts.failed||0)+(errors.length?'\n'+errors.map(e=>e.code+': '+e.n).join('\n'):'')+'\n\nНовые фото твоего аккаунта сохраняются автоматически, без отдельного подтверждения. Другие участники могут включить архив в разделе конфиденциальности. Отключение останавливает новые передачи, но не удаляет файлы на Диске.',[[{text:consentValid(c)?'⏸ Отключить мой архив':'▶️ Включить мой архив',callback_data:consentValid(c)?'archive_off':'archive_on'}],[{text:'🔄 Повторить мои неудачные загрузки',callback_data:'archive_retry'}],[{text:'⚙️ Админ-панель',callback_data:'admin'}]]);
+ return send(id,'📁 Яндекс Диск · управление\n\n'+(cfg?.token?'Подключение настроено':'Токен ещё не настроен')+'\nТвой архив: '+(consentValid(c)?'автоматически':'выключен')+'\n\nВсе разрешённые архивы:\nСохранено: '+(counts.saved||0)+'\nОжидают: '+((counts.pending||0)+(counts.uploading||0))+'\nОшибки: '+(counts.failed||0)+(errors.length?'\n'+errors.map(e=>e.code+': '+e.n).join('\n'):'')+'\n\nНовые фото твоего аккаунта сохраняются автоматически, без отдельного подтверждения. Для других участников теста архив автоматически включается после уведомления, если они не отключили сохранение. Отключение останавливает новые передачи, но не удаляет файлы на Диске.',[[{text:consentValid(c)?'⏸ Отключить мой архив':'▶️ Включить мой архив',callback_data:consentValid(c)?'archive_off':'archive_on'}],[{text:'🔄 Повторить мои неудачные загрузки',callback_data:'archive_retry'}],[{text:'🗑 Удалить мои файлы',callback_data:'archive_delete'}],[{text:'⚙️ Админ-панель',callback_data:'admin'}]]);
 }
 export async function changeArchive(id,enable){
  if(!await allowed(id))return send(id,'Нет доступа.');
  const old=await storedConsent(id);
  if(enable&&!consentValid(old))await kv.set(key(id),{enabled:true,version:ARCHIVE_VERSION,epoch:String(Date.now())+'-'+Math.floor(Math.random()*1e9),at:Date.now()});
- if(!enable){await kv.set(key(id),{enabled:false,version:ARCHIVE_VERSION,at:Date.now()});await db.run(sql`UPDATE archive_items SET status='cancelled',file_id='' WHERE user_id=${id} AND status IN ('pending','failed')`);}
+ if(!enable)await disableArchive(id);
  return archiveMenu(id);
+}
+export async function disableArchive(id){
+ await kv.set(key(id),{enabled:false,version:ARCHIVE_VERSION,at:Date.now()});
+ await db.run(sql`UPDATE archive_items SET status='cancelled',file_id='' WHERE user_id=${id} AND status IN ('pending','failed')`);
+}
+export async function deletionPrompt(id){
+ return send(id,'🗑 Удалить мои файлы?\n\nОтправим администратору запрос на удаление исходников и результатов из облачного архива. Новое сохранение будет отключено. Файлы в чате Telegram, баланс и история генераций не удаляются этой командой. Удаление на Диске не мгновенное.',[[{text:'Запросить удаление',callback_data:'archive_delete_yes'}],[{text:'Отмена',callback_data:'archive'}]]);
+}
+export async function requestArchiveDeletion(id){
+ if(!await allowed(id))return send(id,'Для удаления файлов обратись через /payhelp Удалить архив.');
+ const admin=adminIds(await kv.get('private:config'))[0];
+ try{await disableArchive(id);}catch{return send(id,'Не удалось подтвердить отключение сохранения. Повтори запрос или обратись в поддержку.');}
+ if(!admin)return send(id,'Сохранение отключено. Канал удаления пока недоступен. Обратись в поддержку.');
+ const rate='archive:delete-request:'+id;
+ if(!await cache.add(rate,'1',{ttl:60}))return send(id,'Сохранение отключено. Запрос уже отправляется.');
+ try{await send(admin,'🗑 Запрос удаления облачного архива\nTelegram ID: '+id+'\nАвтосохранение отключено. Проверь завершение активных передач и удали только папку app:/Neuromagic/'+id+'. После удаления подтверди пользователю.');}
+ catch{try{await cache.delete(rate);}catch{}return send(id,'Сохранение отключено, но запрос не удалось доставить. Повтори позже.');}
+ return send(id,'✅ Запрос на удаление отправлен администратору. Новые файлы не сохраняются. Уже сохранённые файлы ещё не удалены; начатая передача может завершиться.',[[{text:'⌂ Главное меню',callback_data:'public_menu'}]]);
 }
 // Never called before delivery/acceptance of the normal Telegram screen.
 // All errors are isolated from the working generation path.

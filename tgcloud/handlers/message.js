@@ -1,5 +1,6 @@
 import { cache, kv } from 'sdk';
-import {archiveMenu,queueArchive,retryArchive} from '../lib/archive.js';
+import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
+import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,markArchiveNotice,deletionPrompt} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
@@ -24,6 +25,7 @@ export default async function (m) {
  if(m.text==='/about')return publicAbout(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
  if(m.text==='/archive')return archiveMenu(id);
+ if(m.text==='/delete_files')return deletionPrompt(id);
  if(m.text==='/archive_retry')return retryArchive(id);
  if(m.text==='/profile')return showProfile(id);
  if(m.text==='/history')return showHistory(id);
@@ -61,8 +63,12 @@ export default async function (m) {
   if ((file.file_size || 0)>10*1024*1024) return say(id,'Пришли изображение до 10 МБ.');
   await removePanel(id,await state(id));
   const draft={messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type,step:'style',details:[],intensity:'medium'};
-  await panel(id,draft,'🎨 Выбери стиль обработки:',styleKeyboard(m.message_id),true);
-  try{await queueArchive(id,m.message_id,'original',draft.mime,file.file_id);}catch{}
+  const notified=await archiveNoticeSeen(id).catch(()=>false);
+  await panel(id,draft,'🎨 Выбери стиль обработки:'+(notified?'':'\n\n'+ARCHIVE_NOTICE),styleKeyboard(m.message_id),true);
+  // If a member sent a photo before seeing the notice, archive that original
+  // only when the member later starts processing. No extra opt-in prompt.
+  if(!notified)await markArchiveNotice(id);
+  if(notified||await isAdmin(id))try{await queueArchive(id,m.message_id,'original',draft.mime,file.file_id);}catch{}
   return;
  }
  const raw=await state(id);

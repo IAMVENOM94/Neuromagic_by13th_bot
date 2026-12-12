@@ -9,7 +9,8 @@ import {showPayments,paySupport} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {registerRequest,myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {archiveMenu,changeArchive,retryArchive} from '../lib/archive.js';
+import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
+import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp } from '../lib/accounts.js';
 export default async function(q){
@@ -36,6 +37,8 @@ export default async function(q){
  if(q.data==='generation_reset'){await ack();return resetPrompt(id);}
  if(String(q.data||'').startsWith('generation_reset:')){await ack();return resetGeneration(id,q.data.slice(17));}
  if(q.data==='archive'){await ack();return archiveMenu(id);}
+ if(q.data==='archive_delete'){await ack();return deletionPrompt(id);}
+ if(q.data==='archive_delete_yes'){await ack();return requestArchiveDeletion(id);}
  if(q.data==='archive_on'||q.data==='archive_off'){await ack();return changeArchive(id,q.data==='archive_on');}
  if(q.data==='archive_retry'){await ack();return retryArchive(id);}
  if(q.data==='wallet'){await ack();try{return await showWallet(id,screenId);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
@@ -53,7 +56,7 @@ export default async function(q){
   await ack();try{return await clearHistory(id);}catch{return say(id,'Не удалось очистить историю. Попробуй позже.');}
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
- if(q.data==='create'){await ack();return say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI. Настройки дополнительного хранения — в личном кабинете или /archive.');}
+ if(q.data==='create'){await ack();const sent=await say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.\n\n'+ARCHIVE_NOTICE);await markArchiveNotice(id);return sent;}
  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='r'){
@@ -136,6 +139,9 @@ export default async function(q){
    try{await mark(id,mid,'Ошибка постановки в очередь');}catch{}
    return say(id,'Не удалось подтвердить запуск. Попытка учтена из-за неизвестного результата постановки в очередь. Автоматического повтора нет.');
   }
+  // Same deterministic ID; duplicate intake records are ignored. Only
+  // the original upload message is archived, not a repeat recipe ID.
+  if(/^\d+$/.test(mid))try{await queueArchive(id,mid,'original',s.mime,s.fileId);}catch{}
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
   const latest=await state(id);if(latest&&String(latest.messageId)===mid)await clear(id);return;
  }
