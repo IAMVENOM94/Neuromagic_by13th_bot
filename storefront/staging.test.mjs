@@ -4,6 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {request as httpRequest} from 'node:http';
 import {createStaging} from './staging.mjs';
 import {createSandboxClient,checkoutLink} from './sandbox.mjs';
 test('sandbox refuses live key and unsafe redirects',()=>{
@@ -27,7 +28,14 @@ test('private staging persists orders and uses sandbox API only, repeat check is
  let s,base;
  async function start(){s=createStaging({origin,password,filename,client});await new Promise(r=>s.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+s.address().port;}
  async function stop(){if(s){const old=s;s=null;await new Promise(r=>old.close(r));}}
- async function call(path,data,auth=true,from=origin){return fetch(base+path,{method:data===undefined?'GET':'POST',headers:{host:'preview.example.com',...(auth?{authorization:'Basic '+Buffer.from('owner:'+password).toString('base64')}:{ }),...(data===undefined?{}:{origin:from,'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});}
+ async function call(path,data,auth=true,from=origin){
+  return new Promise((resolve,reject)=>{
+   const headers={host:'preview.example.com',...(auth?{authorization:'Basic '+Buffer.from('owner:'+password).toString('base64')}:{ }),...(data===undefined?{}:{origin:from,'content-type':'application/json'})};
+   const req=httpRequest(base+path,{method:data===undefined?'GET':'POST',headers},res=>{
+    const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,json:async()=>JSON.parse(Buffer.concat(chunks).toString())}));res.on('error',reject);
+   });req.on('error',reject);req.end(data===undefined?undefined:JSON.stringify(data));
+  });
+ }
  try{
   await start();
   assert.equal((await call('/api/session',undefined,false)).status,401);

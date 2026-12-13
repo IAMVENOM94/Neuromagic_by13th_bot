@@ -1,0 +1,11 @@
+**
+!payments/
+!payments/*.mjs
+!storefront/
+!storefront/*.mjs
+!storefront/public/
+!storefront/public/**
+!storefront/Dockerfile
+!tgcloud/
+!tgcloud/lib/
+!tgcloud/lib/*.js
