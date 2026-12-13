@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'payments/**'
+      - 'storefront/**'
       - 'scripts/check-yookassa.mjs'
       - '.github/workflows/check-yookassa.yml'
   workflow_dispatch:
@@ -19,7 +20,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test payment validation (synthetic data only)
-        run: node --test payments/*.test.mjs
+        run: node --test payments/*.test.mjs storefront/*.test.mjs
       - name: Verify live API credentials without creating payments
         env:
           YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
