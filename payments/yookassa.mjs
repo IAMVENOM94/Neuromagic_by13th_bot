@@ -18,7 +18,7 @@ export function createReadClient({shopId,secret,fetchImpl=fetch}){
 function kopecks(a){if(a?.currency!=='RUB'||typeof a.value!=='string'||!/^(0|[1-9]\d{0,10})\.\d{2}$/.test(a.value))return null;const [r,k]=a.value.split('.');return Number(r)*100+Number(k);}
  // Pure validation, not a payment or wallet mutation. Order must be a
  // server-owned independently created external storefront order.
-export function verifyExternalPayment(order,payment,shopId){
+export function verifyExternalPayment(order,payment,shopId,expectedTest=false){
  if(!order||order.provider!=='yookassa'||order.currency!=='RUB'||!['pending','paid'].includes(order.status)||!Number.isSafeInteger(order.amount_minor)||order.amount_minor<=0||!Number.isSafeInteger(order.credits)||order.credits<1||order.credits>1000||!Number.isSafeInteger(order.user_id)||order.user_id<=0||typeof order.id!=='string'||!paymentIdValid(order.provider_payment_id))return false;
- return payment?.id===order.provider_payment_id&&payment.status==='succeeded'&&payment.paid===true&&payment.test===false&&payment.recipient?.account_id===shopId&&kopecks(payment.amount)===order.amount_minor&&kopecks(payment.refunded_amount)===0&&payment.metadata?.order_id===order.id;
+ return payment?.id===order.provider_payment_id&&payment.status==='succeeded'&&payment.paid===true&&payment.test===expectedTest&&payment.recipient?.account_id===shopId&&kopecks(payment.amount)===order.amount_minor&&kopecks(payment.refunded_amount)===0&&payment.metadata?.order_id===order.id;
 }

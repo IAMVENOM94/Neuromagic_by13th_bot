@@ -5,3 +5,7 @@ local-config*
 tgcloud/tasks/setupPrivate.js
 
 tgcloud/tasks/setupArchive.js
+
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

@@ -1,0 +1,31 @@
+services:
+  storefront:
+    build:
+      context: ..
+      dockerfile: storefront/Dockerfile
+    restart: unless-stopped
+    environment:
+      STAGING_ORIGIN: https://${SITE_DOMAIN:?Set SITE_DOMAIN}
+      STAGING_PASSWORD: ${STAGING_PASSWORD:?Set a long random password}
+      YOOKASSA_TEST_SHOP_ID: ${YOOKASSA_TEST_SHOP_ID:-}
+      YOOKASSA_TEST_SECRET_KEY: ${YOOKASSA_TEST_SECRET_KEY:-}
+    volumes:
+      - staging_db:/data
+    expose:
+      - "8787"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  staging_db:
+  caddy_data:
+  caddy_config:

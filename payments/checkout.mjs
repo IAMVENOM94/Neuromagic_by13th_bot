@@ -39,11 +39,11 @@ export function bindPayment(db,orderId,providerPaymentId){
  if(!o||o.provider_payment_id!==providerPaymentId)throw Error('PAYMENT_BIND_CONFLICT');
  return o;
 }
-export function settleVerified(db,orderId,payment,shopId,now=Date.now()){
+export function settleVerified(db,orderId,payment,shopId,now=Date.now(),expectedTest=false){
  db.exec('BEGIN IMMEDIATE');
  try{
   const o=db.prepare('SELECT * FROM external_orders WHERE id=?').get(orderId);
-  if(!verifyExternalPayment(o,payment,shopId)){db.exec('ROLLBACK');return {status:'review'};}
+  if(!verifyExternalPayment(o,payment,shopId,expectedTest)){db.exec('ROLLBACK');return {status:'review'};}
   db.prepare("INSERT INTO external_receipts VALUES(?,?,'yookassa',?,'RUB','verified',?) ON CONFLICT(provider_payment_id) DO NOTHING").run(payment.id,o.id,o.amount_minor,now);
   const rec=db.prepare('SELECT * FROM external_receipts WHERE provider_payment_id=?').get(payment.id);
   if(rec.order_id!==o.id||rec.status!=='verified'||rec.amount_minor!==o.amount_minor||rec.currency!=='RUB'||rec.provider!=='yookassa')throw Error('RECEIPT_CONFLICT');
@@ -59,12 +59,12 @@ export function settleVerified(db,orderId,payment,shopId,now=Date.now()){
 }
 // Notification fields are never trusted for settlement. Only a known payment
 // ID can trigger an authenticated API read. HTTP routing/rate limiting are deployment concerns.
-export async function processNotification(db,event,readClient,shopId){
+export async function processNotification(db,event,readClient,shopId,expectedTest=false){
  if(event?.type!=='notification'||event.event!=='payment.succeeded'||!paymentIdValid(event.object?.id))return {status:'ignored'};
  const o=db.prepare('SELECT id FROM external_orders WHERE provider_payment_id=?').get(event.object.id);
  if(!o)return {status:'unknown_payment'};
  const payment=await readClient.payment(event.object.id);
- return settleVerified(db,o.id,payment,shopId);
+ return settleVerified(db,o.id,payment,shopId,Date.now(),expectedTest);
 }
 export function balance(db,authenticatedUserId){
  return db.prepare('SELECT coalesce(sum(delta),0) AS balance FROM wallet_events WHERE user_id=?').get(authenticatedUserId).balance;
