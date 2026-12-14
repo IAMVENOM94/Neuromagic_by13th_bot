@@ -24,7 +24,7 @@ test('navigation edits current screen, falls back on stale messages and does not
  await renderScreenWith(api,123,'hello',rows);assert.equal(log[2][0],'send');assert.equal(log[2][1].message_id,undefined);
 });
 
-import {paymentRows,miniAppUrl,starsRows,previewRows} from './tgcloud/lib/shopModel.js';
+import {paymentRows,miniAppUrl,starsRows,previewRows,starsTopupButton,packageRows} from './tgcloud/lib/shopModel.js';
 test('payment chooser exposes two methods, previews only in admin submenu and configured Mini App',()=>{
  const rows=paymentRows();assert.deepEqual(rows.slice(0,2).map(r=>r[0].callback_data),['shop_stars','shop_rub']);
  assert.ok(rows.slice(0,2).every(r=>publicAction(r[0].callback_data)));
@@ -33,4 +33,16 @@ test('payment chooser exposes two methods, previews only in admin submenu and co
  assert.equal(previewRows().filter(r=>r[0].callback_data.startsWith('invoice_preview:')).length,4);
  assert.ok(!paymentRows({paymentsMiniAppUrl:'https://pay.example.com/miniapp'}).flat().some(b=>b.web_app));
  for(const a of ['http://pay.example.com/miniapp','https://evil.example.com@pay.example.com/miniapp','https://127.0.0.1/miniapp','https://localhost/miniapp','https://pay.example.com/miniapp?token=foo','https://pay.example.com/other'])assert.equal(miniAppUrl(a),null);
+});
+
+import {starsPackages} from './tgcloud/lib/paymentModel.js';
+test('package offers official Telegram top-up without changing payment callback',()=>{
+ for(const p of starsPackages){
+  const rows=packageRows(p,true);
+  assert.equal(rows[0][0].url,'tg://stars_topup?balance='+p.stars);
+  assert.equal(rows[1][0].callback_data,'stars_buy:'+p.id);
+  assert.equal(packageRows(p,true,true)[0][0].url,'https://t.me/PremiumBot');
+  assert.ok(!packageRows(p,false).flat().some(b=>b.url||String(b.callback_data).startsWith('stars_buy:')));
+ }
+ for(const v of [0,-1,1.5,'120'])assert.throws(()=>starsTopupButton(v));
 });

@@ -13,4 +13,14 @@ export function paymentRows(config={}){
  return [[uiButton('⭐ Оплатить звёздами','shop_stars')],[sbp],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],homeRow()];
 }
 export function starsRows(){return [...starsPackages.map(p=>[uiButton(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
+export const PREMIUM_BOT_URL='https://t.me/PremiumBot';
+// Official Telegram top-up deep link: the required balance is the package price.
+export function starsTopupButton(amount,fallback=false){
+ if(!Number.isSafeInteger(amount)||amount<1||amount>1000000000000)throw Error('INVALID_STARS_AMOUNT');
+ return {text:'⭐ Купить звёзды в Telegram',url:fallback?PREMIUM_BOT_URL:'tg://stars_topup?balance='+amount};
+}
+export function packageRows(p,enabled,fallback=false){
+ const rows=enabled?[[starsTopupButton(p.stars,fallback)],[uiButton('⭐ Оплатить '+p.stars+' Stars','stars_buy:'+p.id)]]:[];
+ return [...rows,[uiButton('‹ Все тарифы','shop_stars'),uiButton('🛟 Помощь','support')],homeRow()];
+}
 export function previewRows(){return [...starsPackages.map(p=>[uiButton('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]),[uiButton('‹ Платежи','payments')],homeRow()];}

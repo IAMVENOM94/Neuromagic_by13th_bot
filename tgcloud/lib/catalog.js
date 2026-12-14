@@ -4,6 +4,7 @@ import {markArchiveNotice} from './archive.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
 import {economyPolicy} from './economy.js';
+import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
@@ -36,7 +37,13 @@ export async function showPackage(id,key,mid){
  if(!p)return screen(id,'Этот пакет пока не доступен за Stars.',publicRows(),mid);
  const [policy,access,admin]=await Promise.all([economyPolicy(),allowed(id),isAdmin(id)]);
  const enabled=policy.starsEnabled&&policy.creditMode&&!policy.paused&&access;
- return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Если звёзд недостаточно, пополни их в Telegram: Настройки → Мои звёзды. После оплаты генерации автоматически поступят на баланс. Условия: /terms.'+(admin?'\n\n👑 Для администратора обработка бесплатна. Это настоящая покупка; начисленные кредиты сохранятся, но при админской генерации не расходуются.':''):'Покупка сейчас недоступна.')),[[btn(enabled?'⭐ Оплатить '+p.stars+' Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
+ const text=section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Если не хватает звёзд, нажми «Купить звёзды в Telegram». Затем вернись сюда и оплати пакет. Также можно пополнить баланс через Настройки → Мои звёзды или @PremiumBot. После оплаты генерации автоматически поступят на баланс. Условия: /terms.'+(admin?'\n\n👑 Для администратора обработка бесплатна. Это настоящая покупка; начисленные кредиты сохранятся, но при админской генерации не расходуются.':''):'Покупка сейчас недоступна.'));
+ try{return await screen(id,text,packageRows(p,enabled),mid);}
+ catch(e){
+  // Keep the existing payment callback usable if a transport rejects tg: URLs.
+  if(!enabled||!/BUTTON_URL_INVALID|wrong http url|invalid.*url|unsupported.*url/i.test(String(e?.message||e)))throw e;
+  return screen(id,text,packageRows(p,enabled,true),mid);
+ }
 }
 
 export function photoMenu(id,mid){
