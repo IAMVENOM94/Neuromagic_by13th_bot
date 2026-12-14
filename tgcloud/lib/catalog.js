@@ -2,7 +2,8 @@ import {styles} from './styles.js';
 import {ARCHIVE_NOTICE} from './archiveModel.js';
 import {markArchiveNotice} from './archive.js';
 import {publicRows} from './catalogModel.js';
-import {packageDefinition,starsLabel,LIVE_SALES} from './paymentModel.js';
+import {packageDefinition,starsLabel} from './paymentModel.js';
+import {economyPolicy} from './economy.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
@@ -10,8 +11,8 @@ import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,se
 export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
- const [a,admin]=await Promise.all([account(id),isAdmin(id)]);
- const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\nОплата Stars пока отключена.'),memberRows(admin),mid);
+ const [a,admin,policy]=await Promise.all([account(id),isAdmin(id),economyPolicy()]);
+ const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
 export function publicStyles(id,mid){
@@ -28,12 +29,13 @@ export async function publicStyleInfo(id,key,mid){
  return screen(id,section('✧  '+info.title,styles[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
 }
 export function publicAbout(id,mid){
- return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nОдна генерация — один портрет. Физической доставки нет. Обычный лимит — 5 в сутки.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления участника тестирования. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nПродажи ещё не открыты; тарифы Stars предварительные. Данные продавца и окончательные условия будут опубликованы до запуска.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
+ return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nОдна генерация — один портрет. Физической доставки нет. Обычный лимит — 5 в сутки.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления участника тестирования. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
 }
-export function showPackage(id,key,mid){
+export async function showPackage(id,key,mid){
  const p=packageDefinition(key);
  if(!p)return screen(id,'Этот пакет пока не доступен за Stars.',publicRows(),mid);
- return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(LIVE_SALES?'Оплата Telegram Stars.':'Цена предварительная. Списание Stars отключено.')),[[btn(LIVE_SALES?'⭐ Оплатить Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
+ const policy=await economyPolicy(),enabled=policy.starsEnabled&&!policy.paused&&await allowed(id)&&!await isAdmin(id);
+ return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Нажимая «Оплатить», ты можешь ознакомиться с условиями /terms до подтверждения платежа.':'Покупка сейчас недоступна.')),[[btn(enabled?'⭐ Оплатить Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
 }
 
 export function photoMenu(id,mid){

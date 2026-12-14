@@ -25,7 +25,7 @@ function fixture(){
 }
 test('hard gates prohibit real invoice and SBP POST/GET reconciliation',async()=>{
  const {store,order,payment,adapter,db}=fixture();
- assert.equal(LIVE_SALES,false);assert.ok(starsPackages.every(p=>p.stars===null&&starsLabel(p).includes('⭐')));
+ assert.equal(LIVE_SALES,false);assert.ok(starsPackages.every(p=>p.stars===p.draftStars&&p.stars>0&&starsLabel(p).includes('⭐')));
  assert.equal(checkoutPayload(order,'https://example.com').payment_method_data.type,'sbp');
  assert.equal(checkoutPayload(order,'https://example.com',{sandbox:true}).payment_method_data.type,'bank_card');
  assert.throws(()=>createLiveClient({shopId:shop,secret:'live_not_a_real_secret',fetchImpl:()=>assert.fail('network')}),/DISABLED/);

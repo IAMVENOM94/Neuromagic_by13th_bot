@@ -26,11 +26,11 @@ test('navigation edits current screen, falls back on stale messages and does not
 
 import {paymentRows,miniAppUrl,starsRows,previewRows} from './tgcloud/lib/shopModel.js';
 test('payment chooser exposes two methods, previews only in admin submenu and configured Mini App',()=>{
- const rows=paymentRows();assert.deepEqual(rows.slice(0,2).map(r=>r[0].callback_data),['shop_rub','shop_stars']);
+ const rows=paymentRows();assert.deepEqual(rows.slice(0,2).map(r=>r[0].callback_data),['shop_stars','shop_rub']);
  assert.ok(rows.slice(0,2).every(r=>publicAction(r[0].callback_data)));
  assert.ok(!rows.flat().some(b=>String(b.callback_data).startsWith('invoice_preview:')));
  assert.ok(!starsRows().flat().some(b=>String(b.callback_data).startsWith('invoice_preview:')));
  assert.equal(previewRows().filter(r=>r[0].callback_data.startsWith('invoice_preview:')).length,4);
- assert.equal(paymentRows({paymentsMiniAppUrl:'https://pay.example.com/miniapp'})[0][0].web_app.url,'https://pay.example.com/miniapp');
+ assert.ok(!paymentRows({paymentsMiniAppUrl:'https://pay.example.com/miniapp'}).flat().some(b=>b.web_app));
  for(const a of ['http://pay.example.com/miniapp','https://evil.example.com@pay.example.com/miniapp','https://127.0.0.1/miniapp','https://localhost/miniapp','https://pay.example.com/miniapp?token=foo','https://pay.example.com/other'])assert.equal(miniAppUrl(a),null);
 });

@@ -1,9 +1,8 @@
 import {PACKAGES} from './economyModel.js';
-// Hard gate until prices, refund reconciliation and real test-environment checkout pass.
-// A runtime command cannot enable production sales.
+// Fail-closed default for pure checkout validation. Actual sales require the persisted operator switch.
 export const LIVE_SALES=false;
 export function validOrderId(x){return typeof x==='string'&&/^nm_[A-Za-z0-9_-]{1,70}$/.test(x);}
-export const starsPackages=PACKAGES;
+export const starsPackages=Object.freeze(PACKAGES.map(p=>Object.freeze({...p,stars:p.draftStars})));
 export function packageDefinition(id){return starsPackages.find(p=>p.id===id);}
 export function starsLabel(p){return p.credits+' генераций · '+(p.stars??p.draftStars)+' ⭐';}
 export function validateCheckout(order,q,enabled=LIVE_SALES,now=Date.now()){

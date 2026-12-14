@@ -33,5 +33,5 @@ export async function showWallet(id,mid){
  const balance=await paidBalance(id);
  const rows=await db.all('SELECT kind,delta,source,created_at FROM wallet_events WHERE user_id=:uid ORDER BY created_at DESC,id DESC LIMIT 10',{':uid':id});
  const labels={purchase:'Покупка',generation:'Генерация',preflight_restore:'Возврат попытки до запроса'};
- return screen(id,'💎 Оплаченный баланс: '+balance+'\n\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(labels[r.kind]||r.kind)+(r.source==='stars'?' / Stars':r.source==='rub'?' / СБП':'')+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nПодарочный баланс учитывается отдельно. Продажи пока закрыты.',[[{text:'👤 Профиль',callback_data:'profile'}],[{text:'📜 История покупок',callback_data:'purchases'},{text:'💎 Пополнить',callback_data:'shop'}],homeRow()],mid);
+ return screen(id,'💎 Оплаченный баланс: '+balance+'\n\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(labels[r.kind]||r.kind)+(r.source==='stars'?' / Stars':r.source==='rub'?' / СБП':'')+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nПодарочный баланс учитывается отдельно.',[[{text:'👤 Профиль',callback_data:'profile'}],[{text:'📜 История покупок',callback_data:'purchases'},{text:'💎 Пополнить',callback_data:'shop'}],homeRow()],mid);
 }

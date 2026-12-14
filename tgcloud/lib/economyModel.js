@@ -12,7 +12,7 @@ export const PACKAGES=Object.freeze([{id:'start',credits:5,stars:null,draftStars
 const int=(x,min,max,fallback)=>Number.isSafeInteger(x)&&x>=min&&x<=max?x:fallback;
 export function policy(raw={}){
  raw=raw||{};
- return {cap:int(raw.cap,0,100,25),paused:raw.paused===true,budgetCents:int(raw.budgetCents,0,1000000,0),reserveCents:int(raw.reserveCents,0,100000,0),creditMode:raw.creditMode===true};
+ return {cap:int(raw.cap,0,100,25),paused:raw.paused===true,budgetCents:int(raw.budgetCents,0,1000000,0),reserveCents:int(raw.reserveCents,0,100000,0),creditMode:raw.creditMode===true||raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,paidLaunch:raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,starsEnabled:raw.starsEnabled===true,publicAccess:raw.publicAccess===true,pilotIds:Array.isArray(raw.pilotIds)?[...new Set(raw.pilotIds.filter(id=>Number.isSafeInteger(id)&&id>0))].slice(0,100):[]};
 }
 export function normalizeLedger(raw,day){return {day,entries:raw?.day===day&&Array.isArray(raw.entries)?raw.entries.slice(0,100):[]};}
 export function reserveGlobal(raw,settings,job,now=Date.now()){

@@ -2,7 +2,7 @@ import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
-import {economyPolicy} from './economy.js';
+import {economyPolicy,studioAccess} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
 import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift} from './accountModel.js';
 const key=id=>'account:v1:'+id;
@@ -48,7 +48,7 @@ export async function showProfile(id,mid){
  if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push(homeRow());
- return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Участник тестирования')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Оплаченные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
+ return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Оплаченные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
 }
 export async function showBalance(id,mid){
  const a=await account(id),q=quota(a),p=await economyPolicy();
@@ -78,7 +78,7 @@ export async function showAdmin(id,mid){
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
  const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — '+balanceText(a,adminIds(cfg).includes(uid))+'; подарков '+a.testCredits+'; готово '+a.completed);}
- return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Продажи отключены.',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Управление Stars: /economy',[[btn('🎁 Выдать генерации','gift_help')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 
 
@@ -90,7 +90,7 @@ export async function grantCreditsCommand(id,text,messageId){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
  const cmd=parseGift(text);
- if(!cmd||!cfg.allowedIds.includes(cmd.id))return giftHelp(id);
+ if(!cmd||!await studioAccess(cmd.id))return giftHelp(id);
  if(!Number.isSafeInteger(messageId))return send(id,'Не удалось идентифицировать команду.');
  let result;
  try{

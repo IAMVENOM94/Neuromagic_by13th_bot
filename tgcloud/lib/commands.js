@@ -1,10 +1,11 @@
 import {api,cache,kv} from 'sdk';
 import {adminIds} from './accountModel.js';
 import {commandsFor} from './commandModel.js';
+import {studioAccess} from './economy.js';
 export async function commandRole(id){
  const cfg=await kv.get('private:config');
  if(adminIds(cfg).includes(id))return 'admin';
- return Array.isArray(cfg?.allowedIds)&&cfg.allowedIds.includes(id)?'member':'visitor';
+ return await studioAccess(id)?'member':'visitor';
 }
 async function register(scope,role){
  const commands=commandsFor(role);
@@ -14,7 +15,7 @@ async function register(scope,role){
  }
 }
 export async function syncCommands(id,role,force=false){
- const publicKey='commands:public:v1',chatKey='commands:chat:v1:'+id;
+ const publicKey='commands:public:v2',chatKey='commands:chat:v2:'+id;
  try{
   if(!await cache.get(publicKey)){
    await register({type:'all_private_chats'},'visitor');

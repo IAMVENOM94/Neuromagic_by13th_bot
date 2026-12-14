@@ -1,0 +1,11 @@
+export function hasStudioAccess(cfg,p,id){
+ return !!cfg?.openaiKey&&Number.isSafeInteger(id)&&id>0&&(p?.publicAccess===true||cfg?.allowedIds?.includes(id)||p?.pilotIds?.includes(id));
+}
+export function canBuyStars(cfg,p,id,admin=false){
+ return p?.starsEnabled===true&&p?.creditMode===true&&p?.paused!==true&&admin!==true&&hasStudioAccess(cfg,p,id);
+}
+export function launchSettings(p,mode){
+ if(!['pilot','public','pause'].includes(mode))throw Error('INVALID_LAUNCH_MODE');
+ if(mode==='pause')return {...p,starsEnabled:false};
+ return {...p,starsEnabled:true,paidLaunch:true,creditMode:true,publicAccess:p.publicAccess===true||mode==='public'};
+}

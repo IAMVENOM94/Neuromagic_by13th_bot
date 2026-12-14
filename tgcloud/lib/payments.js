@@ -6,6 +6,7 @@ import {homeRow} from './uiModel.js';
 import {PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {adminIds} from './accountModel.js';
 import {economyPolicy} from './economy.js';
+import {canBuyStars} from './launchModel.js';
 import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle} from './paymentModel.js';
 import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -20,9 +21,8 @@ export async function showInvoicePreview(id,packageId){
  return send(id,'🧪 Предпросмотр счёта (НЕ ОПЛАТА)\n\n'+spec.title+'\n'+spec.description+'\nЦена: '+spec.prices[0].amount+' ⭐\nВалюта: '+spec.currency+'\n\nСчёт не отправлен, Stars не списываются, баланс не меняется.');
 }
 export async function issueInvoice(id,packageId,requestId){
- if(!LIVE_SALES)return send(id,CHECKOUT_DENIAL);
  const cfg=await kv.get('private:config'),p=packageDefinition(packageId),policy=await economyPolicy();
- if(!cfg?.allowedIds?.includes(id)||adminIds(cfg).includes(id)||!policy.creditMode||policy.paused||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
+ if(!canBuyStars(cfg,policy,id,adminIds(cfg).includes(id))||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
  const orderId='nm_'+String(id)+'_'+String(requestId);
  if(!validOrderId(orderId))return send(id,'Не удалось создать заказ.');
  const created=Date.now();
@@ -35,14 +35,13 @@ export async function issueInvoice(id,packageId,requestId){
 export async function checkoutQuery(q){
  if(!q?.id)return;
  const deny=error_message=>api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:false,error_message});
- if(!LIVE_SALES)return deny(CHECKOUT_DENIAL);
  try{
  const cfg=await kv.get('private:config'),p=await economyPolicy();
- if(!cfg?.allowedIds?.includes(q.from?.id)||adminIds(cfg).includes(q.from?.id)||!p.creditMode||p.paused)return deny('Покупка сейчас недоступна.');
+ if(!canBuyStars(cfg,p,q.from?.id,adminIds(cfg).includes(q.from?.id)))return deny('Покупка сейчас недоступна.');
  if(!validOrderId(q.invoice_payload))return deny('Заказ не найден.');
  const order=await getOrder(q.invoice_payload),now=Date.now();
  const approval='approved:'+q.id;
- const error=validateCheckout(order,q,LIVE_SALES,now);
+ const error=validateCheckout(order,q,true,now);
  // Same pre-checkout retry may be acknowledged; a different query cannot
  // approve the same single-use order. Validate exact identity again.
  if(error&&!(order?.status===approval&&validateCheckout({...order,status:'issued'},q,true,now)===null))return deny('Заказ устарел или данные оплаты не совпадают.');
@@ -105,7 +104,7 @@ export async function paySupport(id){
  const admin=adminIds(cfg)[0];
  // Public support route does not disclose internal administrator IDs.
  const username=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?'@'+cfg.supportUsername.replace(/^@/,''):null;
- return send(id,'🛟 Поддержка платежей\n\nПродажи ещё не открыты. Если обнаружилось списание, сохрани чек, дату и сумму. Не отправляй пароли или коды входа. '+(username?'Напиши '+username+'.':admin?'Отправь /payhelp с описанием проблемы — сообщение получит администратор.':'Канал поддержки ещё не настроен.'));
+ return send(id,'🛟 Поддержка платежей\n\nПри вопросе об оплате или возврате сохрани чек, дату и сумму. Не отправляй пароли или коды входа. '+(username?'Напиши '+username+'.':admin?'Отправь /payhelp с описанием проблемы — сообщение получит администратор.':'Канал поддержки ещё не настроен.'));
 }
 export async function forwardSupport(id,text){
  const cfg=await kv.get('private:config'),admin=adminIds(cfg)[0];
@@ -120,9 +119,9 @@ export async function forwardSupport(id,text){
 export async function showPayments(id){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
  try{
- const rows=await db.all(sql`SELECT provider_payment_id,order_id,amount_minor,currency,status FROM external_receipts ORDER BY received_at DESC LIMIT 10`);
- const totals=await db.get(sql`SELECT count(*) AS n FROM external_receipts WHERE currency='RUB'`);
- return screen(id,'💳 Журнал рублёвых платежей\nПродажи: выключены\nСобытий RUB: '+(totals?.n||0)+'\n\n'+(rows.length?rows.map(r=>r.order_id+' · '+(r.amount_minor/100).toFixed(2)+' '+r.currency+' · '+r.status).join('\n'):'Платежей пока нет.')+'\n\nСверка СБП и новые счета Stars выключены.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
+ const rows=await db.all(sql`SELECT charge_id,user_id,stars,credits,status FROM payment_receipts ORDER BY received_at DESC LIMIT 10`);
+ const policy=await economyPolicy();
+ return screen(id,'⭐ Журнал Stars\nПродажи: '+(policy.starsEnabled?'включены':'выключены')+'\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' ⭐ · '+r.credits+' генераций · '+r.status+'\n'+r.charge_id).join('\n\n'):'Платежей пока нет.')+'\n\n/payment_reconcile CHARGE_ID — сверка начисления. ЮKassa выключена.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
  }catch{return send(id,'Платёжная база пока недоступна. Продажи выключены.');}
 }
 

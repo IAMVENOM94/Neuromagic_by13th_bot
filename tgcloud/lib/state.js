@@ -1,7 +1,7 @@
 import { api, kv, cache } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import { account, balanceText, isAdmin } from './accounts.js';
-import { economyPolicy } from './economy.js';
+import { economyPolicy,studioAccess } from './economy.js';
 import {paidBalance} from './wallet.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS } from './styles.js';
 export const stateKey = id => 'state:'+id;
@@ -10,8 +10,7 @@ export const save = (id, value) => kv.set(stateKey(id), value, {ttl: 3600});
 export const clear = id => kv.delete(stateKey(id));
 export const busy = id => cache.get('busy:'+id);
 export async function allowed(id) {
- const cfg = await kv.get('private:config');
- return !!cfg && Array.isArray(cfg.allowedIds) && cfg.allowedIds.includes(id);
+ return studioAccess(id);
 }
 export const say = (id,text,extra={}) => api.sendMessage({chat_id:id,text,...extra});
 

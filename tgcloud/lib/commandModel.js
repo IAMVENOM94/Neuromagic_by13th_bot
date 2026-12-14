@@ -1,7 +1,7 @@
 const common=[
  ['start','Открыть главное меню'],['menu','Главное меню'],['styles','Коллекции образов'],
  ['shop','Тарифы и пополнение'],['purchases','История покупок'],['orders','Мои заявки'],
- ['about','О студии'],['paysupport','Помощь с оплатой'],['commands','Все быстрые команды']
+ ['about','О студии'],['terms','Условия покупки'],['paysupport','Помощь с оплатой'],['commands','Все быстрые команды']
 ];
 const member=[
  ['photo','Работа с фото'],['profile','Личный кабинет'],['history','Мои работы'],
@@ -10,7 +10,7 @@ const member=[
 ];
 const admin=[
  ['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
- ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество']
+ ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Запустить Stars: pilot или public'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));
 export function commandsFor(role){

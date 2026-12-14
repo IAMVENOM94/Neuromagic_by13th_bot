@@ -1,11 +1,12 @@
 import { fetch, kv, cache, tasks } from 'sdk';
 import {activeJob} from '../lib/resetModel.js';
+import {studioAccess} from '../lib/economy.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function({id,mid}){
  const rec=await kv.get(responseKey(id,mid));
  if(!rec||!await activeJob({cache,kv},id,mid))return;
  const cfg=await kv.get('private:config');
- if(!cfg?.openaiKey||!cfg.allowedIds?.includes(id))return fail(id,mid,'CONFIG');
+ if(!cfg?.openaiKey||!await studioAccess(id))return fail(id,mid,'CONFIG');
  let stage='POLL_FETCH';
  try{
   const r=await fetch('https://api.openai.com/v1/responses/'+encodeURIComponent(rec.responseId),{headers:{Authorization:'Bearer '+cfg.openaiKey}});

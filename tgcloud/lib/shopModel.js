@@ -9,9 +9,8 @@ export function miniAppUrl(value){
  return value.replace(/\/$/,'');
 }
 export function paymentRows(config={}){
- const url=miniAppUrl(config?.paymentsMiniAppUrl);
- const sbp=url?{text:'💳 Оплатить через ЮKassa',web_app:{url}}:uiButton('💳 Оплатить через ЮKassa','shop_rub');
- return [[sbp],[uiButton('⭐ Оплатить звёздами','shop_stars')],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],homeRow()];
+ const sbp=uiButton('💳 ЮKassa · пока недоступна','shop_rub');
+ return [[uiButton('⭐ Оплатить звёздами','shop_stars')],[sbp],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],homeRow()];
 }
 export function starsRows(){return [...starsPackages.map(p=>[uiButton(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
 export function previewRows(){return [...starsPackages.map(p=>[uiButton('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]),[uiButton('‹ Платежи','payments')],homeRow()];}
