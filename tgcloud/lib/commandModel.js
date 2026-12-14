@@ -9,7 +9,7 @@ const member=[
  ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['referral','Пригласить друзей'],['id','Мой Telegram ID']
 ];
 const admin=[
- ['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
+ ['publish_bot','Опубликовать пост в канале: @адрес'],['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
  ['admin_orders','Заявки пользователей'],['referral_admin','Реферальная статистика'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));

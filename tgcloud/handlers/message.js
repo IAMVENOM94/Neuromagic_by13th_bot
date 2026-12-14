@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {groupPromo,publishPromo} from '../lib/promo.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import {commandRole,syncCommands} from '../lib/commands.js';
 import {commandText,disposableCommand} from '../lib/commandModel.js';
@@ -22,6 +23,7 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
+ if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private'||!m.from||m.from.id!==m.chat.id)return;
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
  if(!m.successful_payment)await registerReferral(m.chat.id,normalized);
@@ -34,6 +36,7 @@ async function handleMessage(m) {
  const id=m.chat.id;
  if(m.successful_payment)return recordReceipt(m);
  if(await bannerInput(m))return;
+ if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);
