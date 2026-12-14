@@ -7,7 +7,7 @@ test('admin directory includes registered, historical buyers and configured user
  const db=new DatabaseSync(':memory:');
  for(const table of ['referral_users','payment_orders','payment_receipts','external_orders','order_requests','archive_items'])db.exec('CREATE TABLE '+table+'(user_id INTEGER)');
  db.exec('CREATE TABLE wallet_events(user_id INTEGER,delta INTEGER); INSERT INTO referral_users VALUES(11),(12); INSERT INTO wallet_events VALUES(11,5),(11,-1),(13,15); INSERT INTO payment_orders VALUES(11),(14); INSERT INTO external_orders VALUES(15); INSERT INTO archive_items VALUES(16);');
- const configured=JSON.stringify(configuredUsers({allowedIds:[11,17,17],adminIds:[18]},{pilotIds:[19]}));
+ const configured=JSON.stringify(configuredUsers({allowedIds:[11,17,17,18],adminIds:[18]},{pilotIds:[19]}));
  assert.equal(db.prepare(USERS_COUNT_SQL).get({configured}).n,9);
  const rows=db.prepare(USERS_PAGE_SQL).all({configured,limit:8,offset:0});
  assert.deepEqual(rows.map(r=>r.user_id),[11,12,13,14,15,16,17,18]);

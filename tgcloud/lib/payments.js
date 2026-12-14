@@ -10,7 +10,8 @@ import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {checkoutRub,recordRub} from './rubTelegram.js';
 import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle,STARS_TEST_PACKAGE,starsTestOrderId} from './paymentModel.js';
-import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL,ISSUE_STARS_TEST_SQL} from './starsSql.js';
+import {recoveryCandidates,recoverableStars} from './starsRecoveryModel.js';
+import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL,ISSUE_STARS_TEST_SQL,RECOVER_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const getOrder=id=>db.get(sql`SELECT * FROM payment_orders WHERE id=${id}`);
 const getReceipt=id=>db.get(sql`SELECT * FROM payment_receipts WHERE charge_id=${id}`);
@@ -68,7 +69,7 @@ async function settleStored(r){
  const existing=await getCredit(r.order_id);
  await db.run(SETTLE_SQL,{...params,':now':Date.now()});
  const credited=await getCredit(r.order_id);
- if(!credited||credited.reference!==r.charge_id||credited.user_id!==r.user_id){
+ if(!credited||credited.reference!==r.charge_id||credited.user_id!==r.user_id||credited.delta!==order.credits||credited.kind!=='purchase'||credited.source!=='stars'){
   await db.run(sql`UPDATE payment_receipts SET status='review_duplicate_order' WHERE charge_id=${r.charge_id} AND status='received'`);
   return 'review';
  }
@@ -81,8 +82,8 @@ async function settleStored(r){
 }
 export async function recordReceipt(m){
  if(m.successful_payment?.currency==='RUB')return recordRub(m);
- const id=m.from?.id,r=normalizeReceipt(id,m.successful_payment);
- if(!r)return;
+ const id=m.from?.id??m.chat?.id,r=normalizeReceipt(id,m.successful_payment);
+ if(!r){console.warn('Stars receipt missing required fields');return;}
  try{
  const order=validOrderId(r.orderId)?await getOrder(r.orderId):null;
  // Already approved orders must be fulfilled even if sales were paused later.
@@ -132,7 +133,7 @@ export async function showPayments(id){
  try{
  const rows=await db.all(sql`SELECT charge_id,user_id,stars,credits,status FROM payment_receipts ORDER BY received_at DESC LIMIT 10`);
  const policy=await economyPolicy();
- return screen(id,'⭐ Журнал Stars\nПродажи: '+(policy.starsEnabled?'включены':'выключены')+'\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' ⭐ · '+r.credits+' генераций · '+r.status+'\n'+r.charge_id).join('\n\n'):'Платежей пока нет.')+'\n\n/payment_reconcile CHARGE_ID — сверка начисления. Рублёвые платежи: /rub_payments.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
+ return screen(id,'⭐ Журнал Stars\nПродажи: '+(policy.starsEnabled?'включены':'выключены')+'\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' ⭐ · '+r.credits+' генераций · '+r.status+'\n'+r.charge_id).join('\n\n'):'Платежей пока нет.')+'\n\n/stars_recover_all — сверить реальные платежи Telegram.\n/payment_reconcile CHARGE_ID — сверка начисления. Рублёвые платежи: /rub_payments.',[[{text:'🔄 Сверить платежи Stars',callback_data:'stars_recover_all'}],[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
  }catch{return send(id,'Платёжная база пока недоступна. Продажи выключены.');}
 }
 
@@ -146,4 +147,53 @@ export async function showPurchases(id,mid){
 export async function showStarsPreviews(id,mid){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
  return screen(id,'🧪 Технический предпросмотр Stars\nСчета не выставляются, деньги не списываются.',previewRows(),mid);
+}
+
+
+// Read authoritative bot transaction history. Never create a credit from a
+// pre-checkout alone, from an unverified claim or from a refund transaction.
+export async function recoverStarsHistory({uid=0,maxPages=10}={}){
+ const report={checked:0,restored:0,already:0,review:0,historyComplete:false,apiReady:false};
+ const all=[];
+ for(let page=0;page<maxPages;page++){
+  const result=await api.getStarTransactions({offset:page*100,limit:100});
+  const rows=result?.transactions??result?.result?.transactions;
+  if(!Array.isArray(rows))throw Error('STARS_HISTORY_UNAVAILABLE');
+  report.apiReady=true;
+  all.push(...rows);
+  if(rows.length<100){report.historyComplete=true;break;}
+ }
+ // Require a complete bounded scan so an unseen refund cannot be mistaken
+ // for an unpaid purchase. Admin may inspect larger histories separately.
+ if(!report.historyComplete)return report;
+ for(const r of recoveryCandidates(all)){
+  if(uid&&r.userId!==uid)continue;
+  report.checked++;
+  try{
+   const o=await getOrder(r.orderId);
+   if(!recoverableStars(o,r)){report.review++;continue;}
+   const prior=await getCredit(r.orderId);
+   const p={':charge':r.chargeId,':order':r.orderId,':uid':r.userId,':currency':'XTR',':stars':r.stars,':credits':o.credits,':status':'received',':now':r.receivedAt};
+   await db.run(RECORD_SQL,p);
+   await db.run(RECOVER_RECEIPT_SQL,{':charge':r.chargeId,':order':r.orderId,':uid':r.userId,':stars':r.stars,':credits':o.credits});
+   const stored=await getReceipt(r.chargeId);
+   if(!stored||stored.user_id!==r.userId||stored.order_id!==r.orderId||stored.currency!=='XTR'||stored.stars!==r.stars||stored.credits!==o.credits){report.review++;continue;}
+   const outcome=await settleStored(stored);
+   if(outcome==='review'){report.review++;continue;}
+   if(prior)report.already++;
+   else{
+    report.restored++;
+    try{await send(r.userId,'✅ Сверка Stars завершена. Восстановлено '+o.credits+(o.credits===1?' генерация.':' генераций.')+' Повторной оплаты не было. /wallet — баланс.');}catch{}
+   }
+  }catch{report.review++;}
+ }
+ return report;
+}
+export async function starsRecoveryCommand(id,admin=false){
+ if(admin&&!adminIds(await kv.get('private:config',{consistent:true})).includes(id))return send(id,'Нет доступа.');
+ if(!await cache.add('stars:recovery:'+id,'1',{ttl:30}))return send(id,'Сверка уже запущена. Проверь /wallet.');
+ try{
+  const r=await recoverStarsHistory({uid:admin?0:id});
+  return send(id,!r.historyComplete?'Журнал слишком большой для автоматической сверки. Обратись /paysupport.':'⭐ Сверка платежей Stars\nПроверено: '+r.checked+'\nВосстановлено покупок: '+r.restored+'\nУже начислено: '+r.already+'\nТребуют проверки: '+r.review+'\n\nПовторной оплаты нет. /wallet — баланс.');
+ }catch{return send(id,'Не удалось получить журнал Telegram. Сохрани чек и обратись /paysupport. Не оплачивай повторно.');}
 }

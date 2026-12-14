@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {incomingStars,recoverableStars,recoveryCandidates} from './tgcloud/lib/starsRecoveryModel.js';
+import {RECOVER_RECEIPT_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './tgcloud/lib/starsSql.js';
+const order={id:'nm_trial_123',user_id:123,package_id:'stars_test',stars:1,credits:1,created_at:100000,status:'approved:q'};
+const tx={id:'charge',amount:1,date:101,source:{type:'user',transaction_type:'invoice_payment',user:{id:123},invoice_payload:order.id}};
+test('recovery requires authenticated incoming invoice, exact approved order, excludes refund and duplicate',()=>{
+ const r=incomingStars(tx);assert.ok(recoverableStars(order,r));
+ assert.equal(recoverableStars({...order,status:'issued'},r),false);
+ assert.equal(recoverableStars(order,{...r,userId:124}),false);
+ assert.equal(recoverableStars(order,{...r,stars:2}),false);
+ assert.equal(incomingStars({...tx,source:{...tx.source,transaction_type:'paid_media_payment'}}),null);
+ assert.equal(incomingStars({...tx,amount:-1}),null);
+ assert.equal(recoveryCandidates([tx,tx]).length,1);
+ assert.equal(recoveryCandidates([tx,{id:tx.id,amount:1,receiver:tx.source}]).length,0);
+});
+test('recovery repairs matching receipt and credits exactly once',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE payment_orders(id TEXT PRIMARY KEY,user_id INTEGER,credits INTEGER,stars INTEGER,status TEXT); CREATE TABLE payment_receipts(charge_id TEXT PRIMARY KEY,order_id TEXT,user_id INTEGER,currency TEXT,stars INTEGER,credits INTEGER,status TEXT,received_at INTEGER); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id INTEGER,kind TEXT,delta INTEGER,source TEXT,reference TEXT,created_at INTEGER); INSERT INTO payment_orders VALUES('nm_trial_123',123,1,1,'approved:q'); INSERT INTO payment_receipts VALUES('charge','nm_trial_123',123,'XTR',1,0,'review_sales_disabled',101000);");
+ const p={charge:'charge',order:'nm_trial_123',uid:123,stars:1,credits:1};
+ assert.equal(Number(db.prepare(RECOVER_RECEIPT_SQL).run({...p,uid:124}).changes),0);
+ assert.equal(Number(db.prepare(RECOVER_RECEIPT_SQL).run(p).changes),1);
+ const s={charge:p.charge,order:p.order};
+ assert.equal(Number(db.prepare(SETTLE_SQL).run({...s,now:102000}).changes),1);
+ assert.equal(Number(db.prepare(SETTLE_SQL).run({...s,now:103000}).changes),0);
+ db.prepare(MARK_PAID_SQL).run(s);db.prepare(MARK_RECEIPT_SQL).run(s);
+ assert.equal(Number(db.prepare(RECOVER_RECEIPT_SQL).run(p).changes),0);
+ assert.equal(db.prepare('SELECT sum(delta) AS b FROM wallet_events').get().b,1);
+ db.close();
+});

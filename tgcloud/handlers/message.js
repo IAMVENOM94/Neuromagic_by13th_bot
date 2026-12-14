@@ -15,7 +15,7 @@ import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {showAdminUsers} from '../lib/adminUsers.js';
 import {rubAdmin} from '../lib/rubTelegram.js';
-import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
+import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview,starsRecoveryCommand} from '../lib/payments.js';
 import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
@@ -26,7 +26,9 @@ import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
- if(m.chat?.type!=='private'||!m.from||m.from.id!==m.chat.id)return;
+ if(m.chat?.type!=='private')return;
+ if(m.successful_payment&&(!m.from||m.from.id===m.chat.id))return recordReceipt(m);
+ if(!m.from||m.from.id!==m.chat.id)return;
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
  if(!m.successful_payment){await registerReferral(m.chat.id,normalized);if(normalized!=='/bonus')await tryWelcome(m.chat.id);}
  const result=await handleMessage(normalized===m.text?m:{...m,text:normalized});
@@ -41,6 +43,8 @@ async function handleMessage(m) {
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
  if(m.text==='/bonus')return showWelcome(id);
  if(/^\/(?:rub_payments|launch_rub|pause_rub|rub_reconcile)(?:\s|$)/.test(m.text||''))return rubAdmin(id,m.text);
+ if(m.text==='/stars_recover')return starsRecoveryCommand(id);
+ if(m.text==='/stars_recover_all')return starsRecoveryCommand(id,true);
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);

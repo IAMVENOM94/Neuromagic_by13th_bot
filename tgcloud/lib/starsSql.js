@@ -28,3 +28,7 @@ AND EXISTS(SELECT 1 FROM wallet_events WHERE id='purchase:stars:'||:order AND so
  // One deterministic order per Telegram account. Unpaid issued orders can be
  // reopened, but approved/paid orders can never be reset or recreated.
 export const ISSUE_STARS_TEST_SQL="INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(:order,:uid,'stars_test',1,1,:now,'issued') ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at WHERE payment_orders.status='issued' AND payment_orders.user_id=excluded.user_id AND payment_orders.package_id='stars_test' AND payment_orders.credits=1 AND payment_orders.stars=1";
+
+ // Reclassify only an exactly matching receipt after authentic Telegram
+ // transaction history verifies the payment and the stored order is approved.
+export const RECOVER_RECEIPT_SQL="UPDATE payment_receipts SET credits=:credits,status='received' WHERE charge_id=:charge AND order_id=:order AND user_id=:uid AND currency='XTR' AND stars=:stars AND status IN ('review_unknown_order','review_mismatch','review_package','review_sales_disabled','received') AND EXISTS(SELECT 1 FROM payment_orders o WHERE o.id=:order AND o.user_id=:uid AND o.stars=:stars AND o.credits=:credits AND (o.status LIKE 'approved:%' OR o.status='paid'))";

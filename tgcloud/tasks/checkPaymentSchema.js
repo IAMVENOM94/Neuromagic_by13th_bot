@@ -1,4 +1,5 @@
 import {db,kv,cache} from 'sdk';
+import {recoverStarsHistory} from '../lib/payments.js';
 import {activateProductionStars} from '../lib/economy.js';
 import {rubSettings} from '../lib/rubTelegram.js';
 import {grantWelcomeStored} from '../lib/welcomeStore.js';
@@ -41,5 +42,7 @@ export default async function(){
   if(second.granted||second.account.testCredits!==5||!second.account.welcomeGranted)throw Error('WELCOME_SMOKE_REPLAY');
  }finally{try{await kv.delete(welcomeKey);}finally{await cache.delete(welcomeLock);}}
  const stars=await activateProductionStars();
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,rubEnabled:!!(await rubSettings())?.enabled,stars};
+ let starsRecovery;
+ try{starsRecovery=await recoverStarsHistory();}catch{starsRecovery={apiReady:false};}
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }

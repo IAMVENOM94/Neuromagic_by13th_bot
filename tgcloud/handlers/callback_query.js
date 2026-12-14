@@ -6,7 +6,7 @@ import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, showStarsShop, showRubShop, economyPolicy } from '../lib/economy.js';
-import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews} from '../lib/payments.js';
+import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews,starsRecoveryCommand} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
@@ -59,6 +59,7 @@ export default async function(q){
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='admin_orders'){await ack();return adminRequests(id,screenId);}
  if(q.data==='stars_previews'){await ack();return showStarsPreviews(id,screenId);}
+ if(q.data==='stars_recover_all'){await ack();return starsRecoveryCommand(id,true);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
  if(q.data==='profile'){await ack();return showProfile(id,screenId);}
