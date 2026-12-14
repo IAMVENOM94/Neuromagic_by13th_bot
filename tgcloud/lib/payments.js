@@ -8,6 +8,7 @@ import {adminIds} from './accountModel.js';
 import {economyPolicy} from './economy.js';
 import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
+import {checkoutRub,recordRub} from './rubTelegram.js';
 import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle} from './paymentModel.js';
 import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -35,6 +36,7 @@ export async function issueInvoice(id,packageId,requestId){
 }
 export async function checkoutQuery(q){
  if(!q?.id)return;
+ if(q.currency==='RUB')return checkoutRub(q);
  const deny=error_message=>api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:false,error_message});
  try{
  const cfg=await kv.get('private:config'),p=await economyPolicy();
@@ -74,6 +76,7 @@ async function settleStored(r){
  return existing&&r.status==='verified'?'already':'credited';
 }
 export async function recordReceipt(m){
+ if(m.successful_payment?.currency==='RUB')return recordRub(m);
  const id=m.from?.id,r=normalizeReceipt(id,m.successful_payment);
  if(!r)return;
  try{
@@ -125,7 +128,7 @@ export async function showPayments(id){
  try{
  const rows=await db.all(sql`SELECT charge_id,user_id,stars,credits,status FROM payment_receipts ORDER BY received_at DESC LIMIT 10`);
  const policy=await economyPolicy();
- return screen(id,'⭐ Журнал Stars\nПродажи: '+(policy.starsEnabled?'включены':'выключены')+'\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' ⭐ · '+r.credits+' генераций · '+r.status+'\n'+r.charge_id).join('\n\n'):'Платежей пока нет.')+'\n\n/payment_reconcile CHARGE_ID — сверка начисления. ЮKassa выключена.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
+ return screen(id,'⭐ Журнал Stars\nПродажи: '+(policy.starsEnabled?'включены':'выключены')+'\n\n'+(rows.length?rows.map(r=>r.user_id+' · '+r.stars+' ⭐ · '+r.credits+' генераций · '+r.status+'\n'+r.charge_id).join('\n\n'):'Платежей пока нет.')+'\n\n/payment_reconcile CHARGE_ID — сверка начисления. Рублёвые платежи: /rub_payments.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
  }catch{return send(id,'Платёжная база пока недоступна. Продажи выключены.');}
 }
 

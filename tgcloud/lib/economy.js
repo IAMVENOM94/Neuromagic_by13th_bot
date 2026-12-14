@@ -3,8 +3,8 @@ import {launchSettings,hasStudioAccess,initialPublicLaunch} from './launchModel.
 import {dayKey,adminIds} from './accountModel.js';
 import {starsLabel,starsPackages} from './paymentModel.js';
 import {RUB_PACKAGES,packageLabel} from './catalogModel.js';
-import {paymentRows,starsRows,miniAppUrl} from './shopModel.js';
-import {paymentConfig} from './miniappConfig.js';
+import {paymentRows,starsRows,rubRows,miniAppUrl} from './shopModel.js';
+import {rubSettings} from './rubTelegram.js';
 import {screen} from './ui.js';
 import {section,homeRow,uiButton as btn} from './uiModel.js';
 import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageSafe} from './economyModel.js';
@@ -90,14 +90,14 @@ export async function economyCommand(id,text){
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
 export async function showShop(id,mid){
- const config=await paymentConfig();
- return screen(id,section('✦  ПОПОЛНЕНИЕ БАЛАНСА','Выбери удобный способ оплаты.\n\nВсе купленные генерации поступают на единый баланс.\n\n'+((await economyPolicy()).starsEnabled?'Оплата Telegram Stars доступна.':'Продажи пока приостановлены.')+'\nЮKassa не подключена.'),paymentRows(config),mid);
+ const config={rubEnabled:!!(await rubSettings())?.enabled};
+ return screen(id,section('✦  ПОПОЛНЕНИЕ БАЛАНСА','Выбери удобный способ оплаты.\n\nВсе купленные генерации поступают на единый баланс.\n\n'+((await economyPolicy()).starsEnabled?'Оплата Telegram Stars доступна.':'Продажи пока приостановлены.')+'\n'+(config.rubEnabled?'ЮKassa: оплата в рублях.':'ЮKassa пока не настроена.')),paymentRows(config),mid);
 }
 export async function showStarsShop(id,mid){
  return screen(id,section('⭐  TELEGRAM STARS',starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\n'+((await economyPolicy()).starsEnabled?'Выбери пакет. Если звёзд недостаточно, пополни баланс в Telegram: Настройки → Мои звёзды. Условия покупки: /terms.':'Продажи пока выключены.')),starsRows(),mid);
 }
 export async function showRubShop(id,mid){
- const rows=[];
- rows.push([btn('‹ Способы оплаты','shop')],homeRow());
- return screen(id,section('💳  ЮKASSA · СБП',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+'ЮKassa пока отключена. Для покупки используй Telegram Stars.'),rows,mid);
+ const c=await rubSettings(),p=await economyPolicy();
+ const enabled=!!c?.enabled&&p.creditMode&&!p.paused&&await studioAccess(id);
+ return screen(id,section('💳  ЮKASSA',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+(enabled?'Выбери пакет — бот выставит счёт в рублях. Доступные способы оплаты покажет ЮKassa. Условия: /terms.':'Оплата ЮKassa пока недоступна.')),rubRows(enabled),mid);
 }

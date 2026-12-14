@@ -15,6 +15,7 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
+import {issueRubInvoice} from '../lib/rubTelegram.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
@@ -25,6 +26,7 @@ export default async function(q){
  await registerReferral(id);
  if(q.data!=='welcome_bonus')await tryWelcome(id);
  if(q.data==='welcome_bonus'){await ack();return showWelcome(id);}
+ if(String(q.data||'').startsWith('rub_buy:')){await ack();return issueRubInvoice(id,q.data.slice(8),q.id);}
  if(String(q.data||'').startsWith('stars_buy:')){await ack();return issueInvoice(id,q.data.slice(10),q.id);}
  if(publicAction(q.data)){
   await ack();

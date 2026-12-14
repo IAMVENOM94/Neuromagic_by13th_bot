@@ -13,6 +13,7 @@ import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
+import {rubAdmin} from '../lib/rubTelegram.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
 import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
@@ -38,6 +39,7 @@ async function handleMessage(m) {
  if(await bannerInput(m))return;
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
  if(m.text==='/bonus')return showWelcome(id);
+ if(/^\/(?:rub_payments|launch_rub|pause_rub|rub_reconcile)(?:\s|$)/.test(m.text||''))return rubAdmin(id,m.text);
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);
@@ -47,7 +49,7 @@ async function handleMessage(m) {
   if(m.text==='/commands')return screen(id,commandText(role),[homeRow()]);
   return publicMenu(id);
  }
- if(m.text==='/terms')return screen(id,'✦ УСЛОВИЯ ПОКУПКИ\n\nНейромагия | by 13th — цифровая AI-обработка фото. Пакеты оплачиваются Telegram Stars. Каждому обычному пользователю — 5 бесплатных генераций один раз на аккаунт. Одна генерация — один портрет PNG. Купленные генерации не сгорают; лимит обычного пользователя — 5 в сутки. Результат AI может отличаться от исходника. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повторное списание автоматически не запускается.\n\nПо вопросам оплаты, ошибок и возврата: /paysupport. Сохрани чек Telegram. Обработка фото выполняется OpenAI; управление облачным архивом — /archive.',[homeRow()]);
+ if(m.text==='/terms')return screen(id,'✦ УСЛОВИЯ ПОКУПКИ\n\nНейромагия | by 13th — цифровая AI-обработка фото. Пакеты оплачиваются Telegram Stars или через ЮKassa, если способ доступен. Каждому обычному пользователю — 5 бесплатных генераций один раз на аккаунт. Одна генерация — один портрет PNG. Купленные генерации не сгорают; лимит обычного пользователя — 5 в сутки. Результат AI может отличаться от исходника. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повторное списание автоматически не запускается.\n\nПо вопросам оплаты, ошибок и возврата: /paysupport. Сохрани чек Telegram. Обработка фото выполняется OpenAI; управление облачным архивом — /archive.',[homeRow()]);
  if(/^\/(?:launch_stars|pause_stars|stars_tester)(?:\s|$)/.test(m.text||''))return starsLaunchCommand(id,m.text);
  if(m.text==='/shop')return showShop(id);
  if(m.text==='/purchases')return showPurchases(id);

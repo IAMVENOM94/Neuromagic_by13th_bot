@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {rubConfig,rubOrder,rubInvoice,rubCheckout,rubReceipt,ISSUE_RUB_SQL,APPROVE_RUB_SQL,RECORD_RUB_SQL,SETTLE_RUB_SQL,MARK_RUB_PAID_SQL,MARK_RUB_RECEIPT_SQL} from './tgcloud/lib/rubTelegramModel.js';
+test('direct RUB invoice uses live provider and explicit fiscal configuration',()=>{
+ const cfg={providerToken:'123:LIVE:example',receiptMode:'yookassa',vatCode:1,paymentMode:'full_prepayment',enabled:true};
+ const o=rubOrder(12,'start','345',1000),i=rubInvoice(o,cfg);
+ assert.equal(i.currency,'RUB');assert.equal(i.prices[0].amount,14900);
+ assert.equal(i.need_email,true);assert.equal(JSON.parse(i.provider_data).receipt.items[0].amount.value,'149.00');
+ assert.equal(rubConfig({...cfg,providerToken:'123:TEST:example'}),null);
+ assert.equal(rubConfig({...cfg,vatCode:undefined}),null);
+ const q={id:'q',from:{id:12},currency:'RUB',total_amount:14900,invoice_payload:o.id};
+ assert.ok(rubCheckout(o,q,1001));assert.ok(!rubCheckout(o,{...q,total_amount:100},1001));assert.ok(!rubCheckout(o,{...q,from:{id:13}},1001));assert.ok(!rubCheckout(o,q,4000000));
+ assert.ok(rubReceipt(12,{currency:'RUB',total_amount:14900,invoice_payload:o.id,provider_payment_charge_id:'charge',telegram_payment_charge_id:'telegram'}));
+});
+test('rub receipt must match approval; retries and duplicate charge never add more credits',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE external_orders(id TEXT PRIMARY KEY,user_id INTEGER,package_id TEXT,credits INTEGER,amount_minor INTEGER,currency TEXT,provider TEXT,status TEXT,created_at INTEGER); CREATE TABLE external_receipts(provider_payment_id TEXT PRIMARY KEY,order_id TEXT,provider TEXT,amount_minor INTEGER,currency TEXT,status TEXT,received_at INTEGER); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id INTEGER,kind TEXT,delta INTEGER,source TEXT,reference TEXT,created_at INTEGER);');
+ const o=rubOrder(12,'start','345',1000);
+ const issue={order:o.id,uid:12,package:'start',credits:o.credits,amount:o.amount_minor,now:1000};
+ db.prepare(ISSUE_RUB_SQL).run(issue);
+ const receipt={order:o.id,charge:'charge',uid:12,amount:o.amount_minor,now:1002};
+ assert.equal(Number(db.prepare(RECORD_RUB_SQL).run(receipt).changes),0);
+ db.prepare(APPROVE_RUB_SQL).run({approval:'approved:q',order:o.id,uid:12,amount:o.amount_minor,oldest:0,now:1001});
+ assert.equal(Number(db.prepare(RECORD_RUB_SQL).run({...receipt,uid:13}).changes),0);
+ assert.equal(Number(db.prepare(RECORD_RUB_SQL).run(receipt).changes),1);
+ const settle={order:o.id,charge:'charge',now:1003};
+ assert.equal(Number(db.prepare(SETTLE_RUB_SQL).run(settle).changes),1);
+ db.prepare(MARK_RUB_PAID_SQL).run({order:o.id,charge:'charge'});db.prepare(MARK_RUB_RECEIPT_SQL).run({order:o.id,charge:'charge'});
+ assert.equal(Number(db.prepare(SETTLE_RUB_SQL).run(settle).changes),0);
+ db.prepare(RECORD_RUB_SQL).run({...receipt,charge:'another'});
+ assert.equal(Number(db.prepare(SETTLE_RUB_SQL).run({...settle,charge:'another'}).changes),0);
+ assert.equal(db.prepare('SELECT sum(delta) AS n FROM wallet_events').get().n,5);
+ db.close();
+});

@@ -14,6 +14,10 @@ on:
         description: 'Configure private AI access from repository secrets'
         type: boolean
         default: false
+      configure_yookassa_telegram:
+        description: 'Configure and enable direct YooKassa invoices from secrets'
+        type: boolean
+        default: false
       configure_archive:
         description: 'Configure Yandex Disk archive from repository secret'
         type: boolean
@@ -92,3 +96,17 @@ jobs:
           trap 'rm -f tgcloud/tasks/setupArchive.js' EXIT
           npx --no-install tgcloud run tasks/setupArchive > /dev/null 2>&1 || { echo "::error::Archive configuration failed"; exit 1; }
           echo "Archive token configured."
+
+      - name: Configure YooKassa Telegram live provider
+        if: github.event_name == 'workflow_dispatch' && inputs.configure_yookassa_telegram
+        env:
+          YOOKASSA_PROVIDER_TOKEN: ${{ secrets.YOOKASSA_PROVIDER_TOKEN }}
+          YOOKASSA_RECEIPT_MODE: ${{ vars.YOOKASSA_RECEIPT_MODE }}
+          YOOKASSA_VAT_CODE: ${{ vars.YOOKASSA_VAT_CODE }}
+          YOOKASSA_PAYMENT_MODE: ${{ vars.YOOKASSA_PAYMENT_MODE }}
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then exit 1; fi
+          node scripts/prepare-yookassa-telegram.mjs
+          trap 'rm -f tgcloud/tasks/setupYookassaTelegram.js' EXIT
+          npx --no-install tgcloud run tasks/setupYookassaTelegram > /dev/null 2>&1 || { echo "::error::YooKassa configuration failed"; exit 1; }
+          echo "YooKassa Telegram live configuration saved."

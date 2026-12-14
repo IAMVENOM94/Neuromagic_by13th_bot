@@ -1,5 +1,6 @@
 import {uiButton,homeRow} from './uiModel.js';
 import {starsPackages,starsLabel} from './paymentModel.js';
+import {RUB_PACKAGES,packageLabel} from './catalogModel.js';
 // URL is private operator configuration, never supplied by a user callback.
 // A fallback menu is shown until the HTTPS Mini App is deployed.
 export function miniAppUrl(value){
@@ -9,7 +10,7 @@ export function miniAppUrl(value){
  return value.replace(/\/$/,'');
 }
 export function paymentRows(config={}){
- const sbp=uiButton('💳 ЮKassa · пока недоступна','shop_rub');
+ const sbp=uiButton(config.rubEnabled?'💳 Оплатить через ЮKassa':'💳 ЮKassa · пока недоступна','shop_rub');
  return [[uiButton('⭐ Оплатить звёздами','shop_stars')],[sbp],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],homeRow()];
 }
 export function starsRows(){return [...starsPackages.map(p=>[uiButton(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
@@ -24,3 +25,5 @@ export function packageRows(p,enabled,fallback=false){
  return [...rows,[uiButton('‹ Все тарифы','shop_stars'),uiButton('🛟 Помощь','support')],homeRow()];
 }
 export function previewRows(){return [...starsPackages.map(p=>[uiButton('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]),[uiButton('‹ Платежи','payments')],homeRow()];}
+
+export function rubRows(enabled){return [...(enabled?RUB_PACKAGES.map(p=>[uiButton(p.id.toUpperCase()+' · '+packageLabel(p),'rub_buy:'+p.id)]):[]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}

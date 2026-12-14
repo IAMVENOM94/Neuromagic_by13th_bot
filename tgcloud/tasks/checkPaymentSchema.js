@@ -1,5 +1,6 @@
 import {db,kv,cache} from 'sdk';
 import {activateProductionStars} from '../lib/economy.js';
+import {rubSettings} from '../lib/rubTelegram.js';
 import {grantWelcomeStored} from '../lib/welcomeStore.js';
 import {reconcileReferralBonuses} from '../lib/referrals.js';
 import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
@@ -40,5 +41,5 @@ export default async function(){
   if(second.granted||second.account.testCredits!==5||!second.account.welcomeGranted)throw Error('WELCOME_SMOKE_REPLAY');
  }finally{try{await kv.delete(welcomeKey);}finally{await cache.delete(welcomeLock);}}
  const stars=await activateProductionStars();
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,stars};
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }

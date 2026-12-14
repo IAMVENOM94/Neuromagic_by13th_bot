@@ -15,7 +15,7 @@ async function register(scope,role){
  }
 }
 export async function syncCommands(id,role,force=false){
- const publicKey='commands:public:v7',chatKey='commands:chat:v7:'+id;
+ const publicKey='commands:public:v8',chatKey='commands:chat:v8:'+id;
  try{
   if(!await cache.get(publicKey)){
    await register({type:'all_private_chats'},'visitor');

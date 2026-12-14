@@ -1,0 +1,41 @@
+import {publicPackage} from './catalogModel.js';
+export const RUB_PROVIDER='telegram_yookassa';
+export const CONFIG_KEY='private:telegram-yookassa';
+export const validRubOrder=id=>typeof id==='string'&&/^nr_[0-9]+_[A-Za-z0-9_-]{1,60}$/.test(id)&&id.length<=128;
+export function rubConfig(raw){
+ if(!raw||typeof raw.providerToken!=='string'||!/^\d+:LIVE:[A-Za-z0-9_-]{1,256}$/.test(raw.providerToken))return null;
+ if(raw.receiptMode==='external')return {providerToken:raw.providerToken,receiptMode:'external',enabled:raw.enabled===true};
+ if(raw.receiptMode!=='yookassa'||!Number.isInteger(raw.vatCode)||raw.vatCode<1||raw.vatCode>12||!['full_payment','full_prepayment','advance'].includes(raw.paymentMode))return null;
+ return {providerToken:raw.providerToken,receiptMode:'yookassa',vatCode:raw.vatCode,paymentMode:raw.paymentMode,enabled:raw.enabled===true};
+}
+export function rubOrder(uid,packageId,requestId,now=Date.now()){
+ const p=publicPackage(packageId),id='nr_'+uid+'_'+requestId;
+ if(!Number.isSafeInteger(uid)||uid<1||!p||!validRubOrder(id))throw Error('INVALID_RUB_ORDER');
+ return {id,user_id:uid,package_id:p.id,credits:p.credits,amount_minor:p.draftRub*100,currency:'RUB',provider:RUB_PROVIDER,status:'issued',created_at:now};
+}
+export function validStored(o){
+ const p=publicPackage(o?.package_id);
+ return !!p&&validRubOrder(o.id)&&o.provider===RUB_PROVIDER&&o.currency==='RUB'&&o.credits===p.credits&&Number.isSafeInteger(o.amount_minor)&&o.amount_minor>0&&Number.isSafeInteger(o.user_id)&&o.user_id>0;
+}
+export function rubInvoice(o,config){
+ const c=rubConfig(config);
+ if(!c?.enabled||!validStored(o)||o.status!=='issued')throw Error('RUB_NOT_READY');
+ const title='Нейромагия · '+o.credits+' генераций';
+ const spec={chat_id:o.user_id,title,description:'Пакет AI-обработки фотографий. До 5 генераций в сутки. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
+ if(c.receiptMode==='yookassa')Object.assign(spec,{need_email:true,send_email_to_provider:true,provider_data:JSON.stringify({receipt:{items:[{description:title,quantity:'1.00',amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},vat_code:c.vatCode,payment_mode:c.paymentMode,payment_subject:'service'}]}})});
+ return spec;
+}
+export function rubCheckout(o,q,now=Date.now()){
+ if(!validStored(o)||q?.invoice_payload!==o.id||q?.from?.id!==o.user_id||q.currency!=='RUB'||q.total_amount!==o.amount_minor)return false;
+ return Number.isSafeInteger(o.created_at)&&o.created_at<=now&&now-o.created_at<=3600000&&(o.status==='issued'||o.status==='approved:'+q.id);
+}
+export function rubReceipt(uid,p){
+ if(!Number.isSafeInteger(uid)||uid<=0||p?.currency!=='RUB'||!validRubOrder(p.invoice_payload)||!Number.isSafeInteger(p.total_amount)||p.total_amount<=0||typeof p.provider_payment_charge_id!=='string'||!p.provider_payment_charge_id.length||p.provider_payment_charge_id.length>512||typeof p.telegram_payment_charge_id!=='string'||!p.telegram_payment_charge_id.length||p.telegram_payment_charge_id.length>512)return null;
+ return {uid,order:p.invoice_payload,amount:p.total_amount,charge:p.provider_payment_charge_id,telegramCharge:p.telegram_payment_charge_id};
+}
+export const ISSUE_RUB_SQL="INSERT INTO external_orders(id,user_id,package_id,credits,amount_minor,currency,provider,status,created_at) VALUES(:order,:uid,:package,:credits,:amount,'RUB','telegram_yookassa','issued',:now) ON CONFLICT(id) DO NOTHING";
+export const APPROVE_RUB_SQL="UPDATE external_orders SET status=:approval WHERE id=:order AND provider='telegram_yookassa' AND status='issued' AND user_id=:uid AND amount_minor=:amount AND created_at BETWEEN :oldest AND :now";
+export const RECORD_RUB_SQL="INSERT INTO external_receipts(provider_payment_id,order_id,provider,amount_minor,currency,status,received_at) SELECT :charge,o.id,'telegram_yookassa',:amount,'RUB','received',:now FROM external_orders o WHERE o.id=:order AND o.user_id=:uid AND o.provider='telegram_yookassa' AND o.currency='RUB' AND o.amount_minor=:amount AND (o.status LIKE 'approved:%' OR o.status='paid') ON CONFLICT(provider_payment_id) DO NOTHING";
+export const SETTLE_RUB_SQL="INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at) SELECT 'purchase:rub:'||o.id,o.user_id,'purchase',o.credits,'rub',r.provider_payment_id,:now FROM external_orders o JOIN external_receipts r ON r.order_id=o.id WHERE o.id=:order AND r.provider_payment_id=:charge AND o.provider='telegram_yookassa' AND r.provider=o.provider AND o.currency='RUB' AND r.currency=o.currency AND o.amount_minor=r.amount_minor AND o.credits BETWEEN 1 AND 1000 AND o.amount_minor>0 AND (o.status LIKE 'approved:%' OR o.status='paid') AND r.status IN ('received','verified') ON CONFLICT(id) DO NOTHING";
+export const MARK_RUB_PAID_SQL="UPDATE external_orders SET status='paid' WHERE id=:order AND provider='telegram_yookassa' AND EXISTS(SELECT 1 FROM wallet_events WHERE id='purchase:rub:'||:order AND source='rub' AND reference=:charge)";
+export const MARK_RUB_RECEIPT_SQL="UPDATE external_receipts SET status='verified' WHERE provider_payment_id=:charge AND order_id=:order AND provider='telegram_yookassa' AND EXISTS(SELECT 1 FROM wallet_events WHERE id='purchase:rub:'||:order AND source='rub' AND reference=:charge)";
