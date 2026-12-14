@@ -8,7 +8,7 @@ import {activateProductionStars} from '../lib/economy.js';
 import {rubSettings} from '../lib/rubTelegram.js';
 import {grantWelcomeStored} from '../lib/welcomeStore.js';
 import {reconcileReferralBonuses} from '../lib/referrals.js';
-import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
+import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize,unmeteredAdmission} from '../lib/economyModel.js';
 export default async function(){
  const o=await db.get('SELECT count(*) AS n FROM payment_orders');
  const r=await db.get('SELECT count(*) AS n FROM payment_receipts');
@@ -63,5 +63,5 @@ export default async function(){
  const users=await db.get(directory.count);
  const page=await db.all(directory.page,{':limit':USER_PAGE_SIZE,':offset':0});
  if(!Number.isSafeInteger(users?.n)||!Array.isArray(page)||page.length!==Math.min(users.n,USER_PAGE_SIZE))throw Error('USER_DIRECTORY_UNAVAILABLE');
- return {parallelBudgetReady:true,userDirectoryReady:true,userCount:users.n,starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
+ return {unmeteredProduction:unmeteredAdmission(await economyPolicy()),parallelBudgetReady:true,userDirectoryReady:true,userCount:users.n,starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }

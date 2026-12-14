@@ -56,8 +56,13 @@ export async function claimGeneration(id,mid){
  let result;await mutate(id,a=>{result=claimAccount(a,mid);return result.ok?result.account:null;});return result.ok;
 }
 export async function releaseGeneration(id,mid){
- let result;let paid=false;await mutate(id,a=>{paid=a.jobs.find(j=>j.mid===String(mid))?.paid===true;result=releaseAccount(a,mid);return result.ok?result.account:null;});
- if(result.ok&&paid)await restorePaidPreflight(id,mid);
+ let result;let paid=false,alreadyReleased=false;
+ await mutate(id,a=>{
+  const job=a.jobs.find(j=>j.mid===String(mid));
+  paid=job?.paid===true;alreadyReleased=job?.status==='preflight_failed';
+  result=releaseAccount(a,mid);return result.ok?result.account:null;
+ });
+ if(paid&&(result.ok||alreadyReleased))await restorePaidPreflight(id,mid);
  return result.ok;
 }
 export async function recordDelivered(id,mid,doc,style,recipe){

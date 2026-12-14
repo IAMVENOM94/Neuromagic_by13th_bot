@@ -26,11 +26,15 @@ export default async function(s){
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
   const payload=makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)});
   if(!await activeJob({cache,kv},id,mid))return;
-  stage='BUDGET';await mark(id,mid,'Проверка лимита студии');
+  stage='BUDGET';await mark(id,mid,'Проверка настроек и бюджета');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
   if(!budget.ok){
-   if(budget.reason==='duplicate')return;
+   if(budget.reason==='duplicate'){
+    // A previous reservation is not proof of a provider submission.
+    // Never submit again from this branch; close the visible status.
+    return preflightFail('BUDGET_DUPLICATE');
+   }
    const attempt=Number.isSafeInteger(s.budgetAttempt)&&s.budgetAttempt>=0?s.budgetAttempt:0;
    const delay=budgetRetryDelay(budget.reason,attempt);
    if(delay!==null){
@@ -52,7 +56,12 @@ export default async function(s){
   // After attempting a persisted submission claim, a thrown error is ambiguous.
   // Never restore paid credits on an ambiguous claim; reconciliation is manual.
   stage='CLAIM';if(job.paid)submitted=true;
-  if(!await claimGeneration(id,mid))return fail(id,mid,'CLAIM_CLAIM_REJECTED');
+  if(!await claimGeneration(id,mid)){
+   // If a concurrent reset won, restore a debit only for the already
+   // released preflight reservation. Submitted jobs cannot be refunded here.
+   if(job.paid)try{await releaseGeneration(id,mid);}catch{}
+   return fail(id,mid,'CLAIM_CLAIM_REJECTED');
+  }
   // Trace only safe identifiers, not prompts or user data.
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);

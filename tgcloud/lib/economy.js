@@ -8,7 +8,7 @@ import {paymentRows,starsRows,rubRows,miniAppUrl} from './shopModel.js';
 import {rubSettings} from './rubTelegram.js';
 import {screen} from './ui.js';
 import {section,homeRow,uiButton as btn} from './uiModel.js';
-import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageSafe} from './economyModel.js';
+import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageSafe,unmeteredAdmission} from './economyModel.js';
 const POLICY='economy:policy:v1';
 const key=day=>'economy:day:'+day;
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -20,6 +20,10 @@ async function serialized(fn){
  return result.value;
 }
 export async function reserveBudget(id,mid){
+ // No daily quantity limit in production. Avoid the shared ledger entirely
+ // when no monetary budget is configured. Do not bypass an explicit stop.
+ const current=await economyPolicy();
+ if(unmeteredAdmission(current))return {ok:true,day:'',unmetered:true};
  const result=await withEconomyLock(cache,async()=>{
   const now=Date.now(),day=dayKey(now),p=await economyPolicy();
   const r=reserveGlobal(await kv.get(key(day),{consistent:true}),p,String(id)+':'+String(mid),now);

@@ -14,6 +14,12 @@ export function policy(raw={}){
  raw=raw||{};
  return {cap:int(raw.cap,0,100,25),paused:raw.paused===true,budgetCents:int(raw.budgetCents,0,1000000,0),reserveCents:int(raw.reserveCents,0,100000,0),creditMode:raw.creditMode===true||raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,paidLaunch:raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,starsEnabled:raw.starsEnabled===true,starsTestEnabled:raw.starsTestEnabled!==false,publicAccess:raw.publicAccess===true,publicLaunchVersion:raw.publicLaunchVersion===1?1:0,pilotIds:Array.isArray(raw.pilotIds)?[...new Set(raw.pilotIds.filter(id=>Number.isSafeInteger(id)&&id>0))].slice(0,100):[]};
 }
+// Paid production without an operator-configured budget or emergency stop
+// needs no shared per-day ledger. The per-user job claim still prevents replay.
+export function unmeteredAdmission(settings){
+ const p=policy(settings);
+ return p.creditMode&&!p.paused&&p.cap>0&&p.budgetCents===0;
+}
 export function normalizeLedger(raw,day){return {day,entries:raw?.day===day&&Array.isArray(raw.entries)?raw.entries.slice():[]};}
 export function reserveGlobal(raw,settings,job,now=Date.now()){
  const day=dayKey(now),l=normalizeLedger(raw,day),p=policy(settings);
