@@ -42,7 +42,7 @@ export async function showReferrals(id,mid){
   await reconcileReferralBonuses(id);
   const r=await db.get(REFERRAL_STATS_SQL,{':uid':id});
   const b=await db.get(REFERRAL_BONUS_COUNT_SQL,{':uid':id});
-  return screen(id,section('✦  ПРИГЛАСИ ДРУЗЕЙ','Поделись Нейромагией с друзьями ✨\n\nТвоя персональная ссылка:\n'+referralLink(id)+'\n\n👥 Приглашено: '+(r?.invited||0)+'\n⭐ Совершили покупку: '+(r?.buyers||0)+'\n🎁 Заработано генераций: '+(b?.earned||0)+'\n\nЗа первую подтверждённую покупку каждого нового друга — 1 бесплатная генерация. Бонус начисляется один раз на общий баланс, не сгорает и не обменивается на деньги. Действует обычный суточный лимит. За переходы и повторные покупки бонусов нет.'),referralRows(id),mid);
+  return screen(id,section('✦  ПРИГЛАСИ ДРУЗЕЙ','Поделись Нейромагией с друзьями ✨\n\nТвоя персональная ссылка:\n'+referralLink(id)+'\n\n👥 Приглашено: '+(r?.invited||0)+'\n⭐ Совершили покупку: '+(r?.buyers||0)+'\n🎁 Заработано генераций: '+(b?.earned||0)+'\n\nЗа первую подтверждённую покупку каждого нового друга — 1 бесплатная генерация. Бонус начисляется один раз на общий баланс, не сгорает и не обменивается на деньги. Бонусы можно использовать без суточного лимита. За переходы и повторные покупки бонусов нет.'),referralRows(id),mid);
  }catch{return api.sendMessage({chat_id:id,text:'Реферальный раздел временно недоступен. Попробуй /referral позже.'});}
 }
 export async function showReferralAdmin(id,mid){

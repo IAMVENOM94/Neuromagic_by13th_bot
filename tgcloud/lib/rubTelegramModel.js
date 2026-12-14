@@ -25,7 +25,7 @@ export function rubInvoice(o,config,admin=false){
  const test=o.package_id===ADMIN_TEST_PACKAGE.id;
  if(test&&o.amount_minor!==ADMIN_TEST_PACKAGE.draftRub*100)throw Error('RUB_TEST_PRICE_CHANGED');
  const title=test?'Нейромагия · тестовая генерация':'Нейромагия · '+o.credits+' генераций';
- const spec={chat_id:o.user_id,title,description:test?'Проверка реальной оплаты ЮKassa для администратора. Начисляется 1 генерация.':'Пакет AI-обработки фотографий. До 5 генераций в сутки. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
+ const spec={chat_id:o.user_id,title,description:test?'Проверка реальной оплаты ЮKassa для администратора. Начисляется 1 генерация.':'Пакет AI-обработки фотографий. Без суточного лимита. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
  if(c.receiptMode==='yookassa')Object.assign(spec,{need_email:true,send_email_to_provider:true,provider_data:JSON.stringify({receipt:{items:[{description:title,quantity:'1.00',amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},vat_code:c.vatCode,payment_mode:c.paymentMode,payment_subject:'service'}]}})});
  return spec;
 }

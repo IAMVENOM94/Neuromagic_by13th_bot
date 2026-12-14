@@ -33,7 +33,7 @@ export const CHECKOUT_DENIAL='Продажи пока отключены. Опл
 
 export function invoiceSpec(order){
  if(!order||!validOrderId(order.id)||!Number.isSafeInteger(order.user_id)||order.user_id<=0||!Number.isSafeInteger(order.stars)||order.stars<1||!Number.isSafeInteger(order.credits)||order.credits<1||(packageDefinition(order.package_id)?.credits!==order.credits||!validStarsTestOrder(order)))throw Error('INVALID_INVOICE');
- return {chat_id:order.user_id,title:order.package_id===STARS_TEST_PACKAGE.id?'Нейромагия · тест Stars':'Нейромагия · '+order.credits+' генераций',description:order.package_id===STARS_TEST_PACKAGE.id?'Реальная тестовая покупка: 1 звезда за 1 генерацию. Один раз на Telegram-аккаунт.':'Пакет нейропортретов. До 5 генераций в сутки. Купленные генерации не сгорают.',payload:order.id,currency:'XTR',prices:[{label:'Генерации',amount:order.stars}],start_parameter:'shop',provider_token:''};
+ return {chat_id:order.user_id,title:order.package_id===STARS_TEST_PACKAGE.id?'Нейромагия · тест Stars':'Нейромагия · '+order.credits+' генераций',description:order.package_id===STARS_TEST_PACKAGE.id?'Реальная тестовая покупка: 1 звезда за 1 генерацию. Один раз на Telegram-аккаунт.':'Пакет нейропортретов. Без суточного лимита. Купленные генерации не сгорают.',payload:order.id,currency:'XTR',prices:[{label:'Генерации',amount:order.stars}],start_parameter:'shop',provider_token:''};
 }
 export function canSettle(order,r){
  return !!order&&validOrderId(r?.orderId)&&order.id===r.orderId&&order.user_id===r.userId&&r.currency==='XTR'&&order.stars===r.stars&&order.stars>0&&packageDefinition(order.package_id)?.credits===order.credits&&validStarsTestOrder(order)&&(order.status==='paid'||String(order.status).startsWith('approved:'));

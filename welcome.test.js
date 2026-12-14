@@ -13,10 +13,10 @@ test('welcome gives exactly five credits once, survives normal state transitions
   a=claimAccount(r.account,'welcome'+i).account;
   a=completeAccount(a,'welcome'+i,{fileId:'f'+i,style:'magic',at:now});
  }
- assert.equal(a.testCredits,0);assert.equal(quota(a,now+86400000).remaining,5);
+ assert.equal(a.testCredits,0);assert.equal(quota(a,now+86400000).used,0);
  assert.equal(grantWelcome(normalizeAccount({...a,history:[]})).ok,false);
  assert.equal(reserveAccount(a,'six',now+86400000,true).reason,'no_credits');
- assert.ok(reserveAccount(a,'paid',now+86400000,true,false,1).ok);
+ assert.ok(reserveAccount(a,'paid',now,true,false,1).ok);
 });
 test('existing gifts and history preserved; preflight restores one credit without resetting welcome marker',()=>{
  const old=grantGift({completed:2,history:[{mid:'old',fileId:'f'}]},3,10,'gift1').account;

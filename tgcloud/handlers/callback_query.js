@@ -17,7 +17,7 @@ import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,de
 import {showWallet} from '../lib/wallet.js';
 import {showAdminUsers} from '../lib/adminUsers.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
-import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
+import { account, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -155,10 +155,10 @@ export default async function(q){
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
   try{reservation=await reserveGeneration(id,mid);}
-  catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить суточный лимит. Попробуй ещё раз.');}
+  catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить баланс генераций. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
-   return ack(reservation.reason==='daily_limit'?limitMessage:reservation.reason==='no_credits'?'Бесплатные и купленные генерации закончились. Пополни баланс в тарифах.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
+   return ack(reservation.reason==='no_credits'?'Бесплатные и купленные генерации закончились. Пополни баланс в тарифах.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
   }
   try{
    await ack();

@@ -70,16 +70,16 @@ test('legacy long clarification is preserved across migration and fits Telegram 
 
 import {newAccount,normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,quota,dayKey,nextReset,DAILY_LIMIT,HISTORY_LIMIT} from './tgcloud/lib/accountModel.js';
 const before=Date.parse('2026-12-11T20:59:59Z'),after=Date.parse('2026-12-11T21:00:00Z');
-test('five launches per Moscow calendar day, including legacy unlimited accounts',()=>{
- let a=normalizeAccount({credits:null});
- for(let i=0;i<DAILY_LIMIT;i++){const r=reserveAccount(a,'j'+i,before);assert.ok(r.ok);a=r.account;}
- assert.equal(quota(a,before).remaining,0);
- assert.equal(reserveAccount(a,'six',before).reason,'daily_limit');
- assert.equal(reserveAccount(a,'j0',after).reason,'duplicate');
- assert.equal(quota(a,after).remaining,5);
- assert.equal(quota(reserveAccount(a,'newday',after).account,after).remaining,4);
+test('customer has no daily count limit; balances and duplicate protection determine access',()=>{
+ let a=normalizeAccount({credits:null,daily:{day:dayKey(before),used:5},testCredits:60});
+ for(let i=0;i<60;i++){const r=reserveAccount(a,'j'+i,before,true);assert.ok(r.ok);a=r.account;}
+ assert.equal(a.testCredits,0);assert.equal(quota(a,before).used,65);
+ assert.equal(reserveAccount(a,'empty',before,true).reason,'no_credits');
+ assert.equal(reserveAccount(a,'j0',after,true).reason,'duplicate');
+ assert.ok(reserveAccount(a,'paid',before,true,false,1).ok);
+ assert.equal(quota(a,after).used,0);assert.equal(quota(a,after).limit,null);
+ assert.equal(reserveAccount(a,'newday',after,true).reason,'no_credits');
  assert.equal(nextReset(before),after);assert.equal(dayKey(after),'2026-12-12');
- assert.equal(quota(newAccount(),after).remaining,5);
 });
 test('submission claim is once only, preflight release is idempotent and cannot refund a submitted request',()=>{
  let a=reserveAccount(null,'a',before).account;
@@ -88,25 +88,25 @@ test('submission claim is once only, preflight release is idempotent and cannot 
  assert.equal(releaseAccount(a,'a').ok,false);
  a=reserveAccount(a,'b',before).account;
  const release=releaseAccount(a,'b');assert.ok(release.ok);a=release.account;
- assert.equal(quota(a,before).remaining,4);
+ assert.equal(quota(a,before).used,1);
  assert.equal(releaseAccount(a,'b').ok,false);assert.equal(claimAccount(a,'b').ok,false);
  a=reserveAccount(a,'old',before).account;a=reserveAccount(a,'today',after).account;
- assert.equal(quota(releaseAccount(a,'old').account,after).remaining,4);
+ assert.equal(quota(releaseAccount(a,'old').account,after).used,1);
 });
-test('delivery and history do not debit the daily allowance again',()=>{
+test('delivery and history do not debit credits or count again',()=>{
  let a=reserveAccount(null,'x',before).account;a=claimAccount(a,'x').account;
  const done=completeAccount(a,'x',{fileId:'file',style:'magic',at:1});
- assert.equal(done.completed,1);assert.equal(quota(done,before).remaining,4);
+ assert.equal(done.completed,1);assert.equal(quota(done,before).used,1);
  assert.deepEqual(completeAccount(done,'x',{fileId:'file',style:'magic',at:2}),done);
- const cleared=normalizeAccount({...done,history:[]});assert.equal(cleared.completed,1);assert.equal(quota(cleared,before).remaining,4);
+ const cleared=normalizeAccount({...done,history:[]});assert.equal(cleared.completed,1);assert.equal(quota(cleared,before).used,1);
  assert.equal(completeAccount(cleared,'x',{fileId:'file',style:'magic',at:2}).history.length,0);
  let h=newAccount();for(let i=0;i<30;i++){const t=before+i*86400000;h=reserveAccount(h,String(i),t).account;h=completeAccount(h,String(i),{fileId:'f'+i,style:'fairy',at:t});}
  assert.equal(h.history.length,HISTORY_LIMIT);assert.equal(h.history[0].fileId,'f29');assert.equal(h.completed,30);
 });
-test('admin role requires allowlist and does not change the five-attempt quota',()=>{
+test('admin role requires allowlist and no customer daily cap',()=>{
  assert.deepEqual(adminIds({allowedIds:[1,2]}),[1]);
  assert.deepEqual(adminIds({allowedIds:[1,2],adminIds:[2,3]}),[2]);
- assert.equal(quota(newAccount(),before).limit,5);
+ assert.equal(quota(newAccount(),before).limit,null);
 });
 
 import {grantTestCredits} from './tgcloud/lib/accountModel.js';
@@ -129,13 +129,13 @@ test('estimated budget is conservative and missing usage is not zero',()=>{
  assert.equal(extractUsage({}).image,null);assert.equal(extractUsage({usage:{input_tokens:1}}).base.total,null);
  assert.ok(PACKAGES.every(p=>p.stars===null));
 });
-test('optional test credits do not bypass five daily generations',()=>{
+test('gift credits may all be used in a single day',()=>{
  let a=grantTestCredits(null,10);assert.equal(a.testCredits,10);
  assert.equal(reserveAccount(null,'none',before,true).reason,'no_credits');
  a=reserveAccount(a,'a',before,true).account;assert.equal(a.testCredits,9);
  a=releaseAccount(a,'a').account;assert.equal(a.testCredits,10);
  for(let i=0;i<5;i++)a=reserveAccount(a,'paid'+i,before,true).account;
- assert.equal(a.testCredits,5);assert.equal(reserveAccount(a,'six',before,true).reason,'daily_limit');
+ assert.equal(a.testCredits,5);const sixth=reserveAccount(a,'six',before,true);assert.ok(sixth.ok);assert.equal(sixth.account.testCredits,4);
  assert.equal(reserveAccount(null,'free',before).account.testCredits,0);
 });
 
@@ -164,14 +164,14 @@ test('unexpected successful payment is quarantined, never grants credits',()=>{
 });
 
 import {parseGift,grantGift} from './tgcloud/lib/accountModel.js';
-test('admin bypasses individual daily quota and credit debit only when role is supplied',()=>{
+test('admin bypasses credit debit only when role is supplied',()=>{
  let a=grantTestCredits(null,3);
  for(let i=0;i<5;i++)a=reserveAccount(a,'normal'+i,before).account;
- assert.equal(reserveAccount(a,'six',before,true).reason,'daily_limit');
+ assert.ok(reserveAccount(a,'six',before,true).ok);
  for(let i=0;i<8;i++){const r=reserveAccount(a,'admin'+i,before,true,true);assert.ok(r.ok);a=r.account;}
- assert.equal(a.testCredits,3);assert.equal(quota(a,before).remaining,0);
+ assert.equal(a.testCredits,3);assert.equal(quota(a,before).used,5);
  const released=releaseAccount(a,'admin0').account;
- assert.equal(released.testCredits,3);assert.equal(quota(released,before).remaining,0);
+ assert.equal(released.testCredits,3);assert.equal(quota(released,before).used,5);
  assert.equal(reserveAccount(released,'admin1',before,true,true).reason,'duplicate');
  assert.ok(reserveAccount(null,'adminempty',before,true,true).ok);
 });
@@ -241,4 +241,15 @@ test('mafia framing protects both hands across presets and intensity levels with
  for(const style of Object.keys(styles).filter(s=>s!=='mafia')){
   assert.doesNotMatch(buildPrompt(style),/MAFIA COMPOSITION AND HAND ANATOMY/);
  }
+});
+
+test('paid production does not inherit the 25 or 100 job limits; pause and budget still work',()=>{
+ const p={cap:25,creditMode:true};let l;
+ for(let i=0;i<125;i++){const r=reserveGlobal(l,p,'paid'+i,before);assert.ok(r.ok);l=r.ledger;}
+ assert.equal(summarize(l,dayKey(before)).requests,125);
+ assert.equal(reserveGlobal(l,p,'paid0',before).reason,'duplicate');
+ assert.equal(reserveGlobal(l,{...p,paused:true},'extra',before).reason,'paused');
+ assert.equal(reserveGlobal(l,{...p,cap:0},'extra',before).reason,'global_cap');
+ const a=settleGlobal(l,dayKey(before),'paid0',{status:'completed'});assert.ok(a.ok);
+ assert.equal(summarize(a.ledger,dayKey(before)).requests,125);
 });

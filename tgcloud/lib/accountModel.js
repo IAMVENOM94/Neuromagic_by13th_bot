@@ -1,7 +1,8 @@
-// Daily generation quota (independent of spendable credits). Moscow time is UTC+03:00 year-round.
+// Daily counters are statistics only; credits determine customer access. Moscow time is UTC+03:00 year-round.
 export const HISTORY_LIMIT=20;
 export const JOB_LIMIT=100;
-export const DAILY_LIMIT=5;
+// Deprecated compatibility constant: there is no per-user daily generation cap.
+export const DAILY_LIMIT=null;
 export const WELCOME_CREDITS=5;
 const DAY=86400000, OFFSET=10800000;
 export function dayKey(now=Date.now()){return new Date(now+OFFSET).toISOString().slice(0,10);}
@@ -10,12 +11,12 @@ export const newAccount=()=>({started:0,completed:0,jobs:[],history:[],daily:{da
 export function normalizeAccount(raw){
  const a=raw&&typeof raw==='object'?raw:newAccount();
  const d=a.daily;
- return {welcomeGranted:a.welcomeGranted===true,gifts:Array.isArray(a.gifts)?a.gifts.slice(0,200):[],testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?Math.min(d.used,DAILY_LIMIT):0}};
+ return {welcomeGranted:a.welcomeGranted===true,gifts:Array.isArray(a.gifts)?a.gifts.slice(0,200):[],testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?d.used:0}};
 }
 export function quota(raw,now=Date.now()){
  const a=normalizeAccount(raw),day=dayKey(now);
  const used=a.daily.day===day?a.daily.used:0;
- return {day,used,remaining:DAILY_LIMIT-used,limit:DAILY_LIMIT,resetAt:nextReset(now)};
+ return {day,used,remaining:null,limit:null,resetAt:nextReset(now)};
 }
 export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false,paidAvailable=0){
  const a=normalizeAccount(raw);mid=String(mid);
@@ -24,7 +25,6 @@ export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=fal
  const needsCredit=!admin&&creditMode;
  const debit=needsCredit&&a.testCredits>0;
  const paid=needsCredit&&!debit&&Number.isSafeInteger(paidAvailable)&&paidAvailable>0;
- if(!admin&&q.remaining===0)return {ok:false,reason:'daily_limit',account:a};
  if(needsCredit&&!debit&&!paid)return {ok:false,reason:'no_credits',account:a};
  if(debit)a.testCredits--;
  if(!admin)a.daily={day:q.day,used:q.used+1};
@@ -40,7 +40,7 @@ export function claimAccount(raw,mid){
  return {ok:true,account:a};
 }
 // Only the still-reserved (not submitted) job can be released. Old-day releases
-// never change a new day's allowance. A duplicate release is a no-op.
+// never change a new day's statistics. A duplicate release is a no-op.
 export function releaseAccount(raw,mid){
  const a=normalizeAccount(raw);mid=String(mid);
  const j=a.jobs.find(x=>x.mid===mid);

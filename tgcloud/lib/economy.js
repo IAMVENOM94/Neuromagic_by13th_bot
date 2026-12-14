@@ -69,7 +69,7 @@ export async function starsLaunchCommand(id,text){
 }
 export async function showEconomy(id){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
- const p=await economyPolicy();return send(id,(p.paused?'⏸ Новые генерации приостановлены.':'🟢 Генерация разрешена.')+'\nStars: '+(p.starsEnabled?(p.publicAccess?'публичные продажи':'пилот'):'выключены')+'\nТест 1 ⭐: '+(p.starsTestEnabled?'включён':'выключен')+'\nКредиты: '+(p.creditMode?'включены':'бесплатный тест')+'\nЛимит студии: '+p.cap+' в сутки.\n\n/launch_stars pilot — платный тест\n/launch_stars public — открыть всем\n/pause_stars — закрыть новые счета\n/economy_starstest off — закрыть тест 1 ⭐\n/economy_starstest on — открыть тест');
+ const p=await economyPolicy();return send(id,(p.paused?'⏸ Новые генерации приостановлены.':'🟢 Генерация разрешена.')+'\nStars: '+(p.starsEnabled?(p.publicAccess?'публичные продажи':'пилот'):'выключены')+'\nТест 1 ⭐: '+(p.starsTestEnabled?'включён':'выключен')+'\nКредиты: '+(p.creditMode?'включены':'бесплатный тест')+'\nСуточный лимит: '+(p.cap===0?'аварийный стоп':p.creditMode?'отключён':p.cap+' в бесплатном тесте')+'.\nБюджет API: '+(p.budgetCents>0?p.budgetCents+' центов в сутки':'не задан')+'.\n\n/launch_stars pilot — платный тест\n/launch_stars public — открыть всем\n/pause_stars — закрыть новые счета\n/economy_starstest off — закрыть тест 1 ⭐\n/economy_starstest on — открыть тест');
 }
 export async function economyCommand(id,text){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');

@@ -14,12 +14,13 @@ export function policy(raw={}){
  raw=raw||{};
  return {cap:int(raw.cap,0,100,25),paused:raw.paused===true,budgetCents:int(raw.budgetCents,0,1000000,0),reserveCents:int(raw.reserveCents,0,100000,0),creditMode:raw.creditMode===true||raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,paidLaunch:raw.paidLaunch===true||raw.starsEnabled===true||raw.publicAccess===true,starsEnabled:raw.starsEnabled===true,starsTestEnabled:raw.starsTestEnabled!==false,publicAccess:raw.publicAccess===true,publicLaunchVersion:raw.publicLaunchVersion===1?1:0,pilotIds:Array.isArray(raw.pilotIds)?[...new Set(raw.pilotIds.filter(id=>Number.isSafeInteger(id)&&id>0))].slice(0,100):[]};
 }
-export function normalizeLedger(raw,day){return {day,entries:raw?.day===day&&Array.isArray(raw.entries)?raw.entries.slice(0,100):[]};}
+export function normalizeLedger(raw,day){return {day,entries:raw?.day===day&&Array.isArray(raw.entries)?raw.entries.slice():[]};}
 export function reserveGlobal(raw,settings,job,now=Date.now()){
  const day=dayKey(now),l=normalizeLedger(raw,day),p=policy(settings);
  if(l.entries.some(e=>e.job===job))return {ok:false,reason:'duplicate',ledger:l};
  if(p.paused)return {ok:false,reason:'paused',ledger:l};
- if(l.entries.length>=p.cap)return {ok:false,reason:'global_cap',ledger:l};
+ // The old count cap applies only in legacy free-test mode. A deliberate zero remains an emergency stop.
+ if(p.cap===0||(!p.creditMode&&l.entries.length>=p.cap))return {ok:false,reason:'global_cap',ledger:l};
  const estimated=l.entries.reduce((n,e)=>n+(e.reserveCents||0),0);
  if(p.budgetCents>0&&(!p.reserveCents||estimated+p.reserveCents>p.budgetCents))return {ok:false,reason:'estimated_budget',ledger:l};
  l.entries.push({job,reserveCents:p.reserveCents,status:'reserved'});

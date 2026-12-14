@@ -17,7 +17,7 @@ export function userBalanceText(uid,raw,paid,admin=false,now=Date.now()){
  const title='ID: '+uid+(admin?' · 👑 Админ':'');
  if(raw===undefined)return title+'\n⚠️ Бесплатный баланс временно недоступен\n💎 Купленные + бонусные: '+(Number.isSafeInteger(paid)&&paid>=0?paid:'—');
  const a=normalizeAccount(raw),b=balanceSummary(a,paid,admin,now);
- return title+'\n🎁 '+b.free+'  ·  💎 '+(b.paid??'—')+'  ·  Всего: '+(b.total??'—')+'\nСегодня: '+(admin?'без лимита':(b.today??'—')+' из '+b.limit)+'  ·  Готово: '+a.completed;
+ return title+'\n🎁 '+b.free+'  ·  💎 '+(b.paid??'—')+'  ·  Всего: '+(b.total??'—')+'\nДоступно: '+(admin?'без лимита':(b.total??'—'))+'  ·  Готово: '+a.completed;
 }
 export function usersPageRows(page,pages){
  const nav=[];

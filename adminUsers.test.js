@@ -18,7 +18,7 @@ test('admin directory includes registered, historical buyers and configured user
 test('directory shows true wallet total and quota, handles storage failure, and exposes commands only to admins',()=>{
  const now=Date.UTC(2026,11,14,10);
  assert.match(userBalanceText(11,{testCredits:4,completed:1},3,false,now),/Всего: 7/);
- assert.match(userBalanceText(11,{testCredits:4,completed:1},3,false,now),/Сегодня: 5 из 5/);
+ assert.match(userBalanceText(11,{testCredits:4,completed:1},3,false,now),/Доступно: 7/);
  assert.match(userBalanceText(11,{},0,true,now),/без лимита/);
  assert.match(userBalanceText(11,undefined,3),/временно недоступен/);
  assert.deepEqual(pageInfo(99,9),{page:1,pages:2,offset:8});
