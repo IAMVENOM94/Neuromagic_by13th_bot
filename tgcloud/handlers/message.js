@@ -17,7 +17,7 @@ import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,show
 import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
-import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, ensureWelcome } from '../lib/accounts.js';
+import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
 import {newPhotoDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
@@ -26,7 +26,7 @@ export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private'||!m.from||m.from.id!==m.chat.id)return;
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
- if(!m.successful_payment){await registerReferral(m.chat.id,normalized);await ensureWelcome(m.chat.id).catch(()=>false);}
+ if(!m.successful_payment){await registerReferral(m.chat.id,normalized);if(normalized!=='/bonus')await tryWelcome(m.chat.id);}
  const result=await handleMessage(normalized===m.text?m:{...m,text:normalized});
  if(disposableCommand(m))await deleteUiMessage(m.chat.id,m.message_id);
  return result;
@@ -37,6 +37,7 @@ async function handleMessage(m) {
  if(m.successful_payment)return recordReceipt(m);
  if(await bannerInput(m))return;
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
+ if(m.text==='/bonus')return showWelcome(id);
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);

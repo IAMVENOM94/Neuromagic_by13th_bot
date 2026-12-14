@@ -15,7 +15,7 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
-import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, ensureWelcome } from '../lib/accounts.js';
+import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -23,7 +23,8 @@ export default async function(q){
  if(q.from?.id!==id)return ack('Нет доступа');
  const screenId=q.message.message_id;
  await registerReferral(id);
- await ensureWelcome(id).catch(()=>false);
+ if(q.data!=='welcome_bonus')await tryWelcome(id);
+ if(q.data==='welcome_bonus'){await ack();return showWelcome(id);}
  if(String(q.data||'').startsWith('stars_buy:')){await ack();return issueInvoice(id,q.data.slice(10),q.id);}
  if(publicAction(q.data)){
   await ack();

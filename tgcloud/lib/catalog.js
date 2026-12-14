@@ -6,13 +6,13 @@ import {packageDefinition,starsLabel} from './paymentModel.js';
 import {economyPolicy} from './economy.js';
 import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
-import {account,isAdmin,balanceText,ensureWelcome} from './accounts.js';
+import {account,isAdmin,balanceText,tryWelcome} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
 import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
- await ensureWelcome(id).catch(()=>false);
+ await tryWelcome(id);
  const [a,admin,policy]=await Promise.all([account(id),isAdmin(id),economyPolicy()]);
  const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'🎁 Бесплатные и подарочные: '+a.testCredits+'\nСуточный лимит (остаток): '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;

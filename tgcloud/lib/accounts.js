@@ -1,5 +1,6 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
+import {grantWelcomeStored} from './welcomeStore.js';
 import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
@@ -19,13 +20,30 @@ async function mutate(id,fn){
   return next;
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
 }
-export async function ensureWelcome(id){
- if(!Number.isSafeInteger(id)||id<=0||!await studioAccess(id)||await isAdmin(id))return false;
- if((await account(id)).welcomeGranted)return false;
- let granted=false;
- await mutate(id,a=>{const r=grantWelcome(a);granted=r.ok;return r.ok?r.account:null;});
- if(granted)try{await api.sendMessage({chat_id:id,text:'🎁 Добро пожаловать! Тебе начислено '+WELCOME_CREDITS+' бесплатных генераций. Попробуй любой стиль или свой запрос. Бонус выдаётся один раз и не сгорает.'});}catch{}
- return granted;
+export async function ensureWelcome(id,{force=false,notify=true}={}){
+ if(!Number.isSafeInteger(id)||id<=0)return false;
+ const seen='welcome:confirmed:v2:'+id;
+ if(!force&&await cache.get(seen))return false;
+ const cfg=await kv.get('private:config');
+ if(adminIds(cfg).includes(id)||!await studioAccess(id))return false;
+ const result=await grantWelcomeStored({kv,cache},key(id),'account:mutex:'+id);
+ try{await cache.set(seen,'1',{ttl:86400});}catch{}
+ if(result.granted&&notify)try{await api.sendMessage({chat_id:id,text:'🎁 Добро пожаловать! Тебе начислено '+WELCOME_CREDITS+' бесплатных генераций. Бонус выдаётся один раз и не сгорает. /bonus — проверить.'});}catch{}
+ return result.granted;
+}
+export async function tryWelcome(id){
+ try{return await ensureWelcome(id);}
+ catch(e){console.warn('Welcome grant failed',String(e?.type||e?.message||'UNKNOWN').slice(0,100));return false;}
+}
+export async function showWelcome(id){
+ try{
+  if(await isAdmin(id))return api.sendMessage({chat_id:id,text:'👑 У администратора генерации бесплатны без личного лимита; отдельные 5 приветственных кредитов не требуются.'});
+  await ensureWelcome(id,{force:true,notify:false});
+  const a=await account(id);
+  if(!a.welcomeGranted)return api.sendMessage({chat_id:id,text:'Приветственный бонус пока не подтверждён. Попробуй /bonus ещё раз.'});
+  const q=quota(a);
+  return api.sendMessage({chat_id:id,text:'🎁 Приветственные 5 генераций начислены один раз.\nБесплатные и подарочные на текущий момент: '+a.testCredits+'\nСуточный лимит (остаток): '+q.remaining+' из '+q.limit+'\nНеиспользованные кредиты не сгорают.',reply_markup:{inline_keyboard:[[{text:'🖼 Создать портрет',callback_data:'create'}],[{text:'👤 Кабинет',callback_data:'profile'}]]}});
+ }catch(e){const code=String(e?.type||e?.message||'UNKNOWN');console.warn('Welcome status failed',code.slice(0,100));return api.sendMessage({chat_id:id,text:'Не удалось подтвердить бонус. Попробуй /bonus ещё раз. Код: '+(/^[A-Z_]{1,60}$/.test(code)?code:'WELCOME_STORAGE')});}
 }
 export async function reserveGeneration(id,mid){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
@@ -53,7 +71,7 @@ const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_mark
 export async function showProfile(id,mid){
  const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
  const rows=[[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Лимит','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
- rows.push([btn('🎁 Пригласить друзей','referral')]);
+ rows.push([btn('🎁 Проверить бонус','welcome_bonus'),btn('🎁 Пригласить друзей','referral')]);
  if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push(homeRow());

@@ -1,6 +1,6 @@
 import { api, kv, cache } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
-import { account, balanceText, isAdmin, ensureWelcome } from './accounts.js';
+import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
 import { economyPolicy,studioAccess } from './economy.js';
 import {paidBalance} from './wallet.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS } from './styles.js';
@@ -42,7 +42,7 @@ export async function confirm(id,s,styleName,forceNew=false){
  const details=normalizeDetails(s.details);
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
  const mid=s.messageId;
- await ensureWelcome(id).catch(()=>false);
+ await tryWelcome(id);
  const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
  const paid=economy.creditMode&&!admin?await paidBalance(id).catch(()=>null):0;
  const rows=[

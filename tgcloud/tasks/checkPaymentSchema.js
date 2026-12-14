@@ -1,5 +1,6 @@
 import {db,kv,cache} from 'sdk';
 import {activateProductionStars} from '../lib/economy.js';
+import {grantWelcomeStored} from '../lib/welcomeStore.js';
 import {reconcileReferralBonuses} from '../lib/referrals.js';
 import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
 export default async function(){
@@ -30,6 +31,14 @@ export default async function(){
  const referrals=await db.get('SELECT count(*) AS n FROM referral_users');
  if(!Number.isSafeInteger(referrals?.n))throw Error('REFERRAL_SCHEMA_UNAVAILABLE');
  await reconcileReferralBonuses();
+ const welcomeKey='smoke:welcome:'+Date.now()+':'+Math.floor(Math.random()*1000000);
+ const welcomeLock=welcomeKey+':lock';
+ try{
+  const first=await grantWelcomeStored({kv,cache},welcomeKey,welcomeLock);
+  if(!first.granted||first.account.testCredits!==5)throw Error('WELCOME_SMOKE_GRANT');
+  const second=await grantWelcomeStored({kv,cache},welcomeKey,welcomeLock);
+  if(second.granted||second.account.testCredits!==5||!second.account.welcomeGranted)throw Error('WELCOME_SMOKE_REPLAY');
+ }finally{try{await kv.delete(welcomeKey);}finally{await cache.delete(welcomeLock);}}
  const stars=await activateProductionStars();
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,stars};
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,stars};
 }
