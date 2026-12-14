@@ -49,14 +49,14 @@ export async function showProfile(id,mid){
  if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push(homeRow());
- return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Оплаченные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
+ return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Купленные + бонусные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
 }
 export async function showBalance(id,mid){
  const a=await account(id),q=quota(a),p=await economyPolicy();
  if(await isAdmin(id))return screen(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')],homeRow()],mid);
  const paid=await paidBalance(id).catch(()=>null);
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return screen(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nОплаченные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nКупленные и бонусные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 export async function showHistory(id,mid){
  const a=await account(id);

@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {REFERRAL_BONUS_SQL,REFERRAL_BONUS_COUNT_SQL} from './tgcloud/lib/referralModel.js';
+import {BALANCE_SQL,DEBIT_SQL,RESTORE_SQL} from './tgcloud/lib/walletSql.js';
+test('referral generation is credited once only after a verified and actually credited Stars payment; usable and restorable',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE referral_users(user_id INTEGER PRIMARY KEY,referrer_id INTEGER,created_at INTEGER); CREATE TABLE payment_receipts(charge_id TEXT PRIMARY KEY,order_id TEXT,user_id INTEGER,status TEXT,currency TEXT,stars INTEGER,credits INTEGER,received_at INTEGER); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id INTEGER,kind TEXT,delta INTEGER,source TEXT,reference TEXT,created_at INTEGER); INSERT INTO referral_users VALUES(100,0,1),(200,100,10),(300,100,10),(400,100,10),(500,500,10),(600,999,10),(700,100,10);");
+ const grant=(buyer=0,inviter=0)=>Number(db.prepare(REFERRAL_BONUS_SQL).run({buyer,inviter,now:100}).changes);
+ const balance=uid=>db.prepare(BALANCE_SQL).get({uid}).balance;
+ const payment=(uid,order,charge,status='verified',currency='XTR',at=20,credited=true)=>{
+  db.prepare('INSERT INTO payment_receipts VALUES(?,?,?,?,?,?,?,?)').run(charge,order,uid,status,currency,120,5,at);
+  if(credited)db.prepare('INSERT INTO wallet_events VALUES(?,?,?,?,?,?,?)').run('purchase:stars:'+order,uid,'purchase',5,'stars',charge,at);
+ };
+ assert.equal(grant(200),0);
+ payment(200,'a','ca','received');assert.equal(grant(200),0);
+ db.exec("UPDATE payment_receipts SET status='verified' WHERE charge_id='ca'");
+ assert.equal(grant(200),1);assert.equal(balance(100),1);assert.equal(balance(200),5);
+ assert.equal(grant(200),0);
+ payment(200,'b','cb');assert.equal(grant(200),0);
+ payment(300,'c','cc','verified','XTR',20,false);assert.equal(grant(300),0);
+ payment(400,'d','cd','verified','USD');payment(500,'e','ce');payment(600,'f','cf');payment(700,'g','cg','verified','XTR',5);
+ assert.equal(grant(),0);
+ db.exec("INSERT INTO wallet_events VALUES('purchase:stars:c',300,'purchase',5,'stars','cc',20)");
+ assert.equal(grant(0,100),1);assert.equal(grant(),0);assert.equal(balance(100),2);
+ assert.equal(db.prepare(REFERRAL_BONUS_COUNT_SQL).get({uid:100}).earned,2);
+ assert.equal(Number(db.prepare(DEBIT_SQL).run({id:'debit:100:j',uid:100,job:'100:j',now:101}).changes),1);
+ assert.equal(balance(100),1);
+ assert.equal(Number(db.prepare(RESTORE_SQL).run({id:'restore:100:j',debit:'debit:100:j',uid:100,now:102}).changes),1);
+ assert.equal(balance(100),2);
+ assert.equal(db.prepare(REFERRAL_BONUS_COUNT_SQL).get({uid:100}).earned,2);
+ db.close();
+});

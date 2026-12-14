@@ -7,6 +7,7 @@ import {PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {adminIds} from './accountModel.js';
 import {economyPolicy} from './economy.js';
 import {canBuyStars} from './launchModel.js';
+import {awardReferralBonus} from './referrals.js';
 import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle} from './paymentModel.js';
 import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -67,6 +68,9 @@ async function settleStored(r){
  }
  await db.run(MARK_PAID_SQL,params);
  await db.run(MARK_RECEIPT_SQL,params);
+ // Referral credit is separate from the buyer's payment. A transient failure
+ // is recovered by the referral screen, admin reconciliation or deployment check.
+ try{await awardReferralBonus(r.user_id);}catch{}
  return existing&&r.status==='verified'?'already':'credited';
 }
 export async function recordReceipt(m){

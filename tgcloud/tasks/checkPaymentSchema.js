@@ -1,5 +1,6 @@
 import {db,kv,cache} from 'sdk';
 import {activateProductionStars} from '../lib/economy.js';
+import {reconcileReferralBonuses} from '../lib/referrals.js';
 import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
 export default async function(){
  const o=await db.get('SELECT count(*) AS n FROM payment_orders');
@@ -28,6 +29,7 @@ export default async function(){
  if(!Number.isSafeInteger(archive?.n))throw Error('ARCHIVE_SCHEMA_UNAVAILABLE');
  const referrals=await db.get('SELECT count(*) AS n FROM referral_users');
  if(!Number.isSafeInteger(referrals?.n))throw Error('REFERRAL_SCHEMA_UNAVAILABLE');
+ await reconcileReferralBonuses();
  const stars=await activateProductionStars();
  return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,stars};
 }
