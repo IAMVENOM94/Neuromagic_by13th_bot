@@ -6,11 +6,11 @@ const common=[
 const member=[
  ['photo','Работа с фото'],['profile','Личный кабинет'],['history','Мои работы'],
  ['balance','Остаток генераций'],['wallet','Оплаченный баланс'],['status','Статус обработки'],
- ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['id','Мой Telegram ID']
+ ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['referral','Пригласить друзей'],['id','Мой Telegram ID']
 ];
 const admin=[
  ['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
- ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
+ ['admin_orders','Заявки пользователей'],['referral_admin','Реферальная статистика'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));
 export function commandsFor(role){
@@ -24,7 +24,7 @@ export function commandText(role){
 }
 // Only exact navigation/control commands; never remove messages with payment
 // evidence, source photos, free-form prompts, support tickets or admin arguments.
-const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','profile','history','balance','limit','wallet','id','admin','admin_orders','payments','status','diagnose','cancel']);
+const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','profile','history','balance','limit','wallet','id','admin','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
 export function disposableCommand(message){
  if(!message||message.chat?.type!=='private'||message.photo||message.document||message.successful_payment||!Number.isSafeInteger(message.message_id))return false;
  const match=/^\/([a-z_]+)(?:@Neuromagic_by13th_bot)?$/i.exec(String(message.text||''));

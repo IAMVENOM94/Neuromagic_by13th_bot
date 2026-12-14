@@ -26,6 +26,8 @@ export default async function(){
  }finally{try{await kv.delete(key);}finally{await cache.delete(key);}}
  const archive=await db.get('SELECT count(*) AS n FROM archive_items');
  if(!Number.isSafeInteger(archive?.n))throw Error('ARCHIVE_SCHEMA_UNAVAILABLE');
+ const referrals=await db.get('SELECT count(*) AS n FROM referral_users');
+ if(!Number.isSafeInteger(referrals?.n))throw Error('REFERRAL_SCHEMA_UNAVAILABLE');
  const stars=await activateProductionStars();
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,stars};
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,stars};
 }

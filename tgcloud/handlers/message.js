@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import {commandRole,syncCommands} from '../lib/commands.js';
 import {commandText,disposableCommand} from '../lib/commandModel.js';
 import {deleteUiMessage} from '../lib/chatCleanup.js';
@@ -21,8 +22,9 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
- if(m.chat?.type!=='private'||!m.from)return;
+ if(m.chat?.type!=='private'||!m.from||m.from.id!==m.chat.id)return;
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
+ if(!m.successful_payment)await registerReferral(m.chat.id,normalized);
  const result=await handleMessage(normalized===m.text?m:{...m,text:normalized});
  if(disposableCommand(m))await deleteUiMessage(m.chat.id,m.message_id);
  return result;
@@ -35,7 +37,7 @@ async function handleMessage(m) {
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);
- if (m.text === '/start' || m.text === '/menu' || m.text === '/help' || m.text === '/commands'){
+ if (/^\/start(?:\s+[A-Za-z0-9_-]{1,64})?$/.test(m.text||'') || m.text === '/menu' || m.text === '/help' || m.text === '/commands'){
   const role=await commandRole(id);
   await syncCommands(id,role,m.text==='/commands');
   if(m.text==='/commands')return screen(id,commandText(role),[homeRow()]);
@@ -54,6 +56,8 @@ async function handleMessage(m) {
  if(m.text==='/delete_files')return deletionPrompt(id);
  if(m.text==='/archive_retry')return retryArchive(id);
  if(m.text==='/profile')return showProfile(id);
+ if(m.text==='/referral')return showReferrals(id);
+ if(m.text==='/referral_admin')return showReferralAdmin(id);
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);

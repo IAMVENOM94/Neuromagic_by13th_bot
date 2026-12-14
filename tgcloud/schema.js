@@ -39,3 +39,8 @@ export const orderRequests=table('order_requests',{
 export const archiveItems=table('archive_items',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),mid:text('mid').notNull(),kind:text('kind').notNull(),mime:text('mime').notNull(),fileId:text('file_id').notNull(),epoch:text('epoch').notNull(),status:text('status').notNull(),attempts:integer('attempts').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),code:text('code').notNull()
 },t=>({userIdx:index('archive_items_user_idx').on(t.userId)}));
+
+// Referral attribution is independent of payment and generation ledgers.
+export const referralUsers=table('referral_users',{
+ userId:integer('user_id').primaryKey(),referrerId:integer('referrer_id').notNull(),createdAt:integer('created_at').notNull()
+},t=>({referrerIdx:index('referral_users_referrer_idx').on(t.referrerId)}));

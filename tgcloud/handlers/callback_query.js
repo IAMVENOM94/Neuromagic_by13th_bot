@@ -1,4 +1,5 @@
 import { api, cache, tasks, kv } from 'sdk';
+import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
@@ -21,6 +22,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.from?.id!==id)return ack('Нет доступа');
  const screenId=q.message.message_id;
+ await registerReferral(id);
  if(String(q.data||'').startsWith('stars_buy:')){await ack();return issueInvoice(id,q.data.slice(10),q.id);}
  if(publicAction(q.data)){
   await ack();
@@ -55,6 +57,8 @@ export default async function(q){
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
  if(q.data==='profile'){await ack();return showProfile(id,screenId);}
+ if(q.data==='referral'){await ack();return showReferrals(id,screenId);}
+ if(q.data==='referral_admin'){await ack();return showReferralAdmin(id,screenId);}
  if(q.data==='balance'){await ack();return showBalance(id,screenId);}
  if(q.data==='history'){await ack();return showHistory(id,screenId);}
  if(q.data==='admin'){await ack();return showAdmin(id,screenId);}
