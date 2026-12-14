@@ -253,3 +253,21 @@ test('paid production does not inherit the 25 or 100 job limits; pause and budge
  const a=settleGlobal(l,dayKey(before),'paid0',{status:'completed'});assert.ok(a.ok);
  assert.equal(summarize(a.ledger,dayKey(before)).requests,125);
 });
+
+
+test('fantasy and themed portraits remove selfie phones and restore a natural pose by default at every intensity',()=>{
+ for(const style of ['magic','art1','winter','fairy','dark','mafia']){
+  for(const preset of presetList(style)){
+   for(const intensity of ['low','medium','high']){
+    const p=buildPrompt(style,'',preset[0],intensity);
+    assert.match(p,/SELFIE AND MODERN ACCESSORY CLEANUP/);
+    assert.match(p,/Remove smartphones, phone cases/);
+    assert.match(p,/remove the phone completely/);
+    assert.match(p,/Never leave a phone-shaped grip/);
+    assert.match(p,/Preserve facial identity, expression, hair and body proportions/);
+    assert.match(p,/not an explicit compatible user request/);
+   }
+  }
+ }
+ for(const style of ['custom','cinema'])assert.doesNotMatch(buildPrompt(style,'Adjust lighting only'),/SELFIE AND MODERN ACCESSORY CLEANUP/);
+});
