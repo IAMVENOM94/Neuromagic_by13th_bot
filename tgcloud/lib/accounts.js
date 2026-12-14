@@ -1,5 +1,6 @@
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
+import {registerReferral} from './referrals.js';
 import {grantWelcomeStored} from './welcomeStore.js';
 import {balanceLines} from './balanceModel.js';
 import {screen} from './ui.js';
@@ -104,15 +105,13 @@ export function confirmClearHistory(id){return send(id,'Удалить ссыл�
 export async function showAdmin(id,mid){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
- const ids=Array.isArray(cfg.allowedIds)?cfg.allowedIds:[];
- const lines=[];for(const uid of ids.slice(0,20)){const a=await account(uid);lines.push(uid+' — '+balanceText(a,adminIds(cfg).includes(uid))+'; подарков '+a.testCredits+'; готово '+a.completed);}
- return screen(id,'⚙️ Управление студией\n\nЗакрытый тест. Разрешённых аккаунтов: '+ids.length+'\n'+lines.join('\n')+(ids.length>20?'\nПоказаны первые 20.':'')+'\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/gift ID 5 — выдать 5 подарочных генераций. Управление Stars: /economy',[[btn('🎁 Выдать генерации','gift_help')],[btn('📈 Реферальная статистика','referral_admin')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'⚙️ Управление студией\n\nПользователи: 5 генераций в сутки. Админы: без личного лимита и списания кредитов. Общий предохранитель API действует для всех.\n\n/users — пользователи и остатки генераций.\n/gift ID 5 — выдать 5 подарочных генераций. Управление Stars: /economy',[[btn('👥 Пользователи и балансы','admin_users:0')],[btn('🎁 Выдать генерации','gift_help')],[btn('📈 Реферальная статистика','referral_admin')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 
 
 export async function giftHelp(id){
  if(!await isAdmin(id))return send(id,'Нет доступа.');
- return send(id,'🎁 Выдача генераций\n\nКоманда: /gift ID 5\nID — Telegram ID участника из закрытого списка. Количество: 1–1000.\n\nПодарочные генерации не сгорают и не являются оплатой. При включённом режиме кредитов расходуются по одной за запуск. Суточный лимит обычного пользователя остаётся 5. В бесплатном тесте подарки сохраняются. /admin — список участников.');
+ return send(id,'🎁 Выдача генераций\n\nКоманда: /gift ID 5\nID — Telegram ID пользователя. Список: /users. Количество: 1–1000.\n\nПодарочные генерации не сгорают и не являются оплатой. При включённом режиме кредитов расходуются по одной за запуск. Суточный лимит обычного пользователя остаётся 5. В бесплатном тесте подарки сохраняются. /users — список пользователей и балансы.');
 }
 export async function grantCreditsCommand(id,text,messageId){
  const cfg=await kv.get('private:config');
@@ -120,10 +119,11 @@ export async function grantCreditsCommand(id,text,messageId){
  const cmd=parseGift(text);
  if(!cmd||!await studioAccess(cmd.id))return giftHelp(id);
  if(!Number.isSafeInteger(messageId))return send(id,'Не удалось идентифицировать команду.');
+ if(!await registerReferral(cmd.id))return send(id,'Не удалось записать пользователя в реестр. Начисление не выполнено. Повтори команду.');
  let result;
  try{
   await mutate(cmd.id,a=>{result=grantGift(a,cmd.count,id,String(id)+':'+messageId);return result.ok?result.account:null;});
- }catch{return send(id,'Не удалось подтвердить начисление. Проверь баланс участника через /admin перед повтором.');}
+ }catch{return send(id,'Не удалось подтвердить начисление. Проверь баланс участника через /users перед повтором.');}
  if(!result.ok)return send(id,'Эта команда уже учтена. Остаток: '+result.account.testCredits);
  try{await send(cmd.id,'🎁 Тебе подарили '+cmd.count+' генераций! Подарочный баланс: '+result.account.testCredits+'. /balance — подробнее.');}catch{}
  return send(id,'✅ Выдано '+cmd.count+' подарочных генераций участнику '+cmd.id+'\nОстаток: '+result.account.testCredits);

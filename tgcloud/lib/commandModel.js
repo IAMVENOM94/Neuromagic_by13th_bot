@@ -9,7 +9,7 @@ const member=[
  ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['bonus','Проверить 5 бесплатных генераций'],['referral','Пригласить друзей'],['id','Мой Telegram ID']
 ];
 const admin=[
- ['publish_bot','Опубликовать пост в канале: @адрес'],['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
+ ['publish_bot','Опубликовать пост в канале: @адрес'],['admin','Управление студией'],['users','Пользователи и остатки генераций'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
  ['admin_orders','Заявки пользователей'],['referral_admin','Реферальная статистика'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['economy_starstest','Тест Stars: on или off'],['rub_payments','Журнал ЮKassa'],['launch_rub','Включить ЮKassa'],['pause_rub','Приостановить ЮKassa'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));
@@ -24,7 +24,7 @@ export function commandText(role){
 }
 // Only exact navigation/control commands; never remove messages with payment
 // evidence, source photos, free-form prompts, support tickets or admin arguments.
-const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','profile','history','balance','limit','wallet','id','admin','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
+const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','profile','history','balance','limit','wallet','id','admin','users','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
 export function disposableCommand(message){
  if(!message||message.chat?.type!=='private'||message.photo||message.document||message.successful_payment||!Number.isSafeInteger(message.message_id))return false;
  const match=/^\/([a-z_]+)(?:@Neuromagic_by13th_bot)?$/i.exec(String(message.text||''));

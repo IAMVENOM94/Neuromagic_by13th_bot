@@ -15,6 +15,7 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
+import {showAdminUsers} from '../lib/adminUsers.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
 import { account, reserveGeneration, limitMessage, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
@@ -65,6 +66,7 @@ export default async function(q){
  if(q.data==='referral_admin'){await ack();return showReferralAdmin(id,screenId);}
  if(q.data==='balance'){await ack();return showBalance(id,screenId);}
  if(q.data==='history'){await ack();return showHistory(id,screenId);}
+ if(/^admin_users:\d{1,9}$/.test(String(q.data||''))){await ack();return showAdminUsers(id,screenId,Number(q.data.slice(12)));}
  if(q.data==='admin'){await ack();return showAdmin(id,screenId);}
  if(q.data==='history_clear'){await ack();return confirmClearHistory(id);}
  if(q.data==='history_clear_yes'){

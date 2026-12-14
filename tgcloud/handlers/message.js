@@ -13,6 +13,7 @@ import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
+import {showAdminUsers} from '../lib/adminUsers.js';
 import {rubAdmin} from '../lib/rubTelegram.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
 import {miniappCommand} from '../lib/miniappConfig.js';
@@ -67,6 +68,7 @@ async function handleMessage(m) {
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);
+ if(m.text==='/users')return showAdminUsers(id);
  if(m.text==='/admin_orders')return adminRequests(id);
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(/^\/stars_preview\s+/.test(m.text||''))return showInvoicePreview(id,m.text.trim().split(/\s+/)[1]);
