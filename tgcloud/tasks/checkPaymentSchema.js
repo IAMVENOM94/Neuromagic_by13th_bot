@@ -1,5 +1,6 @@
 import {db,kv,cache} from 'sdk';
 import {recoverStarsHistory} from '../lib/payments.js';
+import {STARS_AUDIT_SQL,summarizeStarsAudit} from '../lib/starsAuditModel.js';
 import {activateProductionStars} from '../lib/economy.js';
 import {rubSettings} from '../lib/rubTelegram.js';
 import {grantWelcomeStored} from '../lib/welcomeStore.js';
@@ -44,5 +45,6 @@ export default async function(){
  const stars=await activateProductionStars();
  let starsRecovery;
  try{starsRecovery=await recoverStarsHistory();}catch{starsRecovery={apiReady:false};}
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
+ const starsAudit=summarizeStarsAudit(await db.all(STARS_AUDIT_SQL));
+ return {starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }
