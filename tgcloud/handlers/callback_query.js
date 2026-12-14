@@ -4,8 +4,8 @@ import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, rem
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark } from '../lib/generation.js';
-import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
-import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases} from '../lib/payments.js';
+import { showEconomy, showShop, showStarsShop, showRubShop, economyPolicy } from '../lib/economy.js';
+import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
@@ -23,6 +23,8 @@ export default async function(q){
  if(publicAction(q.data)){
   await ack();
   if(q.data==='shop')return showShop(id,screenId);
+  if(q.data==='shop_stars')return showStarsShop(id,screenId);
+  if(q.data==='shop_rub')return showRubShop(id,screenId);
   if(q.data==='styles')return publicStyles(id,screenId);
   if(q.data==='about')return publicAbout(id,screenId);
   if(q.data==='support')return paySupport(id);
@@ -47,6 +49,7 @@ export default async function(q){
  if(q.data==='wallet'){await ack();try{return await showWallet(id,screenId);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(q.data==='gift_help'){await ack();return giftHelp(id);}
  if(q.data==='admin_orders'){await ack();return adminRequests(id,screenId);}
+ if(q.data==='stars_previews'){await ack();return showStarsPreviews(id,screenId);}
  if(q.data==='payments'){await ack();return showPayments(id);}
  if(q.data==='economy'){await ack();return showEconomy(id);}
  if(q.data==='profile'){await ack();return showProfile(id,screenId);}

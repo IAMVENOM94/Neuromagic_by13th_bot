@@ -33,5 +33,5 @@ export function publicAbout(id,mid){
 export function showPackage(id,key,mid){
  const p=packageDefinition(key);
  if(!p)return screen(id,'Этот пакет пока не доступен за Stars.',publicRows(),mid);
- return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(LIVE_SALES?'Оплата Telegram Stars.':'Цена предварительная. Списание Stars отключено.')),[[btn(LIVE_SALES?'⭐ Оплатить Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop'),btn('🛟 Помощь','support')],homeRow()],mid);
+ return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(LIVE_SALES?'Оплата Telegram Stars.':'Цена предварительная. Списание Stars отключено.')),[[btn(LIVE_SALES?'⭐ Оплатить Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
 }

@@ -1,0 +1,31 @@
+services:
+  miniapp:
+    build:
+      context: ..
+      dockerfile: storefront/Dockerfile
+    command: ["node", "storefront/miniapp.mjs"]
+    restart: unless-stopped
+    environment:
+      MINIAPP_ORIGIN: https://${MINIAPP_DOMAIN:?Set MINIAPP_DOMAIN}
+      MINIAPP_DB: /data/miniapp.sqlite
+      TELEGRAM_BOT_ID: ${TELEGRAM_BOT_ID:?Set TELEGRAM_BOT_ID}
+    volumes:
+      - miniapp_db:/data
+    expose:
+      - "8787"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      MINIAPP_DOMAIN: ${MINIAPP_DOMAIN:?Set MINIAPP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.miniapp:/etc/caddy/Caddyfile:ro
+      - miniapp_caddy:/data
+      - miniapp_caddy_config:/config
+volumes:
+  miniapp_db:
+  miniapp_caddy:
+  miniapp_caddy_config:

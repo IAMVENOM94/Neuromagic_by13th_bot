@@ -1,0 +1,11 @@
+'use strict';
+const web=window.Telegram?.WebApp,initData=web?.initData||'';
+web?.ready();web?.expand();
+const $=id=>document.getElementById(id),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(n);
+let selected=null,requestKey=null,authenticated=false,busy=false;
+const status=text=>{$('status').textContent=text;};
+function choose(p){selected=p;requestKey=null;for(const b of $('plans').children)b.setAttribute('aria-checked',String(b.dataset.id===p.id));$('amount').textContent=rub(p.price);$('credits').textContent=p.credits+' генераций';$('draft').disabled=!authenticated||busy;}
+async function post(path,data={}){const r=await fetch('/api/miniapp/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData,...data})});const json=await r.json();if(!r.ok)throw Error(json.error);return json;}
+async function init(){try{const r=await fetch('/api/miniapp/catalog');if(!r.ok)throw Error('catalog');const {catalog}=await r.json();for(const p of catalog){const b=document.createElement('button');b.type='button';b.className='plan';b.dataset.id=p.id;b.setAttribute('role','radio');b.setAttribute('aria-checked','false');const name=document.createElement('b'),price=document.createElement('strong'),count=document.createElement('span');name.textContent=p.id.toUpperCase();price.textContent=rub(p.price);count.textContent=p.credits+' генераций';b.append(name,price,count);b.onclick=()=>choose(p);$('plans').append(b);}if(catalog.length)choose(catalog[0]);if(initData){try{await post('session');authenticated=true;status('Аккаунт Telegram подтверждён. Можно создать тестовый заказ.');}catch{status('Не удалось подтвердить аккаунт. Открой приложение заново из бота.');}}else status('Предпросмотр. Для создания тестового заказа открой приложение из Telegram.');$('draft').disabled=!authenticated||!selected;}catch{status('Не удалось загрузить тарифы.');}}
+$('draft').onclick=async()=>{if(!authenticated||!selected||busy)return;busy=true;$('draft').disabled=true;const pkg=selected;requestKey??=crypto.randomUUID();try{const {order}=await post('orders',{packageId:pkg.id,requestKey});status('Тестовый заказ создан: '+rub(order.price)+'. Списаний нет.');}catch{status('Не удалось подтвердить заказ. Повтори попытку.');}finally{busy=false;$('draft').disabled=!authenticated;}};
+init();

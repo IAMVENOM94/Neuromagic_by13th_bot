@@ -1,6 +1,9 @@
 import {api,kv,cache} from 'sdk';
 import {dayKey,adminIds} from './accountModel.js';
 import {starsLabel,starsPackages} from './paymentModel.js';
+import {RUB_PACKAGES,packageLabel} from './catalogModel.js';
+import {paymentRows,starsRows,miniAppUrl} from './shopModel.js';
+import {paymentConfig} from './miniappConfig.js';
 import {screen} from './ui.js';
 import {section,homeRow,uiButton as btn} from './uiModel.js';
 import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageSafe} from './economyModel.js';
@@ -52,8 +55,16 @@ export async function economyCommand(id,text){
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
 export async function showShop(id,mid){
- const rows=starsPackages.map(p=>[btn(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]);
- if(adminIds(await kv.get('private:config')).includes(id))for(const p of starsPackages)rows.push([btn('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]);
- rows.push([btn('📜 История покупок','purchases'),btn('🛟 Помощь','support')],homeRow());
- return screen(id,section('✦  ТАРИФЫ','Оплата цифровых портретов в Telegram — только Stars ⭐.\n\n'+starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\nТарифы предварительные. Реальные платежи отключены.'),rows,mid);
+ const config=await paymentConfig();
+ return screen(id,section('✦  ПОПОЛНЕНИЕ БАЛАНСА','Выбери удобный способ оплаты.\n\nВсе купленные генерации поступают на единый баланс.\n\nТарифы предварительные. Реальные платежи отключены.'),paymentRows(config),mid);
+}
+export function showStarsShop(id,mid){
+ return screen(id,section('⭐  TELEGRAM STARS',starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\nТарифы предварительные. Реальные платежи отключены.'),starsRows(),mid);
+}
+export async function showRubShop(id,mid){
+ const config=await paymentConfig(),url=miniAppUrl(config?.paymentsMiniAppUrl);
+ const rows=[];
+ if(url)rows.push([{text:'Открыть ЮKassa',web_app:{url}}]);
+ rows.push([btn('‹ Способы оплаты','shop')],homeRow());
+ return screen(id,section('💳  ЮKASSA · СБП',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+(url?'Мини-приложение доступно для просмотра.':'Мини-приложение подготовлено, HTTPS-адрес ещё не настроен.')+'\nРеальные платежи отключены.'),rows,mid);
 }

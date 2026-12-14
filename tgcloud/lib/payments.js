@@ -1,6 +1,7 @@
 import {api,db,kv,cache} from 'sdk';
 import {sql} from 'sdk/db';
 import {screen} from './ui.js';
+import {previewRows} from './shopModel.js';
 import {homeRow} from './uiModel.js';
 import {PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {adminIds} from './accountModel.js';
@@ -121,13 +122,18 @@ export async function showPayments(id){
  try{
  const rows=await db.all(sql`SELECT provider_payment_id,order_id,amount_minor,currency,status FROM external_receipts ORDER BY received_at DESC LIMIT 10`);
  const totals=await db.get(sql`SELECT count(*) AS n FROM external_receipts WHERE currency='RUB'`);
- return send(id,'💳 Журнал рублёвых платежей\nПродажи: выключены\nСобытий RUB: '+(totals?.n||0)+'\n\n'+(rows.length?rows.map(r=>r.order_id+' · '+(r.amount_minor/100).toFixed(2)+' '+r.currency+' · '+r.status).join('\n'):'Платежей пока нет.')+'\n\nСверка СБП и новые счета Stars выключены.');
+ return screen(id,'💳 Журнал рублёвых платежей\nПродажи: выключены\nСобытий RUB: '+(totals?.n||0)+'\n\n'+(rows.length?rows.map(r=>r.order_id+' · '+(r.amount_minor/100).toFixed(2)+' '+r.currency+' · '+r.status).join('\n'):'Платежей пока нет.')+'\n\nСверка СБП и новые счета Stars выключены.',[[{text:'🧪 Предпросмотр Stars',callback_data:'stars_previews'}],homeRow()]);
  }catch{return send(id,'Платёжная база пока недоступна. Продажи выключены.');}
 }
 
 export async function showPurchases(id,mid){
  try{
  const rows=await db.all(PURCHASE_HISTORY_SQL,{':uid':id});
- return screen(id,'📜 История покупок (последние 20)\n\n'+(rows.length?rows.map(r=>new Date(r.created_at).toISOString().slice(0,10)+' · '+(r.source==='stars'?'Stars':'СБП / ЮKassa')+' · '+(r.amount==null?'сумма не найдена':r.currency==='XTR'?r.amount+' ⭐':(r.amount/100).toFixed(2)+' ₽')+' · +'+r.delta+' генераций').join('\n'):'Подтверждённых покупок пока нет.')+'\n\nОба канала пополняют один оплаченный баланс.',[[{text:'💎 Баланс',callback_data:'wallet'}],[{text:'⭐ Тарифы',callback_data:'shop'}],homeRow()],mid);
+ return screen(id,'📜 История покупок (последние 20)\n\n'+(rows.length?rows.map(r=>new Date(r.created_at).toISOString().slice(0,10)+' · '+(r.source==='stars'?'Stars':'СБП / ЮKassa')+' · '+(r.amount==null?'сумма не найдена':r.currency==='XTR'?r.amount+' ⭐':(r.amount/100).toFixed(2)+' ₽')+' · +'+r.delta+' генераций').join('\n'):'Подтверждённых покупок пока нет.')+'\n\nОба канала пополняют один оплаченный баланс.',[[{text:'💎 Баланс',callback_data:'wallet'}],[{text:'💎 Способы оплаты',callback_data:'shop'}],homeRow()],mid);
  }catch{return send(id,'История покупок временно недоступна.');}
+}
+
+export async function showStarsPreviews(id,mid){
+ if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
+ return screen(id,'🧪 Технический предпросмотр Stars\nСчета не выставляются, деньги не списываются.',previewRows(),mid);
 }

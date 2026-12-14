@@ -7,6 +7,7 @@ import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
+import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand } from '../lib/accounts.js';
@@ -37,6 +38,7 @@ export default async function (m) {
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
  if(/^\/stars_preview\s+/.test(m.text||''))return showInvoicePreview(id,m.text.trim().split(/\s+/)[1]);
  if(/^\/sbp_reconcile\s+/.test(m.text||''))return reconcileSbp(id,m.text.trim().split(/\s+/)[1]);
+ if(/^\/miniapp_url(?:\s|$)/.test(m.text||''))return miniappCommand(id,m.text.replace(/^\/miniapp_url\s*/,''));
  if(m.text==='/payments')return showPayments(id);
  if(/^\/payment_reconcile(?:\s|$)/.test(m.text||''))return reconcileStars(id,m.text.replace(/^\/payment_reconcile\s*/,''));
  if(/^\/economy(?:_[a-z]+)?(?:\s|$)/.test(m.text||''))return economyCommand(id,m.text);
