@@ -44,14 +44,14 @@ test('retired SINGLE is hidden and cannot create new invoices; approved payments
 });
 
 import {rubRows} from './tgcloud/lib/shopModel.js';
-test('one ruble live test is restricted to admin at invoice creation and checkout',()=>{
+test('admin live test above minimum amount is restricted to admin at invoice creation and checkout',()=>{
  const cfg={providerToken:'123:LIVE:example',receiptMode:'external',enabled:true};
  assert.throws(()=>rubOrder(12,'admin_test','345',1000),/INVALID_RUB_ORDER/);
  const o=rubOrder(12,'admin_test','345',1000,true);
- assert.equal(o.amount_minor,100);assert.equal(o.credits,1);
+ assert.equal(o.amount_minor,10000);assert.equal(o.credits,1);
  assert.throws(()=>rubInvoice(o,cfg),/RUB_NOT_READY/);
- assert.equal(rubInvoice(o,cfg,true).prices[0].amount,100);
- const q={id:'q',from:{id:12},currency:'RUB',total_amount:100,invoice_payload:o.id};
+ assert.equal(rubInvoice(o,cfg,true).prices[0].amount,10000);
+ const q={id:'q',from:{id:12},currency:'RUB',total_amount:10000,invoice_payload:o.id};
  assert.equal(rubCheckout(o,q,1001),false);
  assert.equal(rubCheckout(o,q,1001,true),true);
  assert.equal(rubCheckout(o,{...q,from:{id:13}},1001,true),false);
@@ -59,4 +59,15 @@ test('one ruble live test is restricted to admin at invoice creation and checkou
  assert.equal(rubRows(true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),false);
  assert.equal(rubRows(true,true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),true);
  assert.equal(rubRows(false,true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),false);
+});
+
+import {invoiceErrorCode} from './tgcloud/lib/rubTelegramModel.js';
+test('old one-ruble admin invoices cannot be newly approved; error messages are redacted',()=>{
+ const o=rubOrder(12,'admin_test','old',1000,true);
+ const old={...o,amount_minor:100};
+ const q={id:'q',from:{id:12},currency:'RUB',total_amount:100,invoice_payload:o.id};
+ assert.equal(rubCheckout(old,q,1001,true),false);
+ assert.equal(rubCheckout({...old,status:'approved:q'},q,1001,true),true);
+ assert.equal(invoiceErrorCode(new Error('Bad Request: CURRENCY_TOTAL_AMOUNT_INVALID')),'RUB_AMOUNT_LIMIT');
+ assert.equal(invoiceErrorCode(new Error('secret token here')),'RUB_INVOICE_UNCONFIRMED');
 });
