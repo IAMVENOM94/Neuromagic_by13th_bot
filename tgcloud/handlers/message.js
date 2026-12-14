@@ -22,7 +22,8 @@ import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
  if(m.chat?.type!=='private'||!m.from)return;
- const result=await handleMessage(m);
+ const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
+ const result=await handleMessage(normalized===m.text?m:{...m,text:normalized});
  if(disposableCommand(m))await deleteUiMessage(m.chat.id,m.message_id);
  return result;
 }
