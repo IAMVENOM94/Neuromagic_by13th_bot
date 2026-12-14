@@ -1,18 +1,19 @@
 import { cache, kv } from 'sdk';
-import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
-import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,markArchiveNotice,deletionPrompt} from '../lib/archive.js';
+import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
-import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
+import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
 import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand } from '../lib/accounts.js';
-import { styles, styleKeyboard, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
-import { allowed, state, save, clear, say, confirm, busy, panel, removePanel } from '../lib/state.js';
+import {newPhotoDraft} from '../lib/photoFlow.js';
+import {showPhotoDraft} from '../lib/photoFlowUi.js';
+import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
+import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
  if (m.chat.type !== 'private' || !m.from) return;
  const id=m.chat.id;
@@ -27,6 +28,7 @@ export default async function (m) {
  if(m.text==='/styles')return publicStyles(id);
  if(m.text==='/about')return publicAbout(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
+ if(m.text==='/photo')return photoMenu(id);
  if(m.text==='/archive')return archiveMenu(id);
  if(m.text==='/delete_files')return deletionPrompt(id);
  if(m.text==='/archive_retry')return retryArchive(id);
@@ -67,13 +69,13 @@ export default async function (m) {
  if (photo || validDoc) {
   const file=photo || doc;
   if ((file.file_size || 0)>10*1024*1024) return say(id,'Пришли изображение до 10 МБ.');
-  await removePanel(id,await state(id));
-  const draft={messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type,step:'style',details:[],intensity:'medium'};
+  const previous=await state(id);
+  await removePanel(id,previous);
+  const draft=newPhotoDraft({messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type},previous);
   const notified=await archiveNoticeSeen(id).catch(()=>false);
-  await panel(id,draft,'🎨 Выбери стиль обработки:'+(notified?'':'\n\n'+ARCHIVE_NOTICE),styleKeyboard(m.message_id),true);
+  await showPhotoDraft(id,draft,{forceNew:true,notice:!notified});
   // If a member sent a photo before seeing the notice, archive that original
   // only when the member later starts processing. No extra opt-in prompt.
-  if(!notified)await markArchiveNotice(id);
   if(notified||await isAdmin(id))try{await queueArchive(id,m.message_id,'original',draft.mime,file.file_id);}catch{}
   return;
  }

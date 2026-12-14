@@ -1,14 +1,16 @@
 import { api, cache, tasks, kv } from 'sdk';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
-import { allowed, state, save, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, showStarsShop, showRubShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews} from '../lib/payments.js';
-import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
+import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES} from '../lib/photoFlow.js';
+import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
@@ -62,7 +64,17 @@ export default async function(q){
   await ack();try{return await clearHistory(id);}catch{return say(id,'Не удалось очистить историю. Попробуй позже.');}
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
- if(q.data==='create'){await ack();const sent=await say(id,'📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.\n\n'+ARCHIVE_NOTICE);await markArchiveNotice(id);return sent;}
+ if(q.data==='create'){await ack();return photoMenu(id,screenId);}
+ if(q.data==='photo_ready'||q.data==='photo_custom'){
+  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
+  const mode=q.data.slice(6),previous=await state(id);
+  await ack();
+  if(previous?.fileId){await removePanel(id,previous);const draft=selectPhotoMode(previous,mode);delete draft.panelId;return showPhotoDraft(id,draft,{forceNew:true});}
+  await removePanel(id,previous);
+  const draft=waitingDraft(mode,q.id);
+  await panel(id,draft,PHOTO_MODES[mode].title+'\n\n📸 Пришли фотографию или файл JPG/PNG/WEBP до 10 МБ. Для обработки изображение будет передано OpenAI.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await markArchiveNotice(id);return;
+ }
  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='r'){
@@ -76,12 +88,19 @@ export default async function(q){
  const s=raw?normalizeDraft(raw):null;
  if(!s||String(s.messageId)!==mid||(s.panelId&&String(s.panelId)!==String(q.message.message_id)))return ack('Этот выбор устарел. Используй последнее меню.');
  if(!s.panelId)s.panelId=q.message.message_id;
+ if(op==='m'&&s.fileId){
+  if(value==='back'&&['style','preset','intensity','details','confirm'].includes(s.step)){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
+  if(s.step==='mode'&&validPhotoMode(value)){await ack();return showPhotoDraft(id,selectPhotoMode(s,value));}
+  return ack('Этот выбор устарел');
+ }
  if(op==='v'&&['preset','details','confirm','intensity'].includes(s.step)){
+  if(s.style==='custom'){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
   delete s.style;delete s.preset;delete s.customConcept;s.details=[];s.step='style';await ack();
   return panel(id,s,'🎨 Выбери стиль:',styleKeyboard(mid));
  }
  if(op==='s'&&s.step==='style'&&Object.hasOwn(styles,value)){
-  s.style=value;delete s.preset;delete s.customConcept;s.details=[];await ack();
+  if(value==='custom'){await ack();return showPhotoDraft(id,selectPhotoMode(s,'custom'));}
+  s.mode='ready';s.style=value;delete s.preset;delete s.customConcept;s.details=[];await ack();
   if(presetList(value).length){
    s.step='preset';
    return panel(id,s,['magic','art1'].includes(value)?'🐾 Выбери тотем:':'✨ Выбери образ:',presetKeyboard(value,mid));
@@ -96,7 +115,7 @@ export default async function(q){
   delete s.preset;s.step='intensity';s.customConcept=true;await ack();
   return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='h'&&s.step==='confirm'){
+ if(op==='h'&&s.step==='confirm'&&s.style!=='custom'){
   s.step='intensity';await ack();return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
  if(op==='i'&&s.step==='intensity'&&Object.hasOwn(intensities,value)){

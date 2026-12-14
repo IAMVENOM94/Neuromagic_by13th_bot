@@ -24,11 +24,19 @@ export const STYLE_INFO=Object.freeze({
  cinema:{title:'Кинематограф',description:'Выразительный свет, глубокие цвета и атмосферный кадр в стилистике кино.'},
  dark:{title:'Тёмное фэнтези',description:'Готическая атмосфера, лунный туман, тёмная магия и драматический свет.'},
  mafia:{title:'Мафия',description:'Характерный образ, кинематографическая атмосфера и уверенная подача.'},
- custom:{title:'Свой образ',description:'Опиши собственную идею, настроение, окружение и детали.'}
+ custom:{title:'Ваш запрос',description:'Опиши собственную идею, настроение, окружение и детали.'}
 });
 export function styleInfo(key){return Object.hasOwn(STYLE_INFO,key)?STYLE_INFO[key]:null;}
+// Future service modules remain disabled until their actual engines are ready.
+export const STUDIO_SECTIONS=Object.freeze([
+ Object.freeze({id:'photo',title:'🖼 Работа с фото',action:'create',enabled:true}),
+ Object.freeze({id:'video',title:'🎬 Работа с видео',action:'create_video',enabled:false}),
+ Object.freeze({id:'music',title:'🎵 Работа с музыкой',action:'create_music',enabled:false})
+]);
+export function serviceRows(){return STUDIO_SECTIONS.filter(s=>s.enabled).map(s=>[uiButton(s.title,s.action)]);}
+export function photoMenuRows(){return [[uiButton('🎨 Готовые стили','photo_ready')],[uiButton('✍️ Ваш запрос','photo_custom')],homeRow()];}
 export function memberRows(admin=false){
- const rows=[[uiButton('✨ Создать портрет','create')],[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[uiButton('👤 Кабинет','profile'),uiButton('🖼 Мои работы','history')],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],[uiButton('ℹ️ О студии','about')]];
+ const rows=[...serviceRows(),[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[uiButton('👤 Кабинет','profile'),uiButton('🖼 Мои работы','history')],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],[uiButton('ℹ️ О студии','about')]];
  rows.push([uiButton('🔄 Полный сброс генерации','generation_reset')]);
  if(admin)rows.push([uiButton('⚙️ Управление студией','admin')]);
  return rows;

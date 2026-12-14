@@ -28,7 +28,7 @@ export const styles = {
     "prompt": "Full luxury film-noir gangster-inspired fashion transformation: tailored period suit or sophisticated eveningwear suited to the subject, rich dark fabrics, dramatic rim light, atmospheric vintage private club or refined noir city set. Change ordinary clothing and background to the selected noir concept unless explicitly requested otherwise. Strong editorial composition and unmistakable classic crime-film aesthetic, natural face and body proportions. No violence or weapons required."
   },
   "custom": {
-    "name": "✨ Свой стиль",
+    "name": "✍️ Ваш запрос",
     "prompt": "Interpret the user's requested visual concept as the primary creative brief. Make requested changes visibly distinct and fully realized, not merely a filter. Preserve unrequested elements including clothing, pose and background unless changing them is necessary to achieve the explicitly requested concept. Maintain realistic human anatomy and identity."
   }
 };
@@ -375,19 +375,19 @@ export function buildPrompt(style,details='',preset='',intensity='medium'){
  const extra=normalizeDetails(details).map((d,i)=>(i+1)+'. '+d).join('\n');
  const strength=intensities[normalizeIntensity(intensity)];
  return [
-  'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
+  style==='custom'?'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Apply only the user-defined creative direction.':'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
   styles[style].prompt,
   p?'Selected visual concept: '+p[2]:'',
-  'TRANSFORMATION INTENSITY: '+strength.prompt,
+  style==='custom'?'CUSTOM REQUEST: Do not add a preset aesthetic, costume, fantasy effects or setting unless requested. For ordinary retouching, only adjust requested light, color or detail; preserve everything else.': 'TRANSFORMATION INTENSITY: '+strength.prompt,
   extra?'Specific user creative direction (overrides conflicting aesthetic defaults; apply all compatible instructions; later explicit refinements take precedence over conflicting earlier ones):\n'+extra:'',
   'IDENTITY LOCK: preserve the original person, their exact recognizable facial geometry, eye shape and color, nose, lips, eyebrows, jawline, age, distinctive marks, asymmetry, expression and natural skin texture as closely as possible. Never substitute a generic model or fictional face, apply automatic beautification, smooth away distinctive features, change age or alter facial proportions. Preserve glasses unless explicitly requested otherwise.',
   'BODY LOCK: retain the original natural body build, silhouette and relative proportions. Do not enlarge breasts or buttocks, add cleavage, narrow the waist, widen hips, reshape shoulders, thin or lengthen arms or legs, exaggerate curves, add muscle or change apparent weight by default. Fit the costume to the original body rather than reshaping the body to fit a costume. Do not sexualize or idealize the person by default. Do not infer hidden anatomy; preserve visible source proportions. Explicit user requests about clothing coverage and natural proportions override aesthetic presets.',
   'HAIR LOCK: retain original hair color, approximate length, hairline, texture and overall hairstyle unless the user specifically asks for a hair change. A character archetype is not itself permission to dye hair, replace the face or change the body.',
-  'Change outfit, background, accessories and lighting according to style and selected intensity; explicitly requested preservation of these elements takes priority over aesthetic defaults. Keep the original pose where compatible with the concept. Keep person central, no unsolicited text, logo or watermark. Output vertical 9:16. Face and body preservation are independent of intensity; artistic intensity never overrides them.'
+  style==='custom'?'Preserve unrequested pose, clothing, background and composition. Make only the changes necessary for the explicit request. No unsolicited text, logo or watermark. Output vertical 9:16.': 'Change outfit, background, accessories and lighting according to style and selected intensity; explicitly requested preservation of these elements takes priority over aesthetic defaults. Keep the original pose where compatible with the concept. Keep person central, no unsolicited text, logo or watermark. Output vertical 9:16. Face and body preservation are independent of intensity; artistic intensity never overrides them.'
  ].filter(Boolean).join('\n\n');
 }
 export function styleKeyboard(messageId){
- return {inline_keyboard:Object.entries(styles).map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}])};
+ return {inline_keyboard:[...Object.entries(styles).filter(([id])=>id!=='custom').map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
 }
 export function presetKeyboard(style,mid){
  const entries=presetList(style).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
