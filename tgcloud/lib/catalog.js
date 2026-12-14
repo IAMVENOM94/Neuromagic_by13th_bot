@@ -34,8 +34,9 @@ export function publicAbout(id,mid){
 export async function showPackage(id,key,mid){
  const p=packageDefinition(key);
  if(!p)return screen(id,'Этот пакет пока не доступен за Stars.',publicRows(),mid);
- const policy=await economyPolicy(),enabled=policy.starsEnabled&&!policy.paused&&await allowed(id)&&!await isAdmin(id);
- return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Если звёзд недостаточно, пополни их в Telegram: Настройки → Мои звёзды. После оплаты генерации автоматически поступят на баланс. Условия: /terms.':'Покупка сейчас недоступна.')),[[btn(enabled?'⭐ Оплатить '+p.stars+' Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
+ const [policy,access,admin]=await Promise.all([economyPolicy(),allowed(id),isAdmin(id)]);
+ const enabled=policy.starsEnabled&&policy.creditMode&&!policy.paused&&access;
+ return screen(id,section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• До 5 генераций в сутки\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Если звёзд недостаточно, пополни их в Telegram: Настройки → Мои звёзды. После оплаты генерации автоматически поступят на баланс. Условия: /terms.'+(admin?'\n\n👑 Для администратора обработка бесплатна. Это настоящая покупка; начисленные кредиты сохранятся, но при админской генерации не расходуются.':''):'Покупка сейчас недоступна.')),[[btn(enabled?'⭐ Оплатить '+p.stars+' Stars':'⭐ Stars · оплата закрыта','stars_buy:'+p.id)],[btn('‹ Все тарифы','shop_stars'),btn('🛟 Помощь','support')],homeRow()],mid);
 }
 
 export function photoMenu(id,mid){

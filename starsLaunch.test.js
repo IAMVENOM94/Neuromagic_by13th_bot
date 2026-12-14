@@ -9,7 +9,7 @@ test('Stars launch is off by default; pilot restricts access and public requires
  assert.equal(canBuyStars(cfg,off,2),false);
  const pilot=policy(launchSettings(off,'pilot'));
  assert.equal(canBuyStars(cfg,pilot,2),true);
- assert.equal(canBuyStars(cfg,pilot,1,true),false);
+ assert.equal(canBuyStars(cfg,pilot,1),true);
  assert.equal(canBuyStars(cfg,pilot,3),false);
  assert.equal(canBuyStars(cfg,{...pilot,paused:true},2),false);
  assert.equal(canBuyStars(cfg,{...pilot,pilotIds:[3]},3),true);
@@ -17,6 +17,7 @@ test('Stars launch is off by default; pilot restricts access and public requires
  assert.equal(canBuyStars(cfg,pub,3),true);
  const paused=policy(launchSettings(pub,'pause'));
  assert.equal(canBuyStars(cfg,paused,3),false);
+ assert.equal(canBuyStars(cfg,paused,1),false);
  assert.equal(hasStudioAccess(cfg,paused,3),true);
  assert.equal(paused.creditMode,true);
  assert.equal(hasStudioAccess({},pub,3),false);

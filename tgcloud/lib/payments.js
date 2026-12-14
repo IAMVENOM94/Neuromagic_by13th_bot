@@ -22,7 +22,7 @@ export async function showInvoicePreview(id,packageId){
 }
 export async function issueInvoice(id,packageId,requestId){
  const cfg=await kv.get('private:config'),p=packageDefinition(packageId),policy=await economyPolicy();
- if(!canBuyStars(cfg,policy,id,adminIds(cfg).includes(id))||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
+ if(!canBuyStars(cfg,policy,id)||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
  const orderId='nm_'+String(id)+'_'+String(requestId);
  if(!validOrderId(orderId))return send(id,'Не удалось создать заказ.');
  const created=Date.now();
@@ -37,7 +37,7 @@ export async function checkoutQuery(q){
  const deny=error_message=>api.answerPreCheckoutQuery({pre_checkout_query_id:q.id,ok:false,error_message});
  try{
  const cfg=await kv.get('private:config'),p=await economyPolicy();
- if(!canBuyStars(cfg,p,q.from?.id,adminIds(cfg).includes(q.from?.id)))return deny('Покупка сейчас недоступна.');
+ if(!canBuyStars(cfg,p,q.from?.id))return deny('Покупка сейчас недоступна.');
  if(!validOrderId(q.invoice_payload))return deny('Заказ не найден.');
  const order=await getOrder(q.invoice_payload),now=Date.now();
  const approval='approved:'+q.id;

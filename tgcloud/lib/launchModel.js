@@ -1,8 +1,10 @@
 export function hasStudioAccess(cfg,p,id){
  return !!cfg?.openaiKey&&Number.isSafeInteger(id)&&id>0&&(p?.publicAccess===true||cfg?.allowedIds?.includes(id)||p?.pilotIds?.includes(id));
 }
-export function canBuyStars(cfg,p,id,admin=false){
- return p?.starsEnabled===true&&p?.creditMode===true&&p?.paused!==true&&admin!==true&&hasStudioAccess(cfg,p,id);
+// Administrators may voluntarily buy a real package to verify checkout.
+// Their generation quota and free-processing privileges are independent.
+export function canBuyStars(cfg,p,id){
+ return p?.starsEnabled===true&&p?.creditMode===true&&p?.paused!==true&&hasStudioAccess(cfg,p,id);
 }
 export function launchSettings(p,mode){
  if(!['pilot','public','pause'].includes(mode))throw Error('INVALID_LAUNCH_MODE');
