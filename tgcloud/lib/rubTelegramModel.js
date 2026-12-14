@@ -1,6 +1,6 @@
 import {publicPackage,historicalRubPackage} from './catalogModel.js';
 export const ADMIN_TEST_PACKAGE=Object.freeze({id:'admin_test',credits:1,draftRub:100});
-export function purchasableRubPackage(id,admin=false){return id===ADMIN_TEST_PACKAGE.id?(admin===true?ADMIN_TEST_PACKAGE:null):publicPackage(id);}
+export function purchasableRubPackage(id,admin=false){return id===ADMIN_TEST_PACKAGE.id?null:publicPackage(id);}
 export const RUB_PROVIDER='telegram_yookassa';
 export const CONFIG_KEY='private:telegram-yookassa';
 export const validRubOrder=id=>typeof id==='string'&&/^nr_[0-9]+_[A-Za-z0-9_-]{1,60}$/.test(id)&&id.length<=128;
@@ -22,15 +22,13 @@ export function validStored(o){
 export function rubInvoice(o,config,admin=false){
  const c=rubConfig(config);
  if(!c?.enabled||!validStored(o)||!purchasableRubPackage(o.package_id,admin)||o.status!=='issued')throw Error('RUB_NOT_READY');
- const test=o.package_id===ADMIN_TEST_PACKAGE.id;
- if(test&&o.amount_minor!==ADMIN_TEST_PACKAGE.draftRub*100)throw Error('RUB_TEST_PRICE_CHANGED');
- const title=test?'Нейромагия · тестовая генерация':'Нейромагия · '+o.credits+' генераций';
- const spec={chat_id:o.user_id,title,description:test?'Проверка реальной оплаты ЮKassa для администратора. Начисляется 1 генерация.':'Пакет AI-обработки фотографий. Без суточного лимита. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
+ const title='Нейромагия · '+o.credits+' генераций';
+ const spec={chat_id:o.user_id,title,description:'Пакет AI-обработки фотографий. Без суточного лимита. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
  if(c.receiptMode==='yookassa')Object.assign(spec,{need_email:true,send_email_to_provider:true,provider_data:JSON.stringify({receipt:{items:[{description:title,quantity:'1.00',amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},vat_code:c.vatCode,payment_mode:c.paymentMode,payment_subject:'service'}]}})});
  return spec;
 }
 export function rubCheckout(o,q,now=Date.now(),admin=false){
- if(!validStored(o)||(o.package_id===ADMIN_TEST_PACKAGE.id&&(!admin||(o.amount_minor!==ADMIN_TEST_PACKAGE.draftRub*100&&o.status!=='approved:'+q?.id)))||(!purchasableRubPackage(o.package_id,admin)&&o.status!=='approved:'+q?.id)||q?.invoice_payload!==o.id||q?.from?.id!==o.user_id||q.currency!=='RUB'||q.total_amount!==o.amount_minor)return false;
+ if(!validStored(o)||(!purchasableRubPackage(o.package_id,admin)&&o.status!=='approved:'+q?.id)||q?.invoice_payload!==o.id||q?.from?.id!==o.user_id||q.currency!=='RUB'||q.total_amount!==o.amount_minor)return false;
  return Number.isSafeInteger(o.created_at)&&o.created_at<=now&&now-o.created_at<=3600000&&(o.status==='issued'||o.status==='approved:'+q.id);
 }
 export function rubReceipt(uid,p){

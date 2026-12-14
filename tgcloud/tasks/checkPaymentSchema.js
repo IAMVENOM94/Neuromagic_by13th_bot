@@ -1,4 +1,6 @@
 import {db,kv,cache} from 'sdk';
+import {configuredUsers,userDirectoryQueries,USER_PAGE_SIZE} from '../lib/adminUsersModel.js';
+import {economyPolicy} from '../lib/economy.js';
 import {recoverStarsHistory} from '../lib/payments.js';
 import {STARS_AUDIT_SQL,summarizeStarsAudit} from '../lib/starsAuditModel.js';
 import {activateProductionStars} from '../lib/economy.js';
@@ -46,5 +48,9 @@ export default async function(){
  let starsRecovery;
  try{starsRecovery=await recoverStarsHistory();}catch{starsRecovery={apiReady:false};}
  const starsAudit=summarizeStarsAudit(await db.all(STARS_AUDIT_SQL));
- return {starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
+ const directory=userDirectoryQueries(configuredUsers(await kv.get('private:config',{consistent:true}),await economyPolicy()));
+ const users=await db.get(directory.count);
+ const page=await db.all(directory.page,{':limit':USER_PAGE_SIZE,':offset':0});
+ if(!Number.isSafeInteger(users?.n)||!Array.isArray(page)||page.length!==Math.min(users.n,USER_PAGE_SIZE))throw Error('USER_DIRECTORY_UNAVAILABLE');
+ return {userDirectoryReady:true,userCount:users.n,starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }

@@ -14,6 +14,7 @@ import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {showAdminUsers} from '../lib/adminUsers.js';
+import {rememberUser} from '../lib/userIdentity.js';
 import {rubAdmin} from '../lib/rubTelegram.js';
 import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview,starsRecoveryCommand} from '../lib/payments.js';
 import {miniappCommand} from '../lib/miniappConfig.js';
@@ -29,6 +30,7 @@ export default async function (m) {
  if(m.chat?.type!=='private')return;
  if(m.successful_payment&&(!m.from||m.from.id===m.chat.id))return recordReceipt(m);
  if(!m.from||m.from.id!==m.chat.id)return;
+ await rememberUser(m.from,m.chat.id);
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
  if(!m.successful_payment){await registerReferral(m.chat.id,normalized);if(normalized!=='/bonus')await tryWelcome(m.chat.id);}
  const result=await handleMessage(normalized===m.text?m:{...m,text:normalized});

@@ -16,6 +16,7 @@ import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
 import {showAdminUsers} from '../lib/adminUsers.js';
+import {rememberUser} from '../lib/userIdentity.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
 import { account, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
@@ -24,6 +25,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.from?.id!==id)return ack('Нет доступа');
  const screenId=q.message.message_id;
+ await rememberUser(q.from,id);
  await registerReferral(id);
  if(q.data!=='welcome_bonus')await tryWelcome(id);
  if(q.data==='welcome_bonus'){await ack();return showWelcome(id);}

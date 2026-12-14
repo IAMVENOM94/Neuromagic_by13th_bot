@@ -44,26 +44,23 @@ test('retired SINGLE is hidden and cannot create new invoices; approved payments
 });
 
 import {rubRows} from './tgcloud/lib/shopModel.js';
-test('admin live test above minimum amount is restricted to admin at invoice creation and checkout',()=>{
+test('retired admin test cannot issue or approve new RUB payments; existing approvals survive',()=>{
  const cfg={providerToken:'123:LIVE:example',receiptMode:'external',enabled:true};
- assert.throws(()=>rubOrder(12,'admin_test','345',1000),/INVALID_RUB_ORDER/);
- const o=rubOrder(12,'admin_test','345',1000,true);
- assert.equal(o.amount_minor,10000);assert.equal(o.credits,1);
- assert.throws(()=>rubInvoice(o,cfg),/RUB_NOT_READY/);
- assert.equal(rubInvoice(o,cfg,true).prices[0].amount,10000);
+ for(const admin of [false,true]){
+  assert.throws(()=>rubOrder(12,'admin_test','345',1000,admin),/INVALID_RUB_ORDER/);
+  assert.equal(rubRows(true,admin).flat().some(b=>b.callback_data==='rub_buy:admin_test'),false);
+ }
+ const o={id:'nr_12_345',user_id:12,package_id:'admin_test',credits:1,amount_minor:10000,currency:'RUB',provider:'telegram_yookassa',status:'issued',created_at:1000};
  const q={id:'q',from:{id:12},currency:'RUB',total_amount:10000,invoice_payload:o.id};
- assert.equal(rubCheckout(o,q,1001),false);
- assert.equal(rubCheckout(o,q,1001,true),true);
- assert.equal(rubCheckout(o,{...q,from:{id:13}},1001,true),false);
- assert.equal(rubCheckout({...o,amount_minor:1},{...q,total_amount:1},1001,true),false);
- assert.equal(rubRows(true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),false);
- assert.equal(rubRows(true,true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),true);
- assert.equal(rubRows(false,true).flat().some(b=>b.callback_data==='rub_buy:admin_test'),false);
+ assert.throws(()=>rubInvoice(o,cfg,true),/RUB_NOT_READY/);
+ assert.equal(rubCheckout(o,q,1001,true),false);
+ assert.equal(rubCheckout({...o,status:'approved:q'},q,1001,true),true);
+ assert.equal(rubCheckout({...o,status:'approved:q'},{...q,from:{id:13}},1001,true),false);
 });
 
 import {invoiceErrorCode} from './tgcloud/lib/rubTelegramModel.js';
 test('old one-ruble admin invoices cannot be newly approved; error messages are redacted',()=>{
- const o=rubOrder(12,'admin_test','old',1000,true);
+ const o={id:'nr_12_old',user_id:12,package_id:'admin_test',credits:1,amount_minor:10000,currency:'RUB',provider:'telegram_yookassa',status:'issued',created_at:1000};
  const old={...o,amount_minor:100};
  const q={id:'q',from:{id:12},currency:'RUB',total_amount:100,invoice_payload:o.id};
  assert.equal(rubCheckout(old,q,1001,true),false);
