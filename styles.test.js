@@ -213,7 +213,7 @@ test('public catalog exposes only read-only storefront actions',()=>{
 });
 
 import {RUB_PACKAGES,packageLabel} from './tgcloud/lib/catalogModel.js';
-test('public shop exposes ruble prices only, without purchase or Stars actions',()=>{
+test('external RUB catalog remains separate from the Telegram Stars shop',()=>{
  assert.deepEqual(RUB_PACKAGES.map(p=>p.draftRub),[39,149,399,699,1199]);
  assert.equal(packageLabel(publicPackage('single')),'1 генерация · 39 ₽');
  assert.equal(packageLabel(publicPackage('vip')),'60 генераций · 1 199 ₽');

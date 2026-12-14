@@ -1,6 +1,6 @@
 import {api,kv,cache} from 'sdk';
 import {dayKey,adminIds} from './accountModel.js';
-import {packageLabel,RUB_PACKAGES} from './catalogModel.js';
+import {starsLabel,starsPackages} from './paymentModel.js';
 import {screen} from './ui.js';
 import {section,homeRow,uiButton as btn} from './uiModel.js';
 import {policy,reserveGlobal,settleGlobal,summarize,PACKAGES,LEDGER_TTL,storageSafe} from './economyModel.js';
@@ -52,8 +52,8 @@ export async function economyCommand(id,text){
  }catch{return send(id,'Не удалось изменить настройку. Проверь формат или повтори позже. /economy — справка.');}
 }
 export async function showShop(id,mid){
- const names={single:'Пробный',start:'START',magic:'MAGIC',premium:'PREMIUM',vip:'VIP'};
- const rows=RUB_PACKAGES.map(p=>[btn(names[p.id]+' · '+packageLabel(p),'package:'+p.id)]);
- rows.push([btn('📋 Мои заявки','my_orders'),btn('🛟 Помощь','support')],homeRow());
- return screen(id,section('✦  ТАРИФЫ','Выбери количество будущих портретов.\n\n'+RUB_PACKAGES.map(p=>names[p.id]+'  ·  '+packageLabel(p)).join('\n')+'\n\nВсе цены предварительные, в рублях.\nОплата ещё недоступна. Можно оставить заявку без обязательств.'),rows,mid);
+ const rows=starsPackages.map(p=>[btn(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]);
+ if(adminIds(await kv.get('private:config')).includes(id))for(const p of starsPackages)rows.push([btn('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]);
+ rows.push([btn('📜 История покупок','purchases'),btn('🛟 Помощь','support')],homeRow());
+ return screen(id,section('✦  ТАРИФЫ','Оплата цифровых портретов в Telegram — только Stars ⭐.\n\n'+starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\nТарифы предварительные. Реальные платежи отключены.'),rows,mid);
 }

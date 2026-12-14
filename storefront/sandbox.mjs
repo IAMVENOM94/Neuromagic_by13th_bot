@@ -1,5 +1,6 @@
 // Separate sandbox client. Reject live keys before any network call.
 import {createReadClient,paymentIdValid} from '../payments/yookassa.mjs';
+import {externalMetadata} from '../tgcloud/lib/externalModel.js';
 import {checkoutPayload,bindPayment,settleVerified} from '../payments/checkout.mjs';
 export function createSandboxClient({shopId,secret,fetchImpl=fetch}){
  if(typeof secret!=='string'||!/^test_\S{8,}$/.test(secret))throw Error('SANDBOX_KEY_REQUIRED');
@@ -13,7 +14,7 @@ export function createSandboxClient({shopId,secret,fetchImpl=fetch}){
  }};
 }
 function matches(o,p,shopId){
- return paymentIdValid(p?.id)&&p.test===true&&p.recipient?.account_id===shopId&&p.metadata?.order_id===o.id&&p.amount?.currency==='RUB'&&p.amount.value===(o.amount_minor/100).toFixed(2);
+ return paymentIdValid(p?.id)&&p.test===true&&p.recipient?.account_id===shopId&&Object.entries(externalMetadata(o)).every(([k,v])=>p.metadata?.[k]===v)&&p.amount?.currency==='RUB'&&p.amount.value===(o.amount_minor/100).toFixed(2);
 }
 export function checkoutLink(raw){
  try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&['yoomoney.ru','yookassa.ru'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))?u.href:null;}catch{return null;}
@@ -29,7 +30,7 @@ export async function beginSandbox(db,o,client,origin,now=Date.now()){
  else{
   // Write exact body and first-attempt time BEFORE POST. Reuse order ID/key
   // on timeout; never retry an uncertain create after the idempotency window.
-  db.prepare('INSERT INTO sandbox_attempts VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING').run(o.id,JSON.stringify(checkoutPayload(o,origin)),now);
+  db.prepare('INSERT INTO sandbox_attempts VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING').run(o.id,JSON.stringify(checkoutPayload(o,origin,{sandbox:true})),now);
   const a=db.prepare('SELECT * FROM sandbox_attempts WHERE order_id=?').get(o.id);
   if(now-a.started_at>=23*3600000)return {status:'review'};
   p=await client.create(o.id,JSON.parse(a.payload));

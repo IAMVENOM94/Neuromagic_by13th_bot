@@ -31,3 +31,11 @@ export function jobKeys(uid,mid){
  if(!Number.isSafeInteger(uid)||uid<=0||typeof mid!=='string'||!/^\w[\w-]{0,99}$/.test(mid))throw Error('INVALID_WALLET_JOB');
  const job=uid+':'+mid;return {job,debit:'debit:'+job,restore:'restore:'+job};
 }
+
+// Only orders actually credited to this account enter purchase history.
+export const PURCHASE_HISTORY_SQL=`SELECT w.source,w.delta,w.created_at,w.reference,
+CASE WHEN w.source='stars' THEN s.stars ELSE e.amount_minor END AS amount,
+CASE WHEN w.source='stars' THEN 'XTR' ELSE 'RUB' END AS currency
+FROM wallet_events w LEFT JOIN payment_orders s ON w.id='purchase:stars:'||s.id AND s.user_id=w.user_id
+LEFT JOIN external_orders e ON w.id='purchase:rub:'||e.id AND e.user_id=w.user_id
+WHERE w.user_id=:uid AND w.kind='purchase' AND w.source IN ('stars','rub') ORDER BY w.created_at DESC,w.id DESC LIMIT 20`;

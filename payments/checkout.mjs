@@ -4,14 +4,15 @@ import {DatabaseSync} from 'node:sqlite';
 import {RUB_PACKAGES} from '../tgcloud/lib/catalogModel.js';
 import {CREDIT_EXTERNAL_SQL} from '../tgcloud/lib/walletSql.js';
 import {paymentIdValid,verifyExternalPayment} from './yookassa.mjs';
-export const LIVE_CHECKOUT=false;
-export function checkoutPayload(order,returnOrigin){
+import {EXTERNAL_SALES,externalMetadata} from '../tgcloud/lib/externalModel.js';
+export const LIVE_CHECKOUT=EXTERNAL_SALES;
+export function checkoutPayload(order,returnOrigin,{sandbox=false}={}){
  const u=new URL(returnOrigin);
  if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('INVALID_RETURN_ORIGIN');
  if(!Number.isSafeInteger(order.amount_minor)||order.amount_minor<=0||!paymentIdValid(order.id))throw Error('INVALID_ORDER');
- return {amount:{value:(order.amount_minor/100).toFixed(2),currency:'RUB'},capture:true,
+ return {amount:{value:(order.amount_minor/100).toFixed(2),currency:'RUB'},capture:true,payment_method_data:{type:sandbox?'bank_card':'sbp'},
  confirmation:{type:'redirect',return_url:new URL('/orders/'+order.id,u).href},
- description:'Нейромагия: '+order.credits+' генераций',metadata:{order_id:order.id}};
+ description:'Нейромагия: '+order.credits+' генераций',metadata:externalMetadata(order)};
 }
 export function openStore(filename=':memory:'){
  const db=new DatabaseSync(filename);

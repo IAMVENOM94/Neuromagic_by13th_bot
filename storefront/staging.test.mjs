@@ -18,8 +18,8 @@ test('private staging persists orders and uses sandbox API only, repeat check is
  const client=createSandboxClient({shopId:'123',secret:'test_abcdefghijklmnop',fetchImpl:async(url,opts)=>{
   if(opts.method==='POST'){
    created++;orderKey=opts.headers['Idempotence-Key'];
-   const data=JSON.parse(opts.body);
-   providerPayment={id:'2419a771-000f-5000-9000-1edaf29243f2',test:true,paid:false,status:'pending',recipient:{account_id:'123'},amount:data.amount,metadata:data.metadata,confirmation:{confirmation_url:'https://yoomoney.ru/checkout'}};
+   const data=JSON.parse(opts.body);assert.equal(data.payment_method_data.type,'bank_card');
+   providerPayment={id:'2419a771-000f-5000-9000-1edaf29243f2',test:true,paid:false,status:'pending',recipient:{account_id:'123'},amount:data.amount,metadata:data.metadata,payment_method:{type:data.payment_method_data.type},confirmation:{confirmation_url:'https://yoomoney.ru/checkout'}};
    return {ok:true,json:async()=>providerPayment};
   }
   assert.equal(url,'https://api.yookassa.ru/v3/payments/'+providerPayment.id);

@@ -1,3 +1,4 @@
+import {externalMetadata} from '../tgcloud/lib/externalModel.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -5,7 +6,7 @@ import {openStore,createOrder,checkoutPayload,bindPayment,processNotification,ba
 const shop='123',id='2419a771-000f-5000-9000-1edaf29243f2';
 function fixture(){
  const db=openStore(),key=randomUUID(),o=createOrder(db,123,'start',key);
- const payment={id,status:'succeeded',paid:true,test:false,recipient:{account_id:shop},amount:{value:'149.00',currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:{order_id:o.id}};
+ const payment={id,status:'succeeded',paid:true,test:false,recipient:{account_id:shop},amount:{value:'149.00',currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:externalMetadata(o),payment_method:{type:'sbp'}};
  return {db,key,o,payment,event:{type:'notification',event:'payment.succeeded',object:{id,amount:{value:'999.00'}}}};
 }
 test('live remains disabled and order price is server-owned; repeated request is same order',()=>{

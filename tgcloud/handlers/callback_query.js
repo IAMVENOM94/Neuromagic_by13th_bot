@@ -5,10 +5,10 @@ import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark } from '../lib/generation.js';
 import { showEconomy, showShop, economyPolicy } from '../lib/economy.js';
-import {showPayments,paySupport} from '../lib/payments.js';
+import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
-import {registerRequest,myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
+import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
@@ -19,6 +19,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.from?.id!==id)return ack('Нет доступа');
  const screenId=q.message.message_id;
+ if(String(q.data||'').startsWith('stars_buy:')){await ack();return issueInvoice(id,q.data.slice(10),q.id);}
  if(publicAction(q.data)){
   await ack();
   if(q.data==='shop')return showShop(id,screenId);
@@ -26,14 +27,16 @@ export default async function(q){
   if(q.data==='about')return publicAbout(id,screenId);
   if(q.data==='support')return paySupport(id);
   if(q.data==='public_menu')return publicMenu(id,screenId);
+  if(q.data==='purchases')return showPurchases(id,screenId);
   if(q.data==='my_orders')return myRequests(id,screenId);
-  if(q.data.startsWith('request:'))return registerRequest(id,q.data.slice(8),q.id);
+  if(q.data.startsWith('request:'))return showShop(id,screenId);
   if(q.data.startsWith('cancel_request:'))return cancelRequest(id,q.data.slice(15));
   if(q.data.startsWith('style_info:'))return publicStyleInfo(id,q.data.slice(11),screenId);
   return showPackage(id,q.data.slice(8),screenId);
  }
  if(!await allowed(q.from.id))return ack('Закрытое тестирование');
- if(String(q.data||'').startsWith('invoice_preview:')||String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
+ if(String(q.data||'').startsWith('invoice_preview:')){await ack();return showInvoicePreview(id,q.data.slice(16));}
+ if(String(q.data||'').startsWith('buy:')){await ack('Старое меню отключено.');return showShop(id);}
  if(q.data==='generation_reset'){await ack();return resetPrompt(id);}
  if(String(q.data||'').startsWith('generation_reset:')){await ack();return resetGeneration(id,q.data.slice(17));}
  if(q.data==='archive'){await ack();return archiveMenu(id);}

@@ -1,3 +1,4 @@
+import {externalMetadata} from '../tgcloud/lib/externalModel.js';
 // Standalone LOCAL demo. No live credentials are read, no external HTTP calls.
 import {createServer} from 'node:http';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -61,9 +62,9 @@ export function createDemoServer(){
      // Only a server-created synthetic payment, never a browser-supplied receipt.
      if(o.status==='draft')o=bindPayment(db,o.id,randomUUID());
      const id=o.provider_payment_id;
-     const shop='DEMO_ONLY';
-     const synthetic={id,status:'succeeded',paid:true,test:false,recipient:{account_id:shop},amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:{order_id:o.id}};
-     const result=await processNotification(db,{type:'notification',event:'payment.succeeded',object:{id}},{payment:async requested=>{if(requested!==id)throw Error('DEMO_ID');return synthetic;}},shop);
+     const shop='999999999';
+     const synthetic={id,status:'succeeded',paid:true,test:true,recipient:{account_id:shop},amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:externalMetadata(o),payment_method:{type:'bank_card'}};
+     const result=await processNotification(db,{type:'notification',event:'payment.succeeded',object:{id}},{payment:async requested=>{if(requested!==id)throw Error('DEMO_ID');return synthetic;}},shop,true);
      o=db.prepare('SELECT * FROM external_orders WHERE id=?').get(o.id);
      return json(res,200,{mode:'demo',result:result.status,order:orderView(o),balance:balance(db,session.uid)});
     }

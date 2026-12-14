@@ -6,7 +6,8 @@ import {collectDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
-import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars} from '../lib/payments.js';
+import {recordReceipt,paySupport,forwardSupport,showPayments,reconcileStars,showPurchases,showInvoicePreview} from '../lib/payments.js';
+import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand } from '../lib/accounts.js';
 import { styles, styleKeyboard, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
@@ -20,6 +21,7 @@ export default async function (m) {
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
  if (m.text === '/start' || m.text === '/menu' || m.text === '/help')return publicMenu(id);
  if(m.text==='/shop')return showShop(id);
+ if(m.text==='/purchases')return showPurchases(id);
  if(m.text==='/orders')return myRequests(id);
  if(m.text==='/styles')return publicStyles(id);
  if(m.text==='/about')return publicAbout(id);
@@ -33,6 +35,8 @@ export default async function (m) {
  if(m.text==='/admin')return showAdmin(id);
  if(m.text==='/admin_orders')return adminRequests(id);
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}
+ if(/^\/stars_preview\s+/.test(m.text||''))return showInvoicePreview(id,m.text.trim().split(/\s+/)[1]);
+ if(/^\/sbp_reconcile\s+/.test(m.text||''))return reconcileSbp(id,m.text.trim().split(/\s+/)[1]);
  if(m.text==='/payments')return showPayments(id);
  if(/^\/payment_reconcile(?:\s|$)/.test(m.text||''))return reconcileStars(id,m.text.replace(/^\/payment_reconcile\s*/,''));
  if(/^\/economy(?:_[a-z]+)?(?:\s|$)/.test(m.text||''))return economyCommand(id,m.text);

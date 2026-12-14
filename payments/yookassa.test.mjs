@@ -1,3 +1,4 @@
+import {externalMetadata} from '../tgcloud/lib/externalModel.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createReadClient,verifyExternalPayment} from './yookassa.mjs';
@@ -12,8 +13,8 @@ test('rejects unauthorized without exposing provider response',async()=>{
  await assert.rejects(client.check(),/^Error: YOOKASSA_HTTP_401$/);
 });
 test('only exact successful live non-refunded order payment matches',()=>{
- const o={id:'external_order_1',provider:'yookassa',status:'pending',currency:'RUB',amount_minor:14900,credits:5,user_id:123,provider_payment_id:id};
- const p={id,status:'succeeded',paid:true,test:false,recipient:{account_id:'123'},amount:{value:'149.00',currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:{order_id:o.id}};
+ const o={id:'2419a771-000f-5000-9000-1edaf29243f3',package_id:'start',provider:'yookassa',status:'pending',currency:'RUB',amount_minor:14900,credits:5,user_id:123,provider_payment_id:id};
+ const p={id,status:'succeeded',paid:true,test:false,recipient:{account_id:'123'},amount:{value:'149.00',currency:'RUB'},refunded_amount:{value:'0.00',currency:'RUB'},metadata:externalMetadata(o),payment_method:{type:'sbp'}};
  assert.equal(verifyExternalPayment(o,p,'123'),true);
  for(const x of [{status:'waiting_for_capture'},{paid:false},{test:true},{amount:{value:'148.99',currency:'RUB'}},{amount:{value:'149.00',currency:'USD'}},{refunded_amount:{value:'1.00',currency:'RUB'}},{metadata:{order_id:'other'}},{recipient:{account_id:'999'}},{id:'other'}])assert.equal(verifyExternalPayment(o,{...p,...x},'123'),false);
  assert.equal(verifyExternalPayment({...o,provider_payment_id:undefined},p,'123'),false);

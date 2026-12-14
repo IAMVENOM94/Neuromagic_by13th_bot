@@ -3,7 +3,9 @@ import {PACKAGES} from './economyModel.js';
 // A runtime command cannot enable production sales.
 export const LIVE_SALES=false;
 export function validOrderId(x){return typeof x==='string'&&/^nm_[A-Za-z0-9_-]{1,70}$/.test(x);}
-export function packageDefinition(id){return PACKAGES.find(p=>p.id===id);}
+export const starsPackages=PACKAGES;
+export function packageDefinition(id){return starsPackages.find(p=>p.id===id);}
+export function starsLabel(p){return p.credits+' генераций · '+(p.stars??p.draftStars)+' ⭐';}
 export function validateCheckout(order,q,enabled=LIVE_SALES,now=Date.now()){
  if(!enabled)return 'SALES_DISABLED';
  if(!order||!validOrderId(q?.invoice_payload)||order.id!==q.invoice_payload)return 'ORDER_NOT_FOUND';
