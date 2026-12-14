@@ -45,7 +45,7 @@ export async function confirm(id,s,styleName,forceNew=false){
  const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
  const paid=economy.creditMode&&!admin?await paidBalance(id).catch(()=>null):0;
  const rows=[
-  [{text:'✨ Создать портрет',callback_data:'g:'+mid}],
+  !admin&&economy.creditMode&&a.testCredits===0&&paid===0?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]

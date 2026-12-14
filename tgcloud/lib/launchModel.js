@@ -9,3 +9,10 @@ export function launchSettings(p,mode){
  if(mode==='pause')return {...p,starsEnabled:false};
  return {...p,starsEnabled:true,paidLaunch:true,creditMode:true,publicAccess:p.publicAccess===true||mode==='public'};
 }
+
+// One-time production activation; later deploys must never override an operator pause.
+export function initialPublicLaunch(p){
+ if(p.publicLaunchVersion===1)return p;
+ if(p.cap<1)throw Error('STUDIO_CAP_ZERO');
+ return {...launchSettings(p,'public'),paused:false,publicLaunchVersion:1};
+}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {policy} from './tgcloud/lib/economyModel.js';
-import {hasStudioAccess,canBuyStars,launchSettings} from './tgcloud/lib/launchModel.js';
+import {hasStudioAccess,canBuyStars,launchSettings,initialPublicLaunch} from './tgcloud/lib/launchModel.js';
 import {starsPackages,invoiceSpec} from './tgcloud/lib/paymentModel.js';
 test('Stars launch is off by default; pilot restricts access and public requires an explicit mode',()=>{
  const cfg={openaiKey:'test-only',allowedIds:[1,2]};
@@ -27,4 +27,17 @@ test('Stars invoice packages use the previously defined prices',()=>{
   const inv=invoiceSpec({id:'nm_test',user_id:2,package_id:p.id,credits:p.credits,stars:p.stars});
   assert.equal(inv.currency,'XTR');assert.equal(inv.prices[0].amount,p.stars);
  }
+});
+
+test('production launch activates once and preserves subsequent operator pause',()=>{
+ const first=policy(initialPublicLaunch(policy({paused:true,cap:25,budgetCents:100,reserveCents:5})));
+ assert.equal(first.publicAccess,true);
+ assert.equal(first.starsEnabled,true);
+ assert.equal(first.creditMode,true);
+ assert.equal(first.paused,false);
+ assert.equal(first.publicLaunchVersion,1);
+ assert.equal(first.budgetCents,100);
+ const paused=policy(launchSettings(first,'pause'));
+ assert.deepEqual(initialPublicLaunch(paused),paused);
+ assert.throws(()=>initialPublicLaunch(policy({cap:0})),/STUDIO_CAP_ZERO/);
 });

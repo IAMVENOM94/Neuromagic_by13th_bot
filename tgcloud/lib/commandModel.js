@@ -10,7 +10,7 @@ const member=[
 ];
 const admin=[
  ['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
- ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Запустить Stars: pilot или public'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
+ ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));
 export function commandsFor(role){

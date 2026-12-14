@@ -1,4 +1,5 @@
 import {db,kv,cache} from 'sdk';
+import {activateProductionStars} from '../lib/economy.js';
 import {LEDGER_TTL,storageSafe,reserveGlobal,settleGlobal,summarize} from '../lib/economyModel.js';
 export default async function(){
  const o=await db.get('SELECT count(*) AS n FROM payment_orders');
@@ -25,5 +26,6 @@ export default async function(){
  }finally{try{await kv.delete(key);}finally{await cache.delete(key);}}
  const archive=await db.get('SELECT count(*) AS n FROM archive_items');
  if(!Number.isSafeInteger(archive?.n))throw Error('ARCHIVE_SCHEMA_UNAVAILABLE');
- return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true};
+ const stars=await activateProductionStars();
+ return {schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,stars};
 }
