@@ -7,7 +7,7 @@ test('local storefront: same-origin demo checkout, isolation and replay safety',
  try{
   const html=await fetch(base);assert.equal(html.status,200);assert.match(await html.text(),/Демонстрационная витрина/);
   const a=await fetch(base+'/api/session'),cookie=a.headers.get('set-cookie').split(';')[0],catalog=await a.json();
-  assert.equal(catalog.mode,'demo');assert.equal(catalog.catalog.length,5);
+  assert.equal(catalog.mode,'demo');assert.deepEqual(catalog.catalog.map(p=>p.id),['start','magic','premium','vip']);
   const call=(path,data,ck=cookie,origin=base)=>fetch(base+path,{method:'POST',headers:{cookie:ck,origin,'content-type':'application/json'},body:JSON.stringify(data)});
   const key=randomUUID();
   const order=(await (await call('/api/orders',{packageId:'start',requestKey:key,price:1,userId:2})).json()).order;

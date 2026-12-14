@@ -17,7 +17,7 @@ export async function miniappCommand(id,raw){
  try{
   const res=await fetch(url.slice(0,-8)+'/api/miniapp/catalog',{method:'GET',redirect:'error'});
   if(!res.ok)throw Error('BAD_STATUS');const data=await res.json();
-  if(data?.live!==false||!Array.isArray(data.catalog)||data.catalog.length!==5||!data.catalog.every(p=>Number.isSafeInteger(p.price)&&p.price>0&&Number.isSafeInteger(p.credits)&&p.credits>0))throw Error('BAD_CATALOG');
+  if(data?.live!==false||!Array.isArray(data.catalog)||data.catalog.length!==4||!data.catalog.every(p=>Number.isSafeInteger(p.price)&&p.price>0&&Number.isSafeInteger(p.credits)&&p.credits>0))throw Error('BAD_CATALOG');
   await kv.set(KEY,{url});return send('Mini App подключён в режиме предпросмотра. Реальные платежи отключены.');
  }catch{return send('Не удалось проверить HTTPS-витрину. Адрес не изменён.');}
 }
