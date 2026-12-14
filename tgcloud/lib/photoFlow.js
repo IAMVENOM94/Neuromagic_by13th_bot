@@ -28,7 +28,7 @@ export function clearPhotoMode(source){
  delete s.mode;delete s.style;delete s.preset;delete s.customConcept;return s;
 }
 export function photoScreen(s){
- if(s.step==='style')return {text:'🎨 Готовые стили by 13th\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
+ if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
  if(s.step==='details'&&s.style==='custom')return null;
- return {text:'🖼 Выбери способ обработки фотографии:\n\n🎨 Готовые стили — авторская коллекция by 13th.\n✍️ Ваш запрос — обработка по твоему описанию.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
+ return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
 }
