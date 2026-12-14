@@ -3,8 +3,11 @@ import {PACKAGES} from './economyModel.js';
 export const LIVE_SALES=false;
 export function validOrderId(x){return typeof x==='string'&&/^nm_[A-Za-z0-9_-]{1,70}$/.test(x);}
 export const starsPackages=Object.freeze(PACKAGES.map(p=>Object.freeze({...p,stars:p.draftStars})));
-export function packageDefinition(id){return starsPackages.find(p=>p.id===id);}
-export function starsLabel(p){return p.credits+' генераций · '+(p.stars??p.draftStars)+' ⭐';}
+export const STARS_TEST_PACKAGE=Object.freeze({id:'stars_test',credits:1,stars:1,draftStars:1});
+export const starsTestOrderId=uid=>{if(!Number.isSafeInteger(uid)||uid<=0)throw Error('INVALID_TEST_USER');return 'nm_trial_'+uid;};
+export function packageDefinition(id){return id===STARS_TEST_PACKAGE.id?STARS_TEST_PACKAGE:starsPackages.find(p=>p.id===id);}
+export function validStarsTestOrder(o){return o?.package_id!==STARS_TEST_PACKAGE.id||(Number.isSafeInteger(o.user_id)&&o.user_id>0&&o.id===starsTestOrderId(o.user_id)&&o.stars===1&&o.credits===1);}
+export function starsLabel(p){return p.credits+(p.credits===1?' генерация · ':' генераций · ')+(p.stars??p.draftStars)+' ⭐';}
 export function validateCheckout(order,q,enabled=LIVE_SALES,now=Date.now()){
  if(!enabled)return 'SALES_DISABLED';
  if(!order||!validOrderId(q?.invoice_payload)||order.id!==q.invoice_payload)return 'ORDER_NOT_FOUND';
@@ -12,7 +15,7 @@ export function validateCheckout(order,q,enabled=LIVE_SALES,now=Date.now()){
  if(order.user_id!==q?.from?.id)return 'WRONG_USER';
  if(q.currency!=='XTR'||!Number.isSafeInteger(q.total_amount)||q.total_amount!==order.stars||order.stars<=0)return 'WRONG_AMOUNT';
  const p=packageDefinition(order.package_id);
- if(!p||p.credits!==order.credits)return 'WRONG_PACKAGE';
+ if(!p||p.credits!==order.credits||!validStarsTestOrder(order))return 'WRONG_PACKAGE';
  return null;
 }
 export function normalizeReceipt(userId,p,now=Date.now()){
@@ -23,15 +26,15 @@ export function receiptReview(order,r){
  if(!order||!validOrderId(r.orderId)||order.id!==r.orderId)return 'review_unknown_order';
  if(order.user_id!==r.userId||r.currency!=='XTR'||order.stars!==r.stars)return 'review_mismatch';
  const p=packageDefinition(order.package_id);
- if(!p||p.credits!==order.credits)return 'review_package';
+ if(!p||p.credits!==order.credits||!validStarsTestOrder(order))return 'review_package';
  return 'review_sales_disabled';
 }
 export const CHECKOUT_DENIAL='Продажи пока отключены. Оплата не будет принята.';
 
 export function invoiceSpec(order){
- if(!order||!validOrderId(order.id)||!Number.isSafeInteger(order.user_id)||order.user_id<=0||!Number.isSafeInteger(order.stars)||order.stars<1||!Number.isSafeInteger(order.credits)||order.credits<1||packageDefinition(order.package_id)?.credits!==order.credits)throw Error('INVALID_INVOICE');
- return {chat_id:order.user_id,title:'Нейромагия · '+order.credits+' генераций',description:'Пакет нейропортретов. До 5 генераций в сутки. Купленные генерации не сгорают.',payload:order.id,currency:'XTR',prices:[{label:'Генерации',amount:order.stars}],start_parameter:'shop',provider_token:''};
+ if(!order||!validOrderId(order.id)||!Number.isSafeInteger(order.user_id)||order.user_id<=0||!Number.isSafeInteger(order.stars)||order.stars<1||!Number.isSafeInteger(order.credits)||order.credits<1||(packageDefinition(order.package_id)?.credits!==order.credits||!validStarsTestOrder(order)))throw Error('INVALID_INVOICE');
+ return {chat_id:order.user_id,title:order.package_id===STARS_TEST_PACKAGE.id?'Нейромагия · тест Stars':'Нейромагия · '+order.credits+' генераций',description:order.package_id===STARS_TEST_PACKAGE.id?'Реальная тестовая покупка: 1 звезда за 1 генерацию. Один раз на Telegram-аккаунт.':'Пакет нейропортретов. До 5 генераций в сутки. Купленные генерации не сгорают.',payload:order.id,currency:'XTR',prices:[{label:'Генерации',amount:order.stars}],start_parameter:'shop',provider_token:''};
 }
 export function canSettle(order,r){
- return !!order&&validOrderId(r?.orderId)&&order.id===r.orderId&&order.user_id===r.userId&&r.currency==='XTR'&&order.stars===r.stars&&order.stars>0&&packageDefinition(order.package_id)?.credits===order.credits&&(order.status==='paid'||String(order.status).startsWith('approved:'));
+ return !!order&&validOrderId(r?.orderId)&&order.id===r.orderId&&order.user_id===r.userId&&r.currency==='XTR'&&order.stars===r.stars&&order.stars>0&&packageDefinition(order.package_id)?.credits===order.credits&&validStarsTestOrder(order)&&(order.status==='paid'||String(order.status).startsWith('approved:'));
 }

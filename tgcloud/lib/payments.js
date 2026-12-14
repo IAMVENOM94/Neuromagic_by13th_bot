@@ -9,8 +9,8 @@ import {economyPolicy} from './economy.js';
 import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {checkoutRub,recordRub} from './rubTelegram.js';
-import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle} from './paymentModel.js';
-import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL} from './starsSql.js';
+import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle,STARS_TEST_PACKAGE,starsTestOrderId} from './paymentModel.js';
+import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL,ISSUE_STARS_TEST_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const getOrder=id=>db.get(sql`SELECT * FROM payment_orders WHERE id=${id}`);
 const getReceipt=id=>db.get(sql`SELECT * FROM payment_receipts WHERE charge_id=${id}`);
@@ -25,12 +25,15 @@ export async function showInvoicePreview(id,packageId){
 export async function issueInvoice(id,packageId,requestId){
  const cfg=await kv.get('private:config'),p=packageDefinition(packageId),policy=await economyPolicy();
  if(!canBuyStars(cfg,policy,id)||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
- const orderId='nm_'+String(id)+'_'+String(requestId);
+ const trial=p.id===STARS_TEST_PACKAGE.id;
+ if(trial&&!policy.starsTestEnabled)return send(id,'Тестовый тариф завершён. Обычные пакеты доступны в /shop.');
+ const orderId=trial?starsTestOrderId(id):'nm_'+String(id)+'_'+String(requestId);
  if(!validOrderId(orderId))return send(id,'Не удалось создать заказ.');
  const created=Date.now();
- await db.run(sql`INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(${orderId},${id},${p.id},${p.credits},${p.stars},${created},'issued') ON CONFLICT(id) DO NOTHING`);
+ if(trial)await db.run(ISSUE_STARS_TEST_SQL,{':order':orderId,':uid':id,':now':created});
+ else await db.run(sql`INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(${orderId},${id},${p.id},${p.credits},${p.stars},${created},'issued') ON CONFLICT(id) DO NOTHING`);
  const order=await getOrder(orderId);
- if(!order||order.status!=='issued'||order.user_id!==id||order.package_id!==p.id)return send(id,'Заказ уже обработан.');
+ if(!order||order.status!=='issued'||order.user_id!==id||order.package_id!==p.id)return send(id,trial?'Тестовый заказ уже использован или ожидает подтверждения. Проверь /wallet и /purchases. При проблеме — /paysupport.':'Заказ уже обработан.');
  try{return await api.sendInvoice(invoiceSpec(order));}
  catch{return send(id,'Не удалось подтвердить отправку счёта. Не оплачивай повторно, если Telegram уже показал списание. /paysupport');}
 }
@@ -44,6 +47,7 @@ export async function checkoutQuery(q){
  if(!validOrderId(q.invoice_payload))return deny('Заказ не найден.');
  const order=await getOrder(q.invoice_payload),now=Date.now();
  const approval='approved:'+q.id;
+ if(order?.package_id===STARS_TEST_PACKAGE.id&&!p.starsTestEnabled&&order.status!==approval)return deny('Тестовый тариф завершён.');
  const error=validateCheckout(order,q,true,now);
  // Same pre-checkout retry may be acknowledged; a different query cannot
  // approve the same single-use order. Validate exact identity again.
@@ -88,7 +92,7 @@ export async function recordReceipt(m){
  const stored=await getReceipt(r.chargeId);
  if(!stored||stored.user_id!==id||stored.order_id!==r.orderId||stored.stars!==r.stars||stored.currency!==r.currency)throw Error('RECEIPT_MISMATCH');
  const result=await settleStored(stored);
- if(result==='credited')return send(id,'✅ Оплата подтверждена! Начислено '+stored.credits+' генераций. /wallet — баланс. /paysupport — помощь.');
+ if(result==='credited')return send(id,'✅ Оплата подтверждена! Начислено '+stored.credits+(stored.credits===1?' генерация.':' генераций.')+' /wallet — баланс. /paysupport — помощь.');
  if(result==='already')return;
  return send(id,'⚠️ Платёж сохранён для ручной проверки. Не оплачивай повторно. /paysupport — помощь.');
  }catch{

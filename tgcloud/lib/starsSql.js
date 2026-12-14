@@ -24,3 +24,7 @@ AND EXISTS(SELECT 1 FROM wallet_events WHERE id='purchase:stars:'||:order AND so
 export const MARK_RECEIPT_SQL=`
 UPDATE payment_receipts SET status='verified' WHERE charge_id=:charge AND order_id=:order
 AND EXISTS(SELECT 1 FROM wallet_events WHERE id='purchase:stars:'||:order AND source='stars' AND reference=:charge)`;
+
+ // One deterministic order per Telegram account. Unpaid issued orders can be
+ // reopened, but approved/paid orders can never be reset or recreated.
+export const ISSUE_STARS_TEST_SQL="INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(:order,:uid,'stars_test',1,1,:now,'issued') ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at WHERE payment_orders.status='issued' AND payment_orders.user_id=excluded.user_id AND payment_orders.package_id='stars_test' AND payment_orders.credits=1 AND payment_orders.stars=1";

@@ -24,3 +24,37 @@ test('Stars checkout single approval, durable receipt, crash replay and duplicat
  assert.equal(db.prepare("SELECT status FROM payment_receipts WHERE charge_id='c'").get().status,'verified');
  db.close();
 });
+
+import {ISSUE_STARS_TEST_SQL} from './tgcloud/lib/starsSql.js';
+import {STARS_TEST_PACKAGE,starsTestOrderId,invoiceSpec,validateCheckout,canSettle} from './tgcloud/lib/paymentModel.js';
+import {starsRows} from './tgcloud/lib/shopModel.js';
+import {policy} from './tgcloud/lib/economyModel.js';
+test('public Stars smoke purchase charges exactly 1 Star, credits one generation once, and can be disabled',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE payment_orders(id TEXT PRIMARY KEY,user_id INTEGER,package_id TEXT,credits INTEGER,stars INTEGER,created_at INTEGER,status TEXT); CREATE TABLE payment_receipts(charge_id TEXT PRIMARY KEY,order_id TEXT,user_id INTEGER,currency TEXT,stars INTEGER,credits INTEGER,status TEXT,received_at INTEGER); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id INTEGER,kind TEXT,delta INTEGER,source TEXT,reference TEXT,created_at INTEGER);');
+ const run=(s,p)=>Number(db.prepare(s).run(p).changes);
+ const uid=123,order=starsTestOrderId(uid),get=()=>db.prepare('SELECT * FROM payment_orders WHERE id=?').get(order);
+ assert.equal(STARS_TEST_PACKAGE.stars,1);assert.equal(policy({}).starsTestEnabled,true);assert.equal(policy({starsTestEnabled:false}).starsTestEnabled,false);
+ assert.equal(starsRows(true).flat()[0].callback_data,'stars_buy:stars_test');assert.ok(!starsRows(false).flat().some(b=>b.callback_data==='stars_buy:stars_test'));
+ assert.equal(run(ISSUE_STARS_TEST_SQL,{order,uid,now:100}),1);
+ assert.equal(run(ISSUE_STARS_TEST_SQL,{order,uid,now:200}),1);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM payment_orders').get().n,1);
+ assert.equal(invoiceSpec(get()).prices[0].amount,1);
+ const q={id:'q',from:{id:uid},currency:'XTR',total_amount:1,invoice_payload:order};
+ assert.equal(validateCheckout(get(),q,true,201),null);
+ assert.notEqual(validateCheckout(get(),{...q,total_amount:2},true,201),null);
+ assert.notEqual(validateCheckout({...get(),id:'nm_forged'},{...q,invoice_payload:'nm_forged'},true,201),null);
+ const approval={approval:'approved:q',order,uid,stars:1,oldest:0,now:201};
+ assert.equal(run(APPROVE_SQL,approval),1);
+ assert.equal(run(ISSUE_STARS_TEST_SQL,{order,uid,now:202}),0);
+ assert.equal(run(APPROVE_SQL,{...approval,approval:'approved:q2'}),0);
+ assert.ok(canSettle(get(),{orderId:order,userId:uid,currency:'XTR',stars:1}));
+ const rec={charge:'c',order,uid,currency:'XTR',stars:1,credits:1,status:'received',now:203};
+ assert.equal(run(RECORD_SQL,rec),1);
+ assert.equal(run(SETTLE_SQL,{order,charge:'c',now:204}),1);
+ assert.equal(run(SETTLE_SQL,{order,charge:'c',now:205}),0);
+ run(MARK_PAID_SQL,{order,charge:'c'});run(MARK_RECEIPT_SQL,{order,charge:'c'});
+ assert.equal(run(ISSUE_STARS_TEST_SQL,{order,uid,now:300}),0);
+ assert.equal(db.prepare('SELECT sum(delta) AS b FROM wallet_events').get().b,1);
+ db.close();
+});

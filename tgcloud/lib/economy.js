@@ -69,7 +69,7 @@ export async function starsLaunchCommand(id,text){
 }
 export async function showEconomy(id){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
- const p=await economyPolicy();return send(id,(p.paused?'⏸ Новые генерации приостановлены.':'🟢 Генерация разрешена.')+'\nStars: '+(p.starsEnabled?(p.publicAccess?'публичные продажи':'пилот'):'выключены')+'\nКредиты: '+(p.creditMode?'включены':'бесплатный тест')+'\nЛимит студии: '+p.cap+' в сутки.\n\n/launch_stars pilot — платный тест\n/launch_stars public — открыть всем\n/pause_stars — закрыть новые счета');
+ const p=await economyPolicy();return send(id,(p.paused?'⏸ Новые генерации приостановлены.':'🟢 Генерация разрешена.')+'\nStars: '+(p.starsEnabled?(p.publicAccess?'публичные продажи':'пилот'):'выключены')+'\nТест 1 ⭐: '+(p.starsTestEnabled?'включён':'выключен')+'\nКредиты: '+(p.creditMode?'включены':'бесплатный тест')+'\nЛимит студии: '+p.cap+' в сутки.\n\n/launch_stars pilot — платный тест\n/launch_stars public — открыть всем\n/pause_stars — закрыть новые счета\n/economy_starstest off — закрыть тест 1 ⭐\n/economy_starstest on — открыть тест');
 }
 export async function economyCommand(id,text){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,'Нет доступа.');
@@ -82,6 +82,7 @@ export async function economyCommand(id,text){
  else if(cmd==='/economy_resume'&&parts.length===1)p.paused=false;
  else if(cmd==='/economy_cap'&&parts.length===2&&Number.isSafeInteger(n)&&n>=0&&n<=100)p.cap=n;
  else if(cmd==='/economy_budget'&&parts.length===3&&Number.isSafeInteger(n)&&Number.isSafeInteger(m)&&n>=0&&n<=1000000&&m>=0&&m<=100000&&(n===0&&m===0||n>0&&m>0&&m<=n)){p.budgetCents=n;p.reserveCents=m;}
+ else if(cmd==='/economy_starstest'&&parts.length===2&&['on','off'].includes(parts[1]))p.starsTestEnabled=parts[1]==='on';
  else if(cmd==='/economy_credits'&&parts.length===2&&['on','off'].includes(parts[1])&&(!p.paidLaunch||parts[1]==='on'))p.creditMode=parts[1]==='on';
  else throw Error('INVALID');
  await kv.set(POLICY,p);
@@ -94,7 +95,8 @@ export async function showShop(id,mid){
  return screen(id,section('✦  ПОПОЛНЕНИЕ БАЛАНСА','Выбери удобный способ оплаты.\n\nВсе купленные генерации поступают на единый баланс.\n\n'+((await economyPolicy()).starsEnabled?'Оплата Telegram Stars доступна.':'Продажи пока приостановлены.')+'\n'+(config.rubEnabled?'ЮKassa: оплата в рублях.':'ЮKassa пока не настроена.')),paymentRows(config),mid);
 }
 export async function showStarsShop(id,mid){
- return screen(id,section('⭐  TELEGRAM STARS',starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\n'+((await economyPolicy()).starsEnabled?'Выбери пакет. Если звёзд недостаточно, пополни баланс в Telegram: Настройки → Мои звёзды. Условия покупки: /terms.':'Продажи пока выключены.')),starsRows(),mid);
+ const policy=await economyPolicy(),trial=policy.starsEnabled&&policy.creditMode&&!policy.paused&&policy.starsTestEnabled&&await studioAccess(id);
+ return screen(id,section('⭐  TELEGRAM STARS',(trial?'🧪 Тест оплаты — 1 генерация за 1 ⭐ (один раз на аккаунт).\n\n':'')+starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\n'+(policy.starsEnabled?'Выбери пакет. Если звёзд недостаточно, пополни баланс в Telegram: Настройки → Мои звёзды. Условия покупки: /terms.':'Продажи пока выключены.')),starsRows(trial),mid);
 }
 export async function showRubShop(id,mid){
  const c=await rubSettings(),p=await economyPolicy();

@@ -14,7 +14,7 @@ export function paymentRows(config={}){
  const sbp=uiButton(config.rubEnabled?'💳 Оплатить через ЮKassa':'💳 ЮKassa · пока недоступна','shop_rub');
  return [[uiButton('⭐ Оплатить звёздами','shop_stars')],[sbp],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],homeRow()];
 }
-export function starsRows(){return [...starsPackages.map(p=>[uiButton(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
+export function starsRows(testEnabled=false){return [...(testEnabled===true?[[uiButton('🧪 Тест · 1 генерация за 1 ⭐','stars_buy:stars_test')]]:[]),...starsPackages.map(p=>[uiButton(p.id.toUpperCase()+' · '+starsLabel(p),'package:'+p.id)]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
 export const PREMIUM_BOT_URL='https://t.me/PremiumBot';
 // Official Telegram top-up deep link: the required balance is the package price.
 export function starsTopupButton(amount,fallback=false){
