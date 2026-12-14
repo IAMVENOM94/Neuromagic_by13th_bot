@@ -6,10 +6,23 @@ export function providerCode(data){
  const c=data?.error?.code||data?.error?.type||data?.incomplete_details?.reason||data?.code;
  return typeof c==='string'&&known.has(c)?c.toUpperCase():null;
 }
+export function imageResult(data){
+ return Array.isArray(data?.output)?data.output.find(x=>x?.type==='image_generation_call'&&typeof x.result==='string'&&x.result.trim().length>0):undefined;
+}
 export function responseCode(data){
  const c=providerCode(data);if(c)return 'OPENAI_'+c;
- if(Array.isArray(data?.output)&&data.output.some(x=>x?.type==='message'&&Array.isArray(x.content)&&x.content.some(y=>y?.type==='refusal')))return 'OPENAI_REFUSAL';
+ const output=Array.isArray(data?.output)?data.output:[];
+ const messages=output.filter(x=>x?.type==='message').flatMap(x=>Array.isArray(x.content)?x.content:[]);
+ if(messages.some(y=>y?.type==='refusal'))return 'OPENAI_REFUSAL';
+ const calls=output.filter(x=>x?.type==='image_generation_call');
+ for(const call of calls){const code=providerCode(call);if(code)return 'OPENAI_'+code;}
  const status=data?.status;
+ if(status==='completed'){
+  if(calls.some(x=>['failed','incomplete','cancelled'].includes(x.status)))return 'OPENAI_IMAGE_TOOL_FAILED';
+  if(calls.length&&!imageResult(data))return 'OPENAI_IMAGE_RESULT_EMPTY';
+  if(!imageResult(data)&&messages.some(x=>x?.type==='output_text'&&typeof x.text==='string'&&x.text.trim()))return 'OPENAI_TEXT_ONLY';
+  if(!imageResult(data))return 'OPENAI_NO_IMAGE';
+ }
  return 'OPENAI_'+(['completed','failed','cancelled','incomplete'].includes(status)?status.toUpperCase():'NO_IMAGE');
 }
 export function diagnosticCode(e,stage='CHECK_RESPONSE'){
@@ -28,6 +41,9 @@ export function diagnosticCode(e,stage='CHECK_RESPONSE'){
 }
 export function errorHint(code){
  if(/MODERATION_BLOCKED|CONTENT_POLICY_VIOLATION|SAFETY_VIOLATION|CONTENT_FILTER|OPENAI_REFUSAL/.test(code))return 'Запрос отклонён проверкой безопасности. Обработка этого запроса остановлена.';
+ if(code==='OPENAI_TEXT_ONLY')return 'Модель вернула текст вместо изображения. Причина отказа в формате ответа не подтверждена. Проверь описание задачи и правила обработки. Обратись в поддержку, если генерация списалась.';
+ if(code==='OPENAI_IMAGE_TOOL_FAILED')return 'Инструмент генерации не завершил создание изображения. Обратись в поддержку для проверки попытки.';
+ if(code==='OPENAI_IMAGE_RESULT_EMPTY'||code==='OPENAI_NO_IMAGE'||code==='OPENAI_COMPLETED')return 'OpenAI завершил запрос без готового изображения. Точная причина пока не подтверждена. Обратись в поддержку для проверки попытки.';
  if(/INSUFFICIENT_QUOTA|HTTP_402/.test(code))return 'Проверь доступный бюджет API.';
  if(/HTTP_401|INVALID_API_KEY|HTTP_403/.test(code))return 'Проверь доступ и настройки API.';
  if(/HTTP_429|RATE_LIMIT_EXCEEDED/.test(code))return 'API временно ограничил запросы.';

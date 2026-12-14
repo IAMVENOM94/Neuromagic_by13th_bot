@@ -6,7 +6,7 @@ import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
 import {queueArchive} from './archive.js';
 import { settleBudget } from './economy.js';
-import {diagnosticCode,responseCode,errorHint,providerCode} from './generationDiagnostics.js';
+import {diagnosticCode,responseCode,errorHint,providerCode,imageResult} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -38,7 +38,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
  }
- const image=data?.output?.find(x=>x.type==='image_generation_call'&&typeof x.result==='string'&&x.result.length);
+ const image=imageResult(data);
  if(status==='completed'&&image){
   await mark(id,mid,'Отправка PNG в Telegram');
   let bytes;
@@ -73,8 +73,15 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{await tasks.enqueue('pollGeneration',{id,mid},{delay:15});}catch(e){return fail(id,mid,diagnosticCode(e,'POLL_ENQUEUE'));}
   return;
  }
+ // Retain only the provider ID for terminal failures, not text, image or
+ // prompt data. The existing diagnostic TTL bounds retention. Never resubmit.
+ try{
+  const k=responseKey(id,mid),rec=await kv.get(k);
+  if(/^resp_[A-Za-z0-9_-]{1,200}$/.test(rec?.responseId||'')){
+   await kv.set(k,{responseId:rec.responseId,terminal:true},{ttl:86400});
+  }
+ }catch{}
  await fail(id,mid,responseCode(data));
- await kv.delete(responseKey(id,mid));
 }
 export function httpCode(e,stage){return diagnosticCode(e,stage);}
 export async function apiError(r){let data;try{data=await r.json();}catch{}const c=providerCode(data);const s=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:500;return Error('HTTP_'+s+(c?'_'+c:''));}

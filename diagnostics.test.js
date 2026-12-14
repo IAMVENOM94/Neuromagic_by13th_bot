@@ -11,3 +11,18 @@ test('stage diagnostics redact arbitrary provider error text and preserve known 
  assert.match(errorHint('OPENAI_REFUSAL'),/безопасности/);
  assert.equal(diagnosticCode(new TypeError('private'),'PROMPT'),'PROMPT_TYPE_ERROR');
 });
+
+import {imageResult} from './tgcloud/lib/generationDiagnostics.js';
+test('completed without an image is diagnosed without exposing private output or assuming moderation',()=>{
+ const text={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'PRIVATE RESPONSE'}]}]};
+ assert.equal(responseCode(text),'OPENAI_TEXT_ONLY');
+ assert.equal(imageResult(text),undefined);
+ assert.doesNotMatch(errorHint(responseCode(text)),/PRIVATE RESPONSE/);
+ assert.equal(responseCode({status:'completed',output:[]}),'OPENAI_NO_IMAGE');
+ assert.equal(responseCode({status:'completed',output:[null,{type:'image_generation_call',status:'completed',result:'   '}]}),'OPENAI_IMAGE_RESULT_EMPTY');
+ assert.equal(responseCode({status:'completed',output:[{type:'image_generation_call',status:'failed'}]}),'OPENAI_IMAGE_TOOL_FAILED');
+ assert.equal(responseCode({status:'completed',output:[{type:'image_generation_call',error:{code:'content_filter'}}]}),'OPENAI_CONTENT_FILTER');
+ assert.equal(imageResult({status:'completed',output:[null,{type:'image_generation_call',result:'aGVsbG8='}]}).result,'aGVsbG8=');
+ assert.equal(imageResult({output:{}}),undefined);
+ assert.match(errorHint('OPENAI_NO_IMAGE'),/без готового изображения/);
+});
