@@ -221,3 +221,24 @@ test('external RUB catalog remains separate from the Telegram Stars shop',()=>{
  assert.equal(publicAction('package:single'),false);
  assert.equal(publicAction('buy:start'),false);
 });
+
+
+test('mafia framing protects both hands across presets and intensity levels without changing other styles',()=>{
+ for(const preset of ['classic','luxury','dogs','auto','']){
+  for(const intensity of ['low','medium','high']){
+   const p=buildPrompt('mafia','Руки на подлокотниках',preset,intensity);
+   assert.match(p,/MAFIA COMPOSITION AND HAND ANATOMY/);
+   assert.match(p,/both complete hands/);
+   assert.match(p,/Never crop through an arm, wrist, palm or fingers/);
+   assert.match(p,/five anatomically plausible digits/);
+   assert.match(p,/one right arm and one left arm only/);
+   assert.match(p,/framing requirement takes precedence/);
+   assert.match(p,/unchanged facial identity/);
+   assert.match(p,/vertical 9:16/);
+   assert.match(p,/Руки на подлокотниках/);
+  }
+ }
+ for(const style of Object.keys(styles).filter(s=>s!=='mafia')){
+  assert.doesNotMatch(buildPrompt(style),/MAFIA COMPOSITION AND HAND ANATOMY/);
+ }
+});
