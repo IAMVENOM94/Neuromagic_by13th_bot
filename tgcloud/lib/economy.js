@@ -99,5 +99,5 @@ export async function showStarsShop(id,mid){
 export async function showRubShop(id,mid){
  const c=await rubSettings(),p=await economyPolicy();
  const enabled=!!c?.enabled&&p.creditMode&&!p.paused&&await studioAccess(id);
- return screen(id,section('💳  ЮKASSA',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+(enabled?'Выбери пакет — бот выставит счёт в рублях. Доступные способы оплаты покажет ЮKassa. Условия: /terms.':'Оплата ЮKassa пока недоступна.')),rubRows(enabled),mid);
+ return screen(id,section('💳  ЮKASSA',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+(enabled?'Выбери пакет — бот выставит счёт в рублях. Доступные способы оплаты покажет ЮKassa. Условия: /terms.':'Оплата ЮKassa пока недоступна.')),rubRows(enabled,adminIds(await kv.get('private:config',{consistent:true})).includes(id)),mid);
 }

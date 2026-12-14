@@ -1,24 +1,24 @@
 import {api,db,kv} from 'sdk';
-import {publicPackage} from './catalogModel.js';
 import {adminIds} from './accountModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
 import {awardReferralBonus} from './referrals.js';
-import {CONFIG_KEY,rubConfig,rubOrder,rubInvoice,rubCheckout,rubReceipt,validStored,ISSUE_RUB_SQL,APPROVE_RUB_SQL,RECORD_RUB_SQL,SETTLE_RUB_SQL,MARK_RUB_PAID_SQL,MARK_RUB_RECEIPT_SQL} from './rubTelegramModel.js';
+import {ADMIN_TEST_PACKAGE,purchasableRubPackage,CONFIG_KEY,rubConfig,rubOrder,rubInvoice,rubCheckout,rubReceipt,validStored,ISSUE_RUB_SQL,APPROVE_RUB_SQL,RECORD_RUB_SQL,SETTLE_RUB_SQL,MARK_RUB_PAID_SQL,MARK_RUB_RECEIPT_SQL} from './rubTelegramModel.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const orderById=id=>db.get('SELECT * FROM external_orders WHERE id=:id',{':id':id});
 const receiptById=id=>db.get('SELECT * FROM external_receipts WHERE provider_payment_id=:id',{':id':id});
 export async function rubSettings(){return rubConfig(await kv.get(CONFIG_KEY,{consistent:true}));}
 async function canBuy(uid,c){const p=await economyPolicy();return !!c?.enabled&&p.creditMode&&!p.paused&&await studioAccess(uid);}
 export async function issueRubInvoice(id,packageId,requestId){
- if(!publicPackage(packageId))return send(id,'Этот тариф больше недоступен. Выбери актуальный пакет в /shop.');
  try{
+  const admin=adminIds(await kv.get('private:config',{consistent:true})).includes(id);
+  if(!purchasableRubPackage(packageId,admin))return send(id,'Этот тариф недоступен. Выбери актуальный пакет в /shop.');
   const c=await rubSettings();
   if(!await canBuy(id,c))return send(id,'Оплата ЮKassa пока недоступна.');
-  const o=rubOrder(id,packageId,requestId);
+  const o=rubOrder(id,packageId,requestId,Date.now(),admin);
   await db.run(ISSUE_RUB_SQL,{':order':o.id,':uid':id,':package':o.package_id,':credits':o.credits,':amount':o.amount_minor,':now':o.created_at});
   const fresh=await orderById(o.id);
   if(!validStored(fresh)||fresh.user_id!==id||fresh.package_id!==packageId||fresh.status!=='issued')return send(id,'Заказ уже обработан.');
-  return await api.sendInvoice(rubInvoice(fresh,c));
+  return await api.sendInvoice(rubInvoice(fresh,c,admin));
  }catch{return send(id,'Не удалось подтвердить отправку счёта ЮKassa. Если деньги уже списаны, не оплачивай повторно. /paysupport');}
 }
 export async function checkoutRub(q){
@@ -26,7 +26,8 @@ export async function checkoutRub(q){
  try{
   if(!await canBuy(q.from?.id,await rubSettings()))return deny();
   const o=await orderById(q.invoice_payload),now=Date.now(),approval='approved:'+q.id;
-  if(!rubCheckout(o,q,now))return deny();
+  const admin=adminIds(await kv.get('private:config',{consistent:true})).includes(q.from?.id);
+  if(!rubCheckout(o,q,now,admin))return deny();
   if(o.status!==approval)await db.run(APPROVE_RUB_SQL,{':approval':approval,':order':o.id,':uid':o.user_id,':amount':o.amount_minor,':oldest':now-3600000,':now':now});
   if((await orderById(o.id))?.status!==approval)return deny();
  }catch{return deny();}
@@ -41,7 +42,7 @@ async function settleRub(r){
  if(!w||w.reference!==r.provider_payment_id||w.user_id!==o.user_id||w.delta!==o.credits||w.kind!=='purchase'||w.source!=='rub')return {status:'review'};
  await db.run(MARK_RUB_PAID_SQL,params);
  await db.run(MARK_RUB_RECEIPT_SQL,params);
- try{await awardReferralBonus(o.user_id);}catch{}
+ if(o.package_id!==ADMIN_TEST_PACKAGE.id)try{await awardReferralBonus(o.user_id);}catch{}
  return {status:result.rowsAffected===1||r.status==='received'?'credited':'already',credits:o.credits};
 }
 export async function recordRub(m){

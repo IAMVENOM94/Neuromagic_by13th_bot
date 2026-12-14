@@ -1,4 +1,6 @@
 import {publicPackage,historicalRubPackage} from './catalogModel.js';
+export const ADMIN_TEST_PACKAGE=Object.freeze({id:'admin_test',credits:1,draftRub:1});
+export function purchasableRubPackage(id,admin=false){return id===ADMIN_TEST_PACKAGE.id?(admin===true?ADMIN_TEST_PACKAGE:null):publicPackage(id);}
 export const RUB_PROVIDER='telegram_yookassa';
 export const CONFIG_KEY='private:telegram-yookassa';
 export const validRubOrder=id=>typeof id==='string'&&/^nr_[0-9]+_[A-Za-z0-9_-]{1,60}$/.test(id)&&id.length<=128;
@@ -8,25 +10,26 @@ export function rubConfig(raw){
  if(raw.receiptMode!=='yookassa'||!Number.isInteger(raw.vatCode)||raw.vatCode<1||raw.vatCode>12||!['full_payment','full_prepayment','advance'].includes(raw.paymentMode))return null;
  return {providerToken:raw.providerToken,receiptMode:'yookassa',vatCode:raw.vatCode,paymentMode:raw.paymentMode,enabled:raw.enabled===true};
 }
-export function rubOrder(uid,packageId,requestId,now=Date.now()){
- const p=publicPackage(packageId),id='nr_'+uid+'_'+requestId;
+export function rubOrder(uid,packageId,requestId,now=Date.now(),admin=false){
+ const p=purchasableRubPackage(packageId,admin),id='nr_'+uid+'_'+requestId;
  if(!Number.isSafeInteger(uid)||uid<1||!p||!validRubOrder(id))throw Error('INVALID_RUB_ORDER');
  return {id,user_id:uid,package_id:p.id,credits:p.credits,amount_minor:p.draftRub*100,currency:'RUB',provider:RUB_PROVIDER,status:'issued',created_at:now};
 }
 export function validStored(o){
- const p=historicalRubPackage(o?.package_id);
- return !!p&&validRubOrder(o.id)&&o.provider===RUB_PROVIDER&&o.currency==='RUB'&&o.credits===p.credits&&Number.isSafeInteger(o.amount_minor)&&o.amount_minor>0&&Number.isSafeInteger(o.user_id)&&o.user_id>0;
+ const p=o?.package_id===ADMIN_TEST_PACKAGE.id?ADMIN_TEST_PACKAGE:historicalRubPackage(o?.package_id);
+ return !!p&&validRubOrder(o.id)&&o.provider===RUB_PROVIDER&&o.currency==='RUB'&&o.credits===p.credits&&Number.isSafeInteger(o.amount_minor)&&o.amount_minor>0&&(o.package_id!==ADMIN_TEST_PACKAGE.id||o.amount_minor===100)&&Number.isSafeInteger(o.user_id)&&o.user_id>0;
 }
-export function rubInvoice(o,config){
+export function rubInvoice(o,config,admin=false){
  const c=rubConfig(config);
- if(!c?.enabled||!validStored(o)||!publicPackage(o.package_id)||o.status!=='issued')throw Error('RUB_NOT_READY');
- const title='Нейромагия · '+o.credits+' генераций';
- const spec={chat_id:o.user_id,title,description:'Пакет AI-обработки фотографий. До 5 генераций в сутки. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
+ if(!c?.enabled||!validStored(o)||!purchasableRubPackage(o.package_id,admin)||o.status!=='issued')throw Error('RUB_NOT_READY');
+ const test=o.package_id===ADMIN_TEST_PACKAGE.id;
+ const title=test?'Нейромагия · тестовая генерация':'Нейромагия · '+o.credits+' генераций';
+ const spec={chat_id:o.user_id,title,description:test?'Проверка реальной оплаты ЮKassa для администратора. Начисляется 1 генерация.':'Пакет AI-обработки фотографий. До 5 генераций в сутки. Кредиты не сгорают.',payload:o.id,currency:'RUB',prices:[{label:'Генерации',amount:o.amount_minor}],provider_token:c.providerToken,start_parameter:'shop'};
  if(c.receiptMode==='yookassa')Object.assign(spec,{need_email:true,send_email_to_provider:true,provider_data:JSON.stringify({receipt:{items:[{description:title,quantity:'1.00',amount:{value:(o.amount_minor/100).toFixed(2),currency:'RUB'},vat_code:c.vatCode,payment_mode:c.paymentMode,payment_subject:'service'}]}})});
  return spec;
 }
-export function rubCheckout(o,q,now=Date.now()){
- if(!validStored(o)||(!publicPackage(o.package_id)&&o.status!=='approved:'+q?.id)||q?.invoice_payload!==o.id||q?.from?.id!==o.user_id||q.currency!=='RUB'||q.total_amount!==o.amount_minor)return false;
+export function rubCheckout(o,q,now=Date.now(),admin=false){
+ if(!validStored(o)||(o.package_id===ADMIN_TEST_PACKAGE.id&&!admin)||(!purchasableRubPackage(o.package_id,admin)&&o.status!=='approved:'+q?.id)||q?.invoice_payload!==o.id||q?.from?.id!==o.user_id||q.currency!=='RUB'||q.total_amount!==o.amount_minor)return false;
  return Number.isSafeInteger(o.created_at)&&o.created_at<=now&&now-o.created_at<=3600000&&(o.status==='issued'||o.status==='approved:'+q.id);
 }
 export function rubReceipt(uid,p){

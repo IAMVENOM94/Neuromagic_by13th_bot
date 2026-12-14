@@ -26,4 +26,4 @@ export function packageRows(p,enabled,fallback=false){
 }
 export function previewRows(){return [...starsPackages.map(p=>[uiButton('🧪 Предпросмотр '+p.id.toUpperCase(),'invoice_preview:'+p.id)]),[uiButton('‹ Платежи','payments')],homeRow()];}
 
-export function rubRows(enabled){return [...(enabled?RUB_PACKAGES.map(p=>[uiButton(p.id.toUpperCase()+' · '+packageLabel(p),'rub_buy:'+p.id)]):[]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
+export function rubRows(enabled,admin=false){return [...(enabled?RUB_PACKAGES.map(p=>[uiButton(p.id.toUpperCase()+' · '+packageLabel(p),'rub_buy:'+p.id)]):[]),...(enabled&&admin===true?[[uiButton('🧪 Тестовая покупка · 1 ₽','rub_buy:admin_test')]]:[]),[uiButton('‹ Способы оплаты','shop')],homeRow()];}
