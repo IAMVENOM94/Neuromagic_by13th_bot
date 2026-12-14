@@ -1,4 +1,5 @@
 import {db,kv,cache} from 'sdk';
+import {withEconomyLock,budgetRetryDelay} from '../lib/budgetContention.js';
 import {configuredUsers,userDirectoryQueries,USER_PAGE_SIZE} from '../lib/adminUsersModel.js';
 import {economyPolicy} from '../lib/economy.js';
 import {recoverStarsHistory} from '../lib/payments.js';
@@ -31,6 +32,16 @@ export default async function(){
   const report=summarize(await kv.get(key,{consistent:true}),r.day);
   if(report.completed!==1||report.baseTokens!==10||report.imageReported!==0)throw Error('BUDGET_SMOKE_SETTLE');
  }finally{try{await kv.delete(key);}finally{await cache.delete(key);}}
+ // Check contention on an isolated real cache lock, never production balance.
+ const probe=key+':parallel';
+ try{
+  if(!await cache.add(probe,'first',{ttl:30}))throw Error('PARALLEL_PROBE_LOCK');
+  const waiting=await withEconomyLock(cache,async()=>{throw Error('PARALLEL_PROBE_UNEXPECTED');},probe);
+  if(waiting.acquired||budgetRetryDelay('busy',0)===null)throw Error('PARALLEL_PROBE_WAIT');
+  await cache.delete(probe);
+  const resumed=await withEconomyLock(cache,async()=>true,probe);
+  if(!resumed.acquired||resumed.value!==true)throw Error('PARALLEL_PROBE_RESUME');
+ }finally{await cache.delete(probe);}
  const archive=await db.get('SELECT count(*) AS n FROM archive_items');
  if(!Number.isSafeInteger(archive?.n))throw Error('ARCHIVE_SCHEMA_UNAVAILABLE');
  const referrals=await db.get('SELECT count(*) AS n FROM referral_users');
@@ -52,5 +63,5 @@ export default async function(){
  const users=await db.get(directory.count);
  const page=await db.all(directory.page,{':limit':USER_PAGE_SIZE,':offset':0});
  if(!Number.isSafeInteger(users?.n)||!Array.isArray(page)||page.length!==Math.min(users.n,USER_PAGE_SIZE))throw Error('USER_DIRECTORY_UNAVAILABLE');
- return {userDirectoryReady:true,userCount:users.n,starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
+ return {parallelBudgetReady:true,userDirectoryReady:true,userCount:users.n,starsAudit,schemaReady:true,budgetStorageReady:true,archiveSchemaReady:true,referralSchemaReady:true,welcomeStorageReady:true,starsRecovery,rubEnabled:!!(await rubSettings())?.enabled,stars};
 }

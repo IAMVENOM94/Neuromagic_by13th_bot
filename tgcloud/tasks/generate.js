@@ -1,4 +1,5 @@
-import { api, fetch, kv, cache } from 'sdk';
+import { api, fetch, kv, cache, tasks } from 'sdk';
+import {budgetRetryDelay} from '../lib/budgetContention.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
@@ -11,7 +12,8 @@ import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../l
 export default async function(s){
  const id=s.id,mid=String(s.messageId);
  if(!await activeJob({cache,kv},id,mid))return;
- if(!await cache.add('worker:'+id+':'+mid,'1',{ttl:900}))return;
+ const workerKey='worker:'+id+':'+mid,workerToken=String(Date.now())+':'+String(Math.random());
+ if(!await cache.add(workerKey,workerToken,{ttl:900}))return;
  let submitted=false,stage='CONFIG';
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
@@ -27,7 +29,22 @@ export default async function(s){
   stage='BUDGET';await mark(id,mid,'Проверка лимита студии');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
-  if(!budget.ok){if(budget.reason==='duplicate')return;return preflightFail('GLOBAL_'+budget.reason.toUpperCase());}
+  if(!budget.ok){
+   if(budget.reason==='duplicate')return;
+   const attempt=Number.isSafeInteger(s.budgetAttempt)&&s.budgetAttempt>=0?s.budgetAttempt:0;
+   const delay=budgetRetryDelay(budget.reason,attempt);
+   if(delay!==null){
+    // No budget was reserved and no paid request was sent. Keep the
+    // account reservation, release this worker and requeue the same job.
+    if(!await activeJob({cache,kv},id,mid))return;
+    await mark(id,mid,'Ожидание учёта генерации');
+    if(String(await cache.get(workerKey))!==workerToken)return;
+    await cache.delete(workerKey);
+    await tasks.enqueue('generate',{...s,budgetAttempt:attempt+1},{delay});
+    return;
+   }
+   return preflightFail(budget.reason==='busy'?'BUDGET_ECONOMY_BUSY':'GLOBAL_'+budget.reason.toUpperCase());
+  }
   stage='ACCOUNT';const job=(await account(id)).jobs.find(j=>j.mid===mid);
   if(job?.status!=='reserved')return fail(id,mid,'ACCOUNT_CLAIM_REJECTED');
   if(!await activeJob({cache,kv},id,mid))return;

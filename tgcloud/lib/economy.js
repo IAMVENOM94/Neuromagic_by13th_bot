@@ -1,4 +1,5 @@
 import {api,kv,cache,db} from 'sdk';
+import {withEconomyLock} from './budgetContention.js';
 import {launchSettings,hasStudioAccess,initialPublicLaunch} from './launchModel.js';
 import {dayKey,adminIds} from './accountModel.js';
 import {starsLabel,starsPackages} from './paymentModel.js';
@@ -14,17 +15,18 @@ const send=(id,text)=>api.sendMessage({chat_id:id,text});
 export async function economyPolicy(){return policy(await kv.get(POLICY,{consistent:true}));}
 export async function pauseStudio(){return serialized(async()=>{const p=await economyPolicy();p.paused=true;await kv.set(POLICY,p);return (await economyPolicy()).paused;});}
 async function serialized(fn){
- const lock='economy:mutex:v1',token=String(Date.now())+':'+String(Math.random());
- if(!await cache.add(lock,token,{ttl:30}))throw Error('ECONOMY_BUSY');
- try{return await fn();}finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
+ const result=await withEconomyLock(cache,fn);
+ if(!result.acquired)throw Error('ECONOMY_BUSY');
+ return result.value;
 }
 export async function reserveBudget(id,mid){
- return serialized(async()=>{
- const now=Date.now(),day=dayKey(now),p=await economyPolicy();
- const r=reserveGlobal(await kv.get(key(day),{consistent:true}),p,String(id)+':'+String(mid),now);
- if(r.ok)await kv.set(key(day),storageSafe(r.ledger),{ttl:LEDGER_TTL});
- return r;
+ const result=await withEconomyLock(cache,async()=>{
+  const now=Date.now(),day=dayKey(now),p=await economyPolicy();
+  const r=reserveGlobal(await kv.get(key(day),{consistent:true}),p,String(id)+':'+String(mid),now);
+  if(r.ok)await kv.set(key(day),storageSafe(r.ledger),{ttl:LEDGER_TTL});
+  return r;
  });
+ return result.acquired?result.value:{ok:false,reason:'busy'};
 }
 export async function settleBudget(id,mid,day,data){
  if(!day||!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
