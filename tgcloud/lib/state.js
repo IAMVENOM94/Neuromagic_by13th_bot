@@ -1,4 +1,5 @@
 import { api, kv, cache } from 'sdk';
+import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import { account, balanceText, isAdmin } from './accounts.js';
 import { economyPolicy } from './economy.js';
 import {paidBalance} from './wallet.js';
@@ -16,6 +17,9 @@ export const say = (id,text,extra={}) => api.sendMessage({chat_id:id,text,...ext
 
 export async function removePanel(id,s){
  if(!s?.panelId)return;
+ // A running generation owns its progress message. Do not remove it here.
+ try{if(await busy(id))return;}catch{return;}
+ if(await deleteUiMessage(id,s.panelId))return;
  try{await api.editMessageReplyMarkup({chat_id:id,message_id:s.panelId,reply_markup:{inline_keyboard:[]}});}catch{}
 }
 export async function panel(id,s,text,keyboard,forceNew=false){
@@ -24,10 +28,14 @@ export async function panel(id,s,text,keyboard,forceNew=false){
  if(s.panelId&&!forceNew){
   try{await api.editMessageText({chat_id:id,message_id:s.panelId,text,...extra});return;}catch{}
  }
- if(s.panelId)await removePanel(id,s);
+ const previousId=s.panelId;
  const sent=await say(id,text,extra);
  const newId=sent?.message_id||sent?.result?.message_id;
- if(newId){s.panelId=newId;await save(id,s);}
+ if(newId){
+  s.panelId=newId;await save(id,s);
+  if(previousId&&previousId!==newId)await removePanel(id,{panelId:previousId});
+  await clearNavigation(id,newId);
+ }
 }
 export async function confirm(id,s,styleName,forceNew=false){
  s.step='confirm';

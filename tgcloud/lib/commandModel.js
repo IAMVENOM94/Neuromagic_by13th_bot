@@ -1,0 +1,32 @@
+const common=[
+ ['start','Открыть главное меню'],['menu','Главное меню'],['styles','Коллекции образов'],
+ ['shop','Тарифы и пополнение'],['purchases','История покупок'],['orders','Мои заявки'],
+ ['about','О студии'],['paysupport','Помощь с оплатой'],['commands','Все быстрые команды']
+];
+const member=[
+ ['photo','Работа с фото'],['profile','Личный кабинет'],['history','Мои работы'],
+ ['balance','Остаток генераций'],['wallet','Оплаченный баланс'],['status','Статус обработки'],
+ ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['id','Мой Telegram ID']
+];
+const admin=[
+ ['admin','Управление студией'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],
+ ['admin_orders','Заявки пользователей'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество']
+];
+const toCommands=rows=>rows.map(([command,description])=>({command,description}));
+export function commandsFor(role){
+ return toCommands([...common,...(role==='member'||role==='admin'?member:[]),...(role==='admin'?admin:[])]);
+}
+export function commandText(role){
+ const list=rows=>rows.map(([name,desc])=>'/'+name+' — '+desc).join('\n');
+ return '✦ БЫСТРЫЕ КОМАНДЫ\n━━━━━━━━━━━━━━━━\n\nОсновные\n'+list(common)
+ +(role==='member'||role==='admin'?'\n\nМастерская и кабинет\n'+list(member):'')
+ +(role==='admin'?'\n\n👑 Управление студией\n'+list(admin)+'\n\nПример: /gift 123456789 3':'');
+}
+// Only exact navigation/control commands; never remove messages with payment
+// evidence, source photos, free-form prompts, support tickets or admin arguments.
+const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','profile','history','balance','limit','wallet','id','admin','admin_orders','payments','status','diagnose','cancel']);
+export function disposableCommand(message){
+ if(!message||message.chat?.type!=='private'||message.photo||message.document||message.successful_payment||!Number.isSafeInteger(message.message_id))return false;
+ const match=/^\/([a-z_]+)(?:@Neuromagic_by13th_bot)?$/i.exec(String(message.text||''));
+ return !!match&&removable.has(match[1].toLowerCase());
+}

@@ -1,7 +1,8 @@
 import {api,kv,fetch,InputFile} from 'sdk';
 import {renderScreenWith,renderHomeWith} from './uiModel.js';
 import {adminIds} from './accountModel.js';
-export const screen=(id,text,rows,mid)=>renderScreenWith(api,id,text,rows,mid);
+import {rememberNavigation} from './chatCleanup.js';
+export const screen=async(id,text,rows,mid)=>rememberNavigation(id,await renderScreenWith(api,id,text,rows,mid));
 const ROOT='app:/Neuromagic/assets/';
 const KEY='studio:disk-banner:v2';
 const MAX=10*1024*1024;
@@ -62,11 +63,11 @@ export async function homeScreen(id,text,rows,mid){
  try{photo=await diskBanner();}
  catch(e){
   const suffix=await owner(id)?'\n\n⚠ Баннер: '+safeCode(e):'';
-  return renderScreenWith(api,id,text+suffix,rows,mid);
+  return screen(id,text+suffix,rows,mid);
  }
  if(text.length>1024){
   const suffix=await owner(id)?'\n\n⚠ Баннер: BANNER_CAPTION_TOO_LONG':'';
-  return renderScreenWith(api,id,text+suffix,rows,mid);
+  return screen(id,text+suffix,rows,mid);
  }
  const sent=await renderHomeWith(api,id,text,rows,mid,photo);
  const photos=sent?.photo||sent?.result?.photo;
@@ -77,5 +78,5 @@ export async function homeScreen(id,text,rows,mid){
   if(typeof photo==='string')try{await kv.delete(KEY);}catch{}
   if(await owner(id))try{await api.sendMessage({chat_id:id,text:'⚠ Баннер: BANNER_TELEGRAM_PHOTO_FAILED'});}catch{}
  }
- return sent;
+ return rememberNavigation(id,sent);
 }

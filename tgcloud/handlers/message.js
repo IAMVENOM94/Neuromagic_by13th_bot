@@ -1,4 +1,9 @@
 import { cache, kv } from 'sdk';
+import {commandRole,syncCommands} from '../lib/commands.js';
+import {commandText,disposableCommand} from '../lib/commandModel.js';
+import {deleteUiMessage} from '../lib/chatCleanup.js';
+import {screen} from '../lib/ui.js';
+import {homeRow} from '../lib/uiModel.js';
 import {bannerInput} from '../lib/banner.js';
 import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
@@ -16,14 +21,25 @@ import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
+ if(m.chat?.type!=='private'||!m.from)return;
+ const result=await handleMessage(m);
+ if(disposableCommand(m))await deleteUiMessage(m.chat.id,m.message_id);
+ return result;
+}
+async function handleMessage(m) {
  if (m.chat.type !== 'private' || !m.from) return;
  const id=m.chat.id;
  if(m.successful_payment)return recordReceipt(m);
  if(await bannerInput(m))return;
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
- if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);
- if (m.text === '/start' || m.text === '/menu' || m.text === '/help')return publicMenu(id);
+ if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);
+ if (m.text === '/start' || m.text === '/menu' || m.text === '/help' || m.text === '/commands'){
+  const role=await commandRole(id);
+  await syncCommands(id,role,m.text==='/commands');
+  if(m.text==='/commands')return screen(id,commandText(role),[homeRow()]);
+  return publicMenu(id);
+ }
  if(m.text==='/shop')return showShop(id);
  if(m.text==='/purchases')return showPurchases(id);
  if(m.text==='/orders')return myRequests(id);

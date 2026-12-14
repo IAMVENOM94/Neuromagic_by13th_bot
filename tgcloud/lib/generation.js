@@ -1,5 +1,6 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {activeJob,resetRows} from './resetModel.js';
+import {deleteUiMessage} from './chatCleanup.js';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
@@ -55,7 +56,11 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(!await activeJob({cache,kv},id,mid))return;
   let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
-  if(await activeJob({cache,kv},id,mid))await mark(id,mid,'Готово');
+  if(await activeJob({cache,kv},id,mid)){
+   await mark(id,mid,'Готово');
+   // Only the tracked status panel is disposable, and only after PNG delivery.
+   try{await deleteUiMessage(id,await cache.get(progressKey(id,mid)));}catch{}
+  }
   await unlock(id,mid);
   await kv.delete(responseKey(id,mid));
   try{await queueArchive(id,mid,'result','image/png',delivered?.document?.file_id||delivered?.result?.document?.file_id);}catch{}
