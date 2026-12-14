@@ -53,7 +53,7 @@ export function errorHint(code){
  if(code==='DOWNLOAD_FILE_TOO_LARGE')return 'Исходный файл превышает лимит 10 МБ.';
  if(code.startsWith('DOWNLOAD_'))return 'Не удалось загрузить исходный файл из Telegram.';
  if(code==='BUDGET_DUPLICATE')return 'Задача уже зарегистрирована в журнале бюджета. Повторный запрос OpenAI не отправлен. Проверь остаток /wallet.';
- if(code==='BUDGET_ECONOMY_BUSY')return 'Сервис учёта занят. Попытка не отправлена в OpenAI; баланс восстановлен при подтверждённом возврате.';
+ if(code==='BUDGET_ECONOMY_BUSY')return 'Сервис учёта занят. Запрос не отправлен в OpenAI. Попытка возвращается при успешном учёте. Проверь /wallet; новый запуск — вручную.';
  if(code.startsWith('BUDGET_')||code.startsWith('ACCOUNT_')||code.startsWith('CLAIM_')||code.startsWith('PAID_DEBIT_'))return 'Не удалось подтвердить внутренний учёт генерации.';
  if(code.startsWith('PNG_'))return 'Не удалось подготовить или отправить готовый PNG.';
  return 'Точная причина пока не подтверждена. Передай код администратору.';

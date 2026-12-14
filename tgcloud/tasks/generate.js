@@ -1,5 +1,4 @@
-import { api, fetch, kv, cache, tasks } from 'sdk';
-import {budgetRetryDelay} from '../lib/budgetContention.js';
+import { api, fetch, kv, cache } from 'sdk';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
@@ -26,7 +25,7 @@ export default async function(s){
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
   const payload=makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)});
   if(!await activeJob({cache,kv},id,mid))return;
-  stage='BUDGET';await mark(id,mid,'Проверка настроек и бюджета');
+  stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
   const budget=await reserveBudget(id,mid);
   if(!budget.ok){
@@ -35,18 +34,8 @@ export default async function(s){
     // Never submit again from this branch; close the visible status.
     return preflightFail('BUDGET_DUPLICATE');
    }
-   const attempt=Number.isSafeInteger(s.budgetAttempt)&&s.budgetAttempt>=0?s.budgetAttempt:0;
-   const delay=budgetRetryDelay(budget.reason,attempt);
-   if(delay!==null){
-    // No budget was reserved and no paid request was sent. Keep the
-    // account reservation, release this worker and requeue the same job.
-    if(!await activeJob({cache,kv},id,mid))return;
-    await mark(id,mid,'Ожидание учёта генерации');
-    if(String(await cache.get(workerKey))!==workerToken)return;
-    await cache.delete(workerKey);
-    await tasks.enqueue('generate',{...s,budgetAttempt:attempt+1},{delay});
-    return;
-   }
+   // No internal waiting queue or automatic retry. A denied admission
+   // releases the reserved credit and closes the current attempt.
    return preflightFail(budget.reason==='busy'?'BUDGET_ECONOMY_BUSY':'GLOBAL_'+budget.reason.toUpperCase());
   }
   stage='ACCOUNT';const job=(await account(id)).jobs.find(j=>j.mid===mid);

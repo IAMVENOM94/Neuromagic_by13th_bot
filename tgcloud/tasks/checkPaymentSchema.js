@@ -1,5 +1,5 @@
 import {db,kv,cache} from 'sdk';
-import {withEconomyLock,budgetRetryDelay} from '../lib/budgetContention.js';
+import {withEconomyLock} from '../lib/budgetContention.js';
 import {configuredUsers,userDirectoryQueries,USER_PAGE_SIZE} from '../lib/adminUsersModel.js';
 import {economyPolicy} from '../lib/economy.js';
 import {recoverStarsHistory} from '../lib/payments.js';
@@ -37,7 +37,7 @@ export default async function(){
  try{
   if(!await cache.add(probe,'first',{ttl:30}))throw Error('PARALLEL_PROBE_LOCK');
   const waiting=await withEconomyLock(cache,async()=>{throw Error('PARALLEL_PROBE_UNEXPECTED');},probe);
-  if(waiting.acquired||budgetRetryDelay('busy',0)===null)throw Error('PARALLEL_PROBE_WAIT');
+  if(waiting.acquired)throw Error('PARALLEL_PROBE_WAIT');
   await cache.delete(probe);
   const resumed=await withEconomyLock(cache,async()=>true,probe);
   if(!resumed.acquired||resumed.value!==true)throw Error('PARALLEL_PROBE_RESUME');

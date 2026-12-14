@@ -18,7 +18,7 @@ export async function mark(id,mid,stage,code){
  try{
   const messageId=await cache.get(progressKey(id,mid));
   if(!messageId)return;
-  const terminal=['Готово','Ошибка','Ошибка постановки в очередь','Проверка приостановлена'].includes(stage);
+  const terminal=['Готово','Ошибка','Ошибка постановки в очередь','Ошибка запуска','Проверка приостановлена'].includes(stage);
   await api.editMessageText({chat_id:id,message_id:messageId,text:(stage==='Готово'?'✅':terminal?'⚠️':'🪄')+' Нейромагия\n\nЭтап: '+stage+(code?'\nКод: '+code:'')+(terminal?'':'\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:terminal?[]:resetRows()}});
  }catch{}
 

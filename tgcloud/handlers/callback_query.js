@@ -165,17 +165,17 @@ export default async function(q){
   try{
    await ack();
    await cache.set('lastjob:'+id,mid,{ttl:86400});
-   await cache.set('job:'+id+':'+mid,{stage:'В очереди',updated:Date.now()},{ttl:86400});
+   await cache.set('job:'+id+':'+mid,{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
    try{
     await cache.set(progressKey(id,mid),q.message.message_id,{ttl:86400});
-    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+styles[s.style].name+'\n\nЭтап: В очереди\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
+    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+styles[s.style].name+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
    }catch{}
    if(!await activeJob({cache,kv},id,mid))return;
    await tasks.enqueue('generate',{id,...s});
   }catch{
+   try{await mark(id,mid,'Ошибка запуска');}catch{}
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
-   try{await mark(id,mid,'Ошибка постановки в очередь');}catch{}
-   return say(id,'Не удалось подтвердить запуск. Попытка учтена из-за неизвестного результата постановки в очередь. Автоматического повтора нет.');
+   return say(id,'Не удалось подтвердить запуск фоновой задачи. Результат запуска неизвестен; автоматического повтора нет. /status — состояние.');
   }
   // Same deterministic ID; duplicate intake records are ignored. Only
   // the original upload message is archived, not a repeat recipe ID.
