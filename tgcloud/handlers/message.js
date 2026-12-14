@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {bannerInput} from '../lib/banner.js';
 import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic} from '../lib/jobDiagnostic.js';
@@ -18,6 +19,7 @@ export default async function (m) {
  if (m.chat.type !== 'private' || !m.from) return;
  const id=m.chat.id;
  if(m.successful_payment)return recordReceipt(m);
+ if(await bannerInput(m))return;
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return say(id,'Ваш Telegram ID: '+m.from.id);

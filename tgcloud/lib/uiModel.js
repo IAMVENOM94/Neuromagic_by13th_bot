@@ -11,7 +11,9 @@ export async function renderScreenWith(api,id,text,rows=[],mid=null){
    // Old/deleted messages may not be editable. Send a fresh screen, no state changes.
   }
  }
- return api.sendMessage(payload);
+ const sent=await api.sendMessage(payload);
+ if(Number.isSafeInteger(mid)&&mid>0&&typeof api.editMessageReplyMarkup==='function')try{await api.editMessageReplyMarkup({chat_id:id,message_id:mid,reply_markup:{inline_keyboard:[]}});}catch{}
+ return sent;
 }
 export const uiButton=(text,callback_data)=>({text,callback_data});
 export const homeRow=()=>[uiButton('⌂ Главное меню','public_menu')];
@@ -40,4 +42,17 @@ export function memberRows(admin=false){
  rows.push([uiButton('🔄 Полный сброс генерации','generation_reset')]);
  if(admin)rows.push([uiButton('⚙️ Управление студией','admin')]);
  return rows;
+}
+
+export async function renderHomeWith(api,id,text,rows,mid,photo){
+ if(!photo||text.length>1024)return renderScreenWith(api,id,text,rows,mid);
+ const payload={chat_id:id,photo,caption:text,reply_markup:{inline_keyboard:rows}};
+ if(Number.isSafeInteger(mid)&&mid>0){
+  try{return await api.editMessageMedia({chat_id:id,message_id:mid,media:{type:'photo',media:photo,caption:text},reply_markup:payload.reply_markup});}
+  catch(e){if(/message is not modified/i.test(String(e?.message||e)))return;}
+ }
+ let sent;
+ try{sent=await api.sendPhoto(payload);}catch{return renderScreenWith(api,id,text,rows,mid);}
+ if(Number.isSafeInteger(mid)&&mid>0)try{await api.deleteMessage({chat_id:id,message_id:mid});}catch{try{await api.editMessageReplyMarkup({chat_id:id,message_id:mid,reply_markup:{inline_keyboard:[]}});}catch{}}
+ return sent;
 }

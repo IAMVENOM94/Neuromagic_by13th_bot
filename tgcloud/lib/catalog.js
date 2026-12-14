@@ -5,13 +5,13 @@ import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel,LIVE_SALES} from './paymentModel.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText} from './accounts.js';
-import {screen} from './ui.js';
+import {screen,homeScreen} from './ui.js';
 import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
- if(!member)return screen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
+ if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
  const [a,admin]=await Promise.all([account(id),isAdmin(id)]);
- const sent=await screen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\nОплата Stars пока отключена.'),memberRows(admin),mid);
+ const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\nОплата Stars пока отключена.'),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
 export function publicStyles(id,mid){
