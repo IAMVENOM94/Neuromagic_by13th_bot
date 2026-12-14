@@ -4,9 +4,9 @@ import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
-import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift} from './accountModel.js';
+import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,quota,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
 const key=id=>'account:v1:'+id;
-export async function account(id){return normalizeAccount(await kv.get(key(id)));}
+export async function account(id){return normalizeAccount(await kv.get(key(id),{consistent:true}));}
 async function mutate(id,fn){
  const lock='account:mutex:'+id;
  // A short mutex serializes account changes (admin edits and generation bookkeeping).
@@ -19,10 +19,18 @@ async function mutate(id,fn){
   return next;
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
 }
+export async function ensureWelcome(id){
+ if(!Number.isSafeInteger(id)||id<=0||!await studioAccess(id)||await isAdmin(id))return false;
+ if((await account(id)).welcomeGranted)return false;
+ let granted=false;
+ await mutate(id,a=>{const r=grantWelcome(a);granted=r.ok;return r.ok?r.account:null;});
+ if(granted)try{await api.sendMessage({chat_id:id,text:'🎁 Добро пожаловать! Тебе начислено '+WELCOME_CREDITS+' бесплатных генераций. Попробуй любой стиль или свой запрос. Бонус выдаётся один раз и не сгорает.'});}catch{}
+ return granted;
+}
 export async function reserveGeneration(id,mid){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
  const available=p.creditMode&&!admin?await paidBalance(id):0;
- await mutate(id,a=>{result=reserveAccount(a,mid,Date.now(),p.creditMode,admin,available);return result.ok?result.account:null;});
+ await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available);return result.ok?result.account:welcome.ok?welcome.account:null;});
  return result;
 }
 export async function claimGeneration(id,mid){
@@ -49,14 +57,14 @@ export async function showProfile(id,mid){
  if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
  rows.push(homeRow());
- return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\nДоступно сегодня: '+balanceText(a,admin)+'\n🎁 Подарочные: '+a.testCredits+'\n💎 Купленные + бонусные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
+ return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\nСуточный лимит (остаток): '+balanceText(a,admin)+'\n🎁 Бесплатные и подарочные: '+a.testCredits+'\n💎 Купленные + бонусные: '+(paid===null?'не удалось загрузить':paid)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
 }
 export async function showBalance(id,mid){
  const a=await account(id),q=quota(a),p=await economyPolicy();
  if(await isAdmin(id))return screen(id,'👑 Администратор\n\nЛичный лимит: отсутствует.\nГенерации без списания кредитов.\nОбщий лимит студии и аварийная пауза действуют.\nAPI OpenAI оплачивается владельцем.',[[btn('👤 Профиль','profile')],homeRow()],mid);
  const paid=await paidBalance(id).catch(()=>null);
  const minutes=Math.max(0,Math.ceil((q.resetAt-Date.now())/60000));
- return screen(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nДоступно: '+q.remaining+' из '+q.limit+'\nПодарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nКупленные и бонусные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Неиспользованные попытки не накапливаются. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'📊 Суточный лимит\n\n'+('🟢'.repeat(q.remaining)+ '⚪'.repeat(q.used))+'\nОстаток суточного лимита: '+q.remaining+' из '+q.limit+'\nБесплатные и подарочные генерации: '+a.testCredits+(p.creditMode?' (расходуются при запуске)':' (сохраняются в бесплатном тесте)')+'\nКупленные и бонусные генерации: '+(paid===null?'не удалось загрузить':paid)+'\nИспользовано: '+q.used+'\nОбновление в 00:00 по Москве (примерно через '+Math.floor(minutes/60)+' ч '+minutes%60+' мин).\n\nДля обычных пользователей действует лимит 5. Суточный лимит не накапливается. Бесплатные, подарочные и купленные кредиты не сгорают. Скачивание готовых работ не расходует лимит. При сбое до отправки запроса попытка возвращается, если сбой удалось зафиксировать. При неизвестном результате повтор не запускается.',[[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 export async function showHistory(id,mid){
  const a=await account(id);

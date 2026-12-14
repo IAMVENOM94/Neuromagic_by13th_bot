@@ -6,14 +6,15 @@ import {packageDefinition,starsLabel} from './paymentModel.js';
 import {economyPolicy} from './economy.js';
 import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
-import {account,isAdmin,balanceText} from './accounts.js';
+import {account,isAdmin,balanceText,ensureWelcome} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
 import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
+ await ensureWelcome(id).catch(()=>false);
  const [a,admin,policy]=await Promise.all([account(id),isAdmin(id),economyPolicy()]);
- const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'Доступно сегодня: '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
+ const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':'🎁 Бесплатные и подарочные: '+a.testCredits+'\nСуточный лимит (остаток): '+balanceText(a,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
 export function publicStyles(id,mid){
@@ -30,7 +31,7 @@ export async function publicStyleInfo(id,key,mid){
  return screen(id,section('✧  '+info.title,styles[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
 }
 export function publicAbout(id,mid){
- return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nОдна генерация — один портрет. Физической доставки нет. Обычный лимит — 5 в сутки.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления пользователя. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
+ return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nПервые 5 генераций — в подарок один раз на аккаунт. Одна генерация — один портрет. Физической доставки нет. Обычный лимит — 5 в сутки.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления пользователя. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
 }
 export async function showPackage(id,key,mid){
  const p=packageDefinition(key);

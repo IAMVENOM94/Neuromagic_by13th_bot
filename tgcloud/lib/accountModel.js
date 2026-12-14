@@ -1,15 +1,16 @@
-// Daily free generation allowance. Moscow time is UTC+03:00 year-round.
+// Daily generation quota (independent of spendable credits). Moscow time is UTC+03:00 year-round.
 export const HISTORY_LIMIT=20;
 export const JOB_LIMIT=100;
 export const DAILY_LIMIT=5;
+export const WELCOME_CREDITS=5;
 const DAY=86400000, OFFSET=10800000;
 export function dayKey(now=Date.now()){return new Date(now+OFFSET).toISOString().slice(0,10);}
 export function nextReset(now=Date.now()){return (Math.floor((now+OFFSET)/DAY)+1)*DAY-OFFSET;}
-export const newAccount=()=>({started:0,completed:0,jobs:[],history:[],daily:{day:'',used:0},testCredits:0,gifts:[]});
+export const newAccount=()=>({started:0,completed:0,jobs:[],history:[],daily:{day:'',used:0},testCredits:0,gifts:[],welcomeGranted:false});
 export function normalizeAccount(raw){
  const a=raw&&typeof raw==='object'?raw:newAccount();
  const d=a.daily;
- return {gifts:Array.isArray(a.gifts)?a.gifts.slice(0,200):[],testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?Math.min(d.used,DAILY_LIMIT):0}};
+ return {welcomeGranted:a.welcomeGranted===true,gifts:Array.isArray(a.gifts)?a.gifts.slice(0,200):[],testCredits:Number.isSafeInteger(a.testCredits)&&a.testCredits>=0?a.testCredits:0,started:Number.isSafeInteger(a.started)&&a.started>=0?a.started:0,completed:Number.isSafeInteger(a.completed)&&a.completed>=0?a.completed:0,jobs:Array.isArray(a.jobs)?a.jobs.slice(0,JOB_LIMIT):[],history:Array.isArray(a.history)?a.history.slice(0,HISTORY_LIMIT):[],daily:{day:typeof d?.day==='string'?d.day:'',used:Number.isSafeInteger(d?.used)&&d.used>=0?Math.min(d.used,DAILY_LIMIT):0}};
 }
 export function quota(raw,now=Date.now()){
  const a=normalizeAccount(raw),day=dayKey(now);
@@ -83,4 +84,12 @@ export function grantGift(raw,count,admin,requestId,now=Date.now()){
  const next=grantTestCredits(a,count);
  next.gifts=[{requestId,admin,count,at:now},...next.gifts].slice(0,200);
  return {ok:true,account:next};
+}
+
+// The permanent marker and the gift are saved together under the account lock.
+// Spending, restoring, clearing history and gift grants must preserve it.
+export function grantWelcome(raw){
+ const a=normalizeAccount(raw);
+ if(a.welcomeGranted)return {ok:false,account:a};
+ return {ok:true,account:{...a,welcomeGranted:true,testCredits:a.testCredits+WELCOME_CREDITS}};
 }
