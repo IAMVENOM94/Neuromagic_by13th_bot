@@ -1,5 +1,6 @@
 import { api, kv, cache } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
+import {balanceLines} from './balanceModel.js';
 import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
 import { economyPolicy,studioAccess } from './economy.js';
 import {paidBalance} from './wallet.js';
@@ -44,14 +45,14 @@ export async function confirm(id,s,styleName,forceNew=false){
  const mid=s.messageId;
  await tryWelcome(id);
  const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
- const paid=economy.creditMode&&!admin?await paidBalance(id).catch(()=>null):0;
+ const paid=!admin?await paidBalance(id).catch(()=>null):0;
  const rows=[
   !admin&&economy.creditMode&&a.testCredits===0&&paid===0?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
- await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\nСуточный лимит (остаток): '+remaining+'.\n'+(admin?'':'🎁 Бесплатные и подарочные: '+a.testCredits+'\n💎 Купленные + бонусные: '+(paid===null?'не удалось загрузить':paid)+'\n')+(admin?'👑 Бесплатно для администратора. Общий лимит API действует.':'Подтверждение использует одну попытку из суточного лимита.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 бесплатная или подарочная генерация. Баланс: '+a.testCredits:paid===null?'Баланс генераций недоступен.':paid>0?'Списывается 1 генерация с общего баланса: '+paid:'Нет доступных кредитов.'):'')),{inline_keyboard:rows},forceNew);
+ await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\n🔒 Лицо, фигура и волосы сохраняем максимально близко к исходнику.\n9:16 • высокое качество • PNG\n\n'+(admin?'Суточный лимит (остаток): '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Общий лимит API действует.':'Подтверждение использует одну попытку из суточного лимита.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 бесплатная или подарочная генерация. Баланс: '+a.testCredits:paid===null?'Баланс генераций недоступен.':paid>0?'Списывается 1 генерация с общего баланса: '+paid:'Нет доступных кредитов.'):'')),{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false,suffix=''){
  s.step='details';
