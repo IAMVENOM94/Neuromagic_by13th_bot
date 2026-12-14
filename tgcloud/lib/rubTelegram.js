@@ -1,4 +1,5 @@
 import {api,db,kv} from 'sdk';
+import {publicPackage} from './catalogModel.js';
 import {adminIds} from './accountModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
 import {awardReferralBonus} from './referrals.js';
@@ -9,6 +10,7 @@ const receiptById=id=>db.get('SELECT * FROM external_receipts WHERE provider_pay
 export async function rubSettings(){return rubConfig(await kv.get(CONFIG_KEY,{consistent:true}));}
 async function canBuy(uid,c){const p=await economyPolicy();return !!c?.enabled&&p.creditMode&&!p.paused&&await studioAccess(uid);}
 export async function issueRubInvoice(id,packageId,requestId){
+ if(!publicPackage(packageId))return send(id,'Этот тариф больше недоступен. Выбери актуальный пакет в /shop.');
  try{
   const c=await rubSettings();
   if(!await canBuy(id,c))return send(id,'Оплата ЮKassa пока недоступна.');

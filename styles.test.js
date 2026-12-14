@@ -214,10 +214,10 @@ test('public catalog exposes only read-only storefront actions',()=>{
 
 import {RUB_PACKAGES,packageLabel} from './tgcloud/lib/catalogModel.js';
 test('external RUB catalog remains separate from the Telegram Stars shop',()=>{
- assert.deepEqual(RUB_PACKAGES.map(p=>p.draftRub),[39,149,399,699,1199]);
- assert.equal(packageLabel(publicPackage('single')),'1 генерация · 39 ₽');
+ assert.deepEqual(RUB_PACKAGES.map(p=>p.draftRub),[149,399,699,1199]);
+ assert.equal(publicPackage('single'),null);
  assert.equal(packageLabel(publicPackage('vip')),'60 генераций · 1 199 ₽');
  assert.ok(RUB_PACKAGES.every(p=>p.stars===null&&!packageLabel(p).includes('⭐')));
- assert.equal(publicAction('package:single'),true);
+ assert.equal(publicAction('package:single'),false);
  assert.equal(publicAction('buy:start'),false);
 });

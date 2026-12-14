@@ -33,3 +33,12 @@ test('rub receipt must match approval; retries and duplicate charge never add mo
  assert.equal(db.prepare('SELECT sum(delta) AS n FROM wallet_events').get().n,5);
  db.close();
 });
+
+test('retired SINGLE is hidden and cannot create new invoices; approved payments remain valid',()=>{
+ assert.throws(()=>rubOrder(12,'single','345',1000),/INVALID_RUB_ORDER/);
+ const legacy={id:'nr_12_345',user_id:12,package_id:'single',credits:1,amount_minor:3900,currency:'RUB',provider:'telegram_yookassa',status:'issued',created_at:1000};
+ const q={id:'q',from:{id:12},currency:'RUB',total_amount:3900,invoice_payload:legacy.id};
+ assert.equal(rubCheckout(legacy,q,1001),false);
+ assert.equal(rubCheckout({...legacy,status:'approved:q'},q,1001),true);
+ assert.throws(()=>rubInvoice(legacy,{providerToken:'123:LIVE:example',receiptMode:'external',enabled:true}),/RUB_NOT_READY/);
+});

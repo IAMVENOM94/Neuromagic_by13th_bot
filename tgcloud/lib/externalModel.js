@@ -1,5 +1,5 @@
 // Shared provider validation; usable in Node and Telegram Serverless.
-import {RUB_PACKAGES} from './catalogModel.js';
+import {historicalRubPackage} from './catalogModel.js';
 export const EXTERNAL_SALES=false;
 export const EXTERNAL_CHANNEL='neuromagic_external_v1';
 export function paymentIdValid(id){return typeof id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);}
@@ -14,7 +14,7 @@ export function verifyExternalPayment(order,payment,shopId,expectedTest=false){
 // The independent checkout server sets metadata using an authenticated account,
 // never from raw browser fields. Test payments cannot enter the real wallet.
 export function externalOrderFromPayment(payment,shopId,now=Date.now()){
- const m=payment?.metadata,p=RUB_PACKAGES.find(x=>x.id===m?.package_id),uid=Number(m?.telegram_user_id);
+ const m=payment?.metadata,p=historicalRubPackage(m?.package_id),uid=Number(m?.telegram_user_id);
  if(!p||!paymentIdValid(m?.order_id)||!Number.isSafeInteger(uid)||uid<=0||String(uid)!==m.telegram_user_id)return null;
  const o={id:m.order_id,user_id:uid,package_id:p.id,credits:p.credits,amount_minor:p.draftRub*100,currency:'RUB',provider:'yookassa',status:'pending',created_at:now,provider_payment_id:payment.id};
  return verifyExternalPayment(o,payment,shopId,false)?o:null;
