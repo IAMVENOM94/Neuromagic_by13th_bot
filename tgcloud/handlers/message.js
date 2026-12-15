@@ -1,4 +1,4 @@
-import { cache, kv } from 'sdk';
+import { cache, kv, fetch } from 'sdk';
 import {receiveLabPhoto,qualityCommand} from '../lib/nativeAdminOps.js';
 import {redeemPromo,newsPreference} from '../lib/campaigns.js';
 import {groupPromo,publishPromo} from '../lib/promo.js';
@@ -11,7 +11,7 @@ import {homeRow} from '../lib/uiModel.js';
 import {bannerInput} from '../lib/banner.js';
 import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
-import {collectDiagnostic} from '../lib/jobDiagnostic.js';
+import {collectDiagnostic,collectEditDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
 import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
@@ -94,6 +94,11 @@ async function handleMessage(m) {
  if(/^\/(?:gift|credits_add)(?:\s|$)/.test(m.text||''))return grantCreditsCommand(id,m.text,m.message_id);
  if(/^\/credits_set(?:\s|$)/.test(m.text||''))return say(id,'Команда отключена. /economy — настройки для администратора.');
  if (m.text === '/reset') return resetPrompt(id);
+ if (m.text === '/diagnose_edit') {
+  if(!await isAdmin(id))return say(id,'Нет доступа.');
+  try{for(const part of await collectEditDiagnostic({cache,kv,fetch},id))await say(id,part);return;}
+  catch{return say(id,'Не удалось получить диагностику доработки. Новый запрос не запущен.');}
+ }
  if (m.text === '/diagnose') {
   if(!await isAdmin(id))return say(id,'Нет доступа.');
   try{
