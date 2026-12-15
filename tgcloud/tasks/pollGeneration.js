@@ -5,7 +5,9 @@ import {pollRecoveryAllowed,shouldRetryRead} from '../lib/pollRecovery.js';
 import {activeJob} from '../lib/resetModel.js';
 import {studioAccess} from '../lib/economy.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
-export default async function({id,mid,lab}){
+import {runQualityReview} from '../lib/generationMetrics.js';
+export default async function({id,mid,lab,quality,qualityPoll}){
+ if(quality===true)return runQualityReview({id,mid,poll:qualityPoll===true});
  if(lab)return pollLabWorker(lab);
  const rec=await kv.get(responseKey(id,mid));
  if(!pollRecoveryAllowed(rec)||!await activeJob({cache,kv},id,mid))return;
