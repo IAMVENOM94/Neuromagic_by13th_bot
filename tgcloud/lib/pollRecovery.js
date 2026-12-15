@@ -5,5 +5,7 @@ export function shouldRetryRead(stage,started,now,code=''){
  return ['POLL_FETCH','POLL_PARSE'].includes(stage)&&Number.isFinite(started)&&now-started<540000&&!/HTTP_4\d\d(?!\d)/.test(code.replace(/HTTP_429/g,''));
 }
 export function recoverStalePoll(j,rec,now){
- return pollRecoveryAllowed(rec)&&['OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI'].includes(j?.stage)&&Number.isFinite(j.updated)&&now-j.updated>=90000&&now-rec.started<540000;
+ if(!pollRecoveryAllowed(rec)||!Number.isFinite(j?.updated)||now-j.updated<90000)return false;
+ if(j.stage==='AI: проверка качества')return now-rec.started<720000;
+ return ['OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI'].includes(j.stage)&&now-rec.started<540000;
 }
