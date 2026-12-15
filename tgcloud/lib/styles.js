@@ -410,10 +410,6 @@ export const UNIVERSAL_ANATOMY_RULE=[
 export function isRefinement(s){
  return s?.style==='custom'&&s.refinement!==false&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
 }
-// A free-form clarification goes to the image model without a text-model rewrite.
-export function usesDirectEdit(s){
- return !!s&&Object.hasOwn(styles,s.style)&&(isRefinement(s)||normalizeDetails(s.details).length>0);
-}
 export function acceptsFreeformDetails(s){
  return !!s&&Object.hasOwn(styles,s.style)&&['details','confirm'].includes(s.step);
 }
