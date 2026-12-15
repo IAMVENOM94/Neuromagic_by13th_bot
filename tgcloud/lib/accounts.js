@@ -3,6 +3,7 @@ import {styles,getPreset} from './styles.js';
 import {registerReferral} from './referrals.js';
 import {grantWelcomeStored} from './welcomeStore.js';
 import {balanceLines} from './balanceModel.js';
+import {applyWebGift} from './adminGiftModel.js';
 import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
@@ -128,4 +129,14 @@ export async function grantCreditsCommand(id,text,messageId){
  if(!result.ok)return send(id,'Эта команда уже учтена. Остаток: '+result.account.testCredits);
  try{await send(cmd.id,'🎁 Тебе подарили '+cmd.count+' генераций! Подарочный баланс: '+result.account.testCredits+'. /balance — подробнее.');}catch{}
  return send(id,'✅ Выдано '+cmd.count+' подарочных генераций участнику '+cmd.id+'\nОстаток: '+result.account.testCredits);
+}
+
+export async function grantWebGiftStored(admin,input){
+ let result;
+ await mutate(input.target,a=>{
+  result=applyWebGift(a,input,admin);
+  return result.ok?result.account:null;
+ });
+ if(result.ok)try{await send(input.target,'🎁 Тебе подарили '+input.count+' генераций! Бесплатный и подарочный баланс: '+result.account.testCredits+'. /balance — подробнее.');}catch{}
+ return {applied:result.ok,duplicate:result.duplicate,free:result.account.testCredits};
 }

@@ -1,6 +1,6 @@
 const tg=window.Telegram?.WebApp;
 const $=id=>document.getElementById(id);
-let data=null,currentPage=0,loading=false;
+let data=null,currentPage=0,loading=false,giftUser=null,pendingGift=null,giftSending=false,giftSequence=0;
 function clearDashboard(){data=null;$('dashboard').hidden=true;$('metrics').replaceChildren();$('users').replaceChildren();$('coverage').textContent='';}
 const number=n=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
@@ -12,6 +12,7 @@ function renderUsers(){
   const card=el('article','','user'),top=el('div','','line');
   top.append(el('strong',u.username?'@'+u.username:u.usernameKnown?'Без username':'Username неизвестен'),el('span',u.admin?'∞':number(u.total),'balance'));
   card.append(top,el('div','ID: '+u.id+(u.admin?' · Администратор':''),'detail'),el('div','Бесплатные: '+number(u.free)+' · Купленные + бонусы: '+number(u.paid),'detail'),el('div','Готово: '+number(u.completed)+' · '+(u.active===null?'Статус неизвестен':u.active?'Активная задача':'Свободен'),'detail'));
+  const gift=el('button',u.admin?'История начислений':'🎁 Выдать генерации','secondary');gift.type='button';gift.addEventListener('click',()=>openGift(u));card.append(gift);
   $('users').append(card);
  }
  if(!rows.length)$('users').append(el('p','Ничего не найдено.','detail'));
@@ -29,8 +30,8 @@ function render(){
  currentPage=data.page;$('dashboard').hidden=false;renderUsers();
 }
 function load(page=currentPage){
- if(loading)return;
- clearDashboard();
+ if(loading||giftSending||pendingGift)return;
+ closeGift();clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
  let settled=false;
@@ -42,6 +43,79 @@ function load(page=currentPage){
  const timer=setTimeout(()=>finish({type:'TIMEOUT'}),20000);
  try{tg.Serverless.call('adminDashboard',{page},finish);}catch(e){finish(e);}
 }
+
+function rpc(name,input,done){
+ let settled=false;
+ const finish=(err,result)=>{if(settled)return;settled=true;clearTimeout(timer);done(err,result);};
+ const timer=setTimeout(()=>finish({type:'TIMEOUT'}),20000);
+ try{tg.Serverless.call(name,input,finish);}catch(e){finish(e);}
+}
+function showGiftHistory(){
+ const uid=giftUser?.id,seq=++giftSequence;
+ $('gift-history').replaceChildren(el('p','Загрузка…','detail'));
+ rpc('adminGiftHistory',{target:uid},(err,result)=>{
+  if(giftUser?.id!==uid||seq!==giftSequence)return;
+  $('gift-history').replaceChildren();
+  if(err||!result){$('gift-history').append(el('p','История недоступна.','detail'));return;}
+  if(!result.history.length)$('gift-history').append(el('p','Начислений пока нет.','detail'));
+  for(const g of result.history){
+   const line=el('div','','gift-log');
+   line.append(el('strong','+'+number(g.count)),el('span',new Date(g.at).toLocaleString('ru-RU')+' · '+(g.source==='miniapp'?'Mini App':'Бот'),'detail'));
+   $('gift-history').append(line);
+  }
+ });
+}
+function openGift(u){
+ if(giftSending||pendingGift)return;
+ giftUser=u;$('gift-panel').hidden=false;
+ $('gift-target').textContent=(u.username?'@'+u.username+' · ':'')+'ID '+u.id+' · бесплатные: '+number(u.free);
+ $('gift-close').textContent='Закрыть';$('gift-count').value='5';$('gift-count').disabled=u.admin;
+ $('gift-review').hidden=u.admin;$('gift-submit').hidden=true;$('gift-close').disabled=false;
+ $('gift-message').textContent=u.admin?'Администратор генерирует без личного лимита.':'';
+ showGiftHistory();$('gift-panel').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function closeGift(){
+ if(giftSending||pendingGift)return;
+ giftSequence++;giftUser=null;$('gift-panel').hidden=true;$('gift-history').replaceChildren();
+}
+function reviewGift(){
+ if(!giftUser||giftUser.admin||pendingGift||giftSending)return;
+ const n=Number($('gift-count').value);
+ if(!Number.isInteger(n)||n<1||n>1000){$('gift-message').textContent='Укажи целое число от 1 до 1000.';return;}
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ pendingGift={target:giftUser.id,count:n,requestId:Date.now()+'-'+Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('')};
+ $('gift-count').disabled=true;$('gift-review').hidden=true;$('gift-submit').hidden=false;
+ $('gift-submit').textContent='Подтвердить +'+n+' генераций';
+ $('gift-message').textContent='Проверка: выдать '+n+' подарочных генераций пользователю ID '+giftUser.id+'?';
+ $('gift-close').textContent='Отменить';
+}
+function submitGift(){
+ if(!pendingGift||giftSending)return;
+ const operation=pendingGift;
+ giftSending=true;$('gift-submit').disabled=true;$('gift-close').disabled=true;
+ $('gift-message').textContent='Подтверждаем начисление…';
+ rpc('adminGift',operation,(err,result)=>{
+  giftSending=false;$('gift-submit').disabled=false;$('gift-close').disabled=false;
+  if(err||!result){
+   const expired=Date.now()-Number(operation.requestId.split('-')[0])>600000;
+   $('gift-message').textContent=expired?'Срок операции истёк. Проверь историю перед новым начислением.':'Начисление не подтверждено. Можно проверить историю или повторить ту же операцию без двойного начисления.';
+   $('gift-submit').textContent='Проверить повторно';$('gift-submit').hidden=expired;
+   $('gift-close').textContent='Закрыть без нового начисления';showGiftHistory();return;
+  }
+  pendingGift=null;$('gift-submit').hidden=true;$('gift-count').disabled=false;$('gift-review').hidden=false;$('gift-close').textContent='Закрыть';
+  $('gift-message').textContent=(result.duplicate?'Уже начислено. ':'Начислено успешно. ')+'Бесплатный баланс: '+number(result.free);
+  const u=data?.users.find(x=>x.id===operation.target);
+  if(u){u.free=result.free;u.total=u.paid===null?null:result.free+u.paid;giftUser=u;renderUsers();}
+  showGiftHistory();
+ });
+}
+$('gift-review').addEventListener('click',reviewGift);
+$('gift-submit').addEventListener('click',submitGift);
+$('gift-close').addEventListener('click',()=>{
+ if(giftSending)return;
+ pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
+});
+
 $('search').addEventListener('input',()=>{if(data)renderUsers();});
 $('refresh').addEventListener('click',()=>load());
 $('prev').addEventListener('click',()=>load(Math.max(0,currentPage-1)));

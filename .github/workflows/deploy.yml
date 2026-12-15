@@ -6,6 +6,7 @@ on:
       - 'tgcloud/**'
       - 'admin-web/**'
       - 'nativeAdmin.test.js'
+      - 'adminGift.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'
