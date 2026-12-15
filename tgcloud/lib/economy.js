@@ -1,5 +1,6 @@
 import {api,kv,cache,db,fetch} from 'sdk';
 import {styles} from './styles.js';
+import {BASE_RESPONSE_MODEL} from './backgroundTransport.js';
 import {STUDIO_SETTINGS_KEY,STYLE_SETTING_IDS,normalizeStudioSettings,effectivePackages,effectiveImageModel,patchStudioSettings,IMAGE_MODEL_ID,snapshotParams,readSettingsSnapshot,restoreSettingsSnapshot,snapshotDiff,backupVersion,SETTINGS_BACKUP_INSERT,SETTINGS_BACKUP_ONE,SETTINGS_BACKUP_LIST,SETTINGS_BACKUP_COUNT} from './economyModel.js';
 import {withEconomyLock} from './budgetContention.js';
 import {changePause,pauseView} from './adminOpsModel.js';
@@ -126,7 +127,7 @@ export async function showRubShop(id,mid){
 export async function studioSettings(){return normalizeStudioSettings(await kv.get(STUDIO_SETTINGS_KEY,{consistent:true}));}
 export async function studioSettingsView(){
  const [s,cfg]=await Promise.all([studioSettings(),kv.get('private:config',{consistent:true})]);
- return {version:s.version,tariffVersion:s.tariffVersion,updatedAt:s.updatedAt,updatedBy:s.updatedBy,model:s.model,effectiveModel:effectiveImageModel(s,cfg?.model),configuredModel:cfg?.model||'gpt-image-2.6-sunburst',baseModel:'gpt-5.4-mini',tariffs:s.tariffs.map(t=>({...t,credits:PACKAGES.find(p=>p.id===t.id).credits})),styles:STYLE_SETTING_IDS.map(id=>({id,name:styles[id].name,base:styles[id].prompt,extra:s.styleExtras[id]||''}))};
+ return {version:s.version,tariffVersion:s.tariffVersion,updatedAt:s.updatedAt,updatedBy:s.updatedBy,model:s.model,effectiveModel:effectiveImageModel(s,cfg?.model),configuredModel:cfg?.model||'gpt-image-2.6-sunburst',baseModel:BASE_RESPONSE_MODEL,tariffs:s.tariffs.map(t=>({...t,credits:PACKAGES.find(p=>p.id===t.id).credits})),styles:STYLE_SETTING_IDS.map(id=>({id,name:styles[id].name,base:styles[id].prompt,extra:s.styleExtras[id]||''}))};
 }
 export async function saveStudioSettings(admin,input){
  const cfg=await kv.get('private:config',{consistent:true});
