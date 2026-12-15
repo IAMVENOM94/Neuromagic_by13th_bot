@@ -4,7 +4,7 @@ import {balanceLines} from './balanceModel.js';
 import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
 import { economyPolicy,studioAccess } from './economy.js';
 import {paidBalance} from './wallet.js';
-import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS, isRefinement, usesDirectEdit } from './styles.js';
+import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS, isRefinement } from './styles.js';
 export const stateKey = id => 'state:'+id;
 export const state = id => kv.get(stateKey(id));
 export const save = (id, value) => kv.set(stateKey(id), value, {ttl: 3600});
@@ -52,7 +52,7 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
   s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
- await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+(isRefinement(s)?'\n\n✏️ Прямое редактирование: твой текст передаётся модели изображений без шаблонов.':usesDirectEdit(s)?'\n\n✏️ Свободные уточнения: передаются модели изображений вместе с выбранным стилем без переписывания GPT.':'')+(isRefinement(s)?'\n\n':'\n\n🔒 Лицо, возраст и пропорции сохраняем. Макияж и укладка в авторских образах подстраиваются под стиль, если не попросишь сохранить их.\n')+'9:16 • высокое качество • PNG\n\n'+(admin?'Доступ: '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Аварийная пауза и бюджет API сохраняются.':'Суточного лимита нет. Генерации расходуются по балансу.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 бесплатная или подарочная генерация. Баланс: '+a.testCredits:paid===null?'Баланс генераций недоступен.':paid>0?'Списывается 1 генерация с общего баланса: '+paid:'Нет доступных кредитов.'):''))+suffix,{inline_keyboard:rows},forceNew);
+ await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+(isRefinement(s)?'\n\n✏️ Свободное редактирование: исходный текст без шаблонов.':details.length?'\n\n✏️ Свободные уточнения сохранены в исходной формулировке.':'')+(isRefinement(s)?'\n\n':'\n\n🔒 Лицо, возраст и пропорции сохраняем. Макияж и укладка в авторских образах подстраиваются под стиль, если не попросишь сохранить их.\n')+'9:16 • высокое качество • PNG\n\n'+(admin?'Доступ: '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Аварийная пауза и бюджет API сохраняются.':'Суточного лимита нет. Генерации расходуются по балансу.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 бесплатная или подарочная генерация. Баланс: '+a.testCredits:paid===null?'Баланс генераций недоступен.':paid>0?'Списывается 1 генерация с общего баланса: '+paid:'Нет доступных кредитов.'):''))+suffix,{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false,suffix=''){
  s.step='details';
