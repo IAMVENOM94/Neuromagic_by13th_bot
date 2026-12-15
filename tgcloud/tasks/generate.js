@@ -3,7 +3,7 @@ import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
-import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
+import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
@@ -26,7 +26,7 @@ export default async function(s){
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
   const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
-  stage='PROMPT';const settings=await studioSettings(),imageModel=effectiveImageModel(settings,cfg.model),prompt=buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style]);
+  stage='PROMPT';const settings=await studioSettings(),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s),prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style]);
   providerKey=cfg.openaiKey;
   if(useVisionFile(bytes.length)){
    if(!await activeJob({cache,kv},id,mid))return;
@@ -67,7 +67,7 @@ export default async function(s){
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
-  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept};
+  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
   await mark(id,mid,'Отправка запроса OpenAI');
