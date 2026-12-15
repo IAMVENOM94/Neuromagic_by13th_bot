@@ -2,11 +2,11 @@ import { api, fetch, kv, cache, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
-import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
+import {makePayload,prepareBackground,submitBackground,makeDirectEditPayload,submitDirectEdit,normalizeDirectEditResult} from '../lib/backgroundTransport.js';
 import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
-import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
+import { account, claimGeneration, releaseGeneration, isAdmin } from '../lib/accounts.js';
 import { reserveBudget,economyPolicy,studioAccess,studioSettings } from '../lib/economy.js';
 import {effectiveImageModel} from '../lib/economyModel.js';
 import {debitPaid} from '../lib/wallet.js';
@@ -21,6 +21,8 @@ export default async function(s){
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
+  const direct=s.directEdit===true&&isRefinement(s);
+  if(direct&&!await isAdmin(id))return preflightFail('CONFIG');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
@@ -34,8 +36,8 @@ export default async function(s){
    providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
   }
   stage='PROMPT';
-  const prepared=prepareBackground(makePayload({imageModel,size,prompt,mime:s.mime,...(providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
-  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport};
+  const prepared=prepareBackground((direct?makeDirectEditPayload:makePayload)({imageModel,size,prompt,mime:s.mime,...(providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,...(direct?{directEdit:true,imageModel}:{})};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
@@ -67,15 +69,15 @@ export default async function(s){
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
-  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement};
+  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(direct?{directEdit:true}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
-  await mark(id,mid,'Отправка запроса OpenAI');
+  await mark(id,mid,direct?'Прямое редактирование OpenAI (тест)':'Отправка запроса OpenAI');
   if(!await activeJob({cache,kv},id,mid))return;
   submitted=true;
   stage='SUBMIT';
   let r;
-  try{postAttempted=true;r=await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId});}
+  try{postAttempted=true;r=direct?await submitDirectEdit(fetch,cfg.openaiKey,{prepared,clientRequestId}):await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId});}
   catch(e){
    const code=httpCode(e,'SUBMIT');
    try{await kv.set(traceKey,{clientRequestId,started,phase:'transport_failed',...transportMeta,code},{ttl:86400});}catch{}
@@ -89,7 +91,13 @@ export default async function(s){
   }
   stage='PARSE';
   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
-  const data=await r.json();terminal=terminalResponse(data);
+  const data=await r.json();
+  if(direct){
+   terminal=true;
+   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
+   stage='CHECK_RESPONSE';await checkResponse(id,mid,normalizeDirectEditResult(data),s.style,Date.now(),recipe,budget.day);return;
+  }
+  terminal=terminalResponse(data);
   if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
   // Persist the provider ID before optional diagnostics or Telegram updates.
   stage='SAVE_RESPONSE';
