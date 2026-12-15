@@ -83,20 +83,22 @@ test('refining delivered work applies arbitrary edits without preset keywords',(
 });
 
 import {isRefinement,buildRefinementPrompt} from './tgcloud/lib/styles.js';
-test('delivered results use a focused edit prompt with optional editorial finishing',()=>{
+import {makePayload} from './tgcloud/lib/backgroundTransport.js';
+test('refinement forwards only user text and the selected finished image',()=>{
  const d=refinementDraft({fileId:'delivered-png'},'321');
  assert.equal(isRefinement(d),true);
  assert.equal(isRefinement({style:'custom',messageId:123}),false);
  assert.equal(isRefinement({style:'custom',messageId:'r321',refinement:true}),true);
  assert.equal(isRefinement({style:'magic',messageId:'edit321'}),false);
- for(const brief of ['Журнальная ретушь лиц','Убери фонарь','Исправь руку','Измени цвет плаща']){
-  const p=buildRefinementPrompt([brief]);
-  assert.ok(p.endsWith('1. '+brief));
-  assert.match(p,/current canvas/);
-  assert.match(p,/Apply every compatible requested edit visibly/);
-  assert.equal(p.includes('EDITORIAL FACE RETOUCH'),brief==='Журнальная ретушь лиц');
-  assert.doesNotMatch(p,/TRANSFORMATION INTENSITY|UNIVERSAL ANATOMY AND AGE PROPORTIONS/);
+ for(const brief of ['Журнальная ретушь лиц','Убери фонарь','Исправь руку','Измени цвет плаща','Частотное разложение']){
+  assert.equal(buildRefinementPrompt([brief]),brief);
  }
- assert.doesNotMatch(buildRefinementPrompt(['Журнальная ретушь лиц','Без ретуши']),/EDITORIAL FACE RETOUCH/);
+ const edits=['журнальная ретушь лиц','Усиление макияжа.','Частотное разложение'];
+ const prompt=buildRefinementPrompt(edits);
+ assert.equal(prompt,edits.join('\n'));
+ const payload=makePayload({imageModel:'gpt-image-test',size:'1008x1792',prompt,mime:'image/png',base64:'AQID'});
+ assert.deepEqual(payload.input,[{role:'user',content:[{type:'input_text',text:edits.join('\n')},{type:'input_image',image_url:'data:image/png;base64,AQID',detail:'high'}]}]);
+ assert.equal(payload.tools[0].action,'edit');
+ assert.equal(buildRefinementPrompt(['Журнальная ретушь лиц','Без ретуши']),'Журнальная ретушь лиц\nБез ретуши');
  assert.throws(()=>buildRefinementPrompt([]),/EMPTY_REFINEMENT/);
 });
