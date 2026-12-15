@@ -38,3 +38,20 @@ export function submitBackground(fetch,key,payload,{prepared,clientRequestId}={}
  if(typeof clientRequestId==='string'&&/^nm-[A-Za-z0-9_-]{1,100}$/.test(clientRequestId))headers['X-Client-Request-Id']=clientRequestId;
  return fetch('https://api.openai.com/v1/responses',{method:'POST',headers,body:request.body});
 }
+
+// Explicit admin experiment: the Image API has no Responses-model prompt rewrite.
+export function makeDirectEditPayload({imageModel,size,prompt,mime,base64,fileId}){
+ const image=fileId?{file_id:fileId}:{image_url:'data:'+mime+';base64,'+base64};
+ return {model:imageModel,images:[image],prompt,size,quality:'high',output_format:'png',n:1};
+}
+export function submitDirectEdit(fetch,key,{prepared,clientRequestId}){
+ const headers={Authorization:'Bearer '+key,'Content-Type':'application/json'};
+ if(typeof clientRequestId==='string'&&/^nm-[A-Za-z0-9_-]{1,100}$/.test(clientRequestId))headers['X-Client-Request-Id']=clientRequestId;
+ return fetch('https://api.openai.com/v1/images/edits',{method:'POST',headers,body:prepared.body});
+}
+// Adapt only the completed Image API result to our existing delivery and
+// budget accounting. Image tokens are not counted as Responses-model tokens.
+export function normalizeDirectEditResult(data){
+ const result=data?.data?.[0]?.b64_json;
+ return {status:'completed',output:typeof result==='string'&&result.trim()?[{type:'image_generation_call',result}]:[],...(data?.usage?{tool_usage:{image_gen:data.usage}}:{})};
+}
