@@ -1,7 +1,7 @@
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction} from './nativeAdminData.js';
-import {autoReviewAdminView,saveAutoReviewSettings} from './qualityAuto.js';
+import {autoReviewAdminView,saveAutoReviewSettings} from './generationMetrics.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
