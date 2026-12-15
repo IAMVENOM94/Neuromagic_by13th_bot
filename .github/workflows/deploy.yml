@@ -73,6 +73,9 @@ jobs:
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
           npx --no-install tgcloud run tasks/checkNativeAdmin
+          if [ "$(git log -1 --format=%s)" = "Maintenance: select Sunburst as production image model" ]; then
+            npx --no-install tgcloud run tasks/checkNativeAdmin '{"selectSunburst":true}'
+          fi
           if [ "$(git log -1 --format=%s)" = "Use verified OpenAI file transport for large portrait inputs" ]; then
             npx --no-install tgcloud run tasks/probeImageUpload
           fi
