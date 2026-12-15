@@ -59,3 +59,25 @@ test('professional retouch uses the explicit editorial rule regardless of entry 
   assert.equal(draft.step,'confirm');
  }
 });
+
+test('refining delivered work applies arbitrary edits without preset keywords',()=>{
+ const cases=['Удали фонарь из правой руки','Замени плащ на зелёный, остальное не трогай','Исправь пальцы и длину предплечья','Сделай макияж выразительнее','Отдали камеру, сохрани лица','Добавь на задний план маленькую лису','Журнальная ретушь лиц'];
+ for(const brief of cases){
+  const d=refinementDraft({fileId:'delivered-png'},'321');
+  d.details=addDetail(d.details,brief);
+  const p=buildPrompt(d.style,d.details,d.preset,d.intensity);
+  assert.equal(d.fileId,'delivered-png');
+  assert.match(p,/FREE-FORM EDIT EXECUTION/);
+  assert.match(p,/without requiring predefined keywords or a preset/);
+  assert.match(p,/do not preserve an error that the user explicitly asks to correct/);
+  assert.ok(p.endsWith('1. '+brief));
+  assert.match(p,/IDENTITY LOCK/);
+  assert.doesNotMatch(p,/TRANSFORMATION INTENSITY/);
+ }
+ const d=refinementDraft({fileId:'latest-result'},'321');
+ d.details=['Плащ красный','Нет, плащ зелёный','Убери фонарь'];
+ const p=buildPrompt(d.style,d.details);
+ assert.ok(p.endsWith('1. Плащ красный\n2. Нет, плащ зелёный\n3. Убери фонарь'));
+ assert.match(p,/latest explicit instruction wins/);
+ assert.doesNotMatch(buildPrompt('magic','Убери фонарь','wolf'),/FREE-FORM EDIT EXECUTION/);
+});
