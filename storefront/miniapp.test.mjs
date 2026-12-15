@@ -38,3 +38,22 @@ test('Mini App shows server prices; only signed account can create drafts and pa
   const checkout=await call('/api/miniapp/checkout',{initData:assertion(),orderId:a.id});assert.equal(checkout.status,409);assert.equal(checkout.json().result.status,'disabled');
  }finally{await new Promise(r=>server.close(r));}
 });
+
+test('admin HTTP endpoints reject unsigned clients, wrong roles and missing bridge token',async()=>{
+ const secret='c'.repeat(64),server=createMiniAppServer({origin,filename:':memory:',botId,authenticate:auth,adminIds:[42],adminSyncSecret:secret});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const addr='http://127.0.0.1:'+server.address().port;
+ const call=(path,data,headers={})=>new Promise((resolve,reject)=>{
+  const req=request(addr+path,{method:data===undefined?'GET':'POST',headers:{host:'preview.example.com',origin,'content-type':'application/json',...headers}},res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,text:Buffer.concat(chunks).toString()}));});req.on('error',reject);req.end(data===undefined?undefined:JSON.stringify(data));
+ });
+ try{
+  assert.match((await call('/admin')).text,/Панель администратора/);
+  const snapshot={owner:42,generatedAt:Date.now(),userCount:1,paused:false,stars:1,rubMinor:0,starsPurchases:1,rubPurchases:0,users:[{id:12,username:'test_user',usernameKnown:true,free:2,paid:3,total:5,completed:0,admin:false,active:true}]};
+  assert.equal((await call('/api/admin/publish',snapshot)).status,403);
+  assert.equal((await call('/api/admin/publish',snapshot,{authorization:'Bearer '+secret})).status,200);
+  assert.equal((await call('/api/admin/dashboard',{userId:42})).status,401);
+  assert.equal((await call('/api/admin/dashboard',{initData:assertion(43)})).status,403);
+  assert.equal((await call('/api/admin/dashboard',{initData:assertion()},{origin:'https://evil.example'})).status,403);
+  const ok=await call('/api/admin/dashboard',{initData:assertion()});
+  assert.equal(ok.status,200);assert.equal(JSON.parse(ok.text).users[0].total,5);
+ }finally{await new Promise(r=>server.close(r));}
+});

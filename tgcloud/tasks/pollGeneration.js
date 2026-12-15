@@ -21,7 +21,7 @@ export default async function({id,mid}){
   stage='POLL_PARSE';const data=await r.json();stage='POLL_CHECK';
   await checkResponse(id,mid,data,rec.style,rec.started,rec.recipe,rec.budgetDay);
  }catch(e){
-  if(shouldRetryRead(stage,rec.started,Date.now())&&await activeJob({cache,kv},id,mid)){
+  if(shouldRetryRead(stage,rec.started,Date.now(),httpCode(e,stage))&&await activeJob({cache,kv},id,mid)){
    try{await mark(id,mid,'Повторная проверка OpenAI',httpCode(e,stage));await tasks.enqueue('pollGeneration',{id,mid},{delay:30});return;}catch{}
   }
   await fail(id,mid,httpCode(e,stage));

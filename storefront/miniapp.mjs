@@ -57,7 +57,7 @@ export function createMiniAppServer({origin,filename,botId,authenticate=verifyTe
    return json(res,409,{error:'LIVE_CHECKOUT_DISABLED',result});
   }catch(e){return json(res,e.message==='BAD_BODY'?400:500,{error:e.message==='BAD_BODY'?'BAD_BODY':'MINIAPP_ERROR'});}
  });
- server.on('close',()=>db.close());return server;
+ server.on('close',()=>{admin.close();db.close();});return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const {MINIAPP_ORIGIN:origin,MINIAPP_DB:filename,TELEGRAM_BOT_ID:botId}=process.env;

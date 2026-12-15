@@ -1,6 +1,7 @@
 const tg=window.Telegram?.WebApp;
 const $=id=>document.getElementById(id);
-let data=null;
+let data=null,expiryTimer;
+function clearDashboard(){clearTimeout(expiryTimer);data=null;$('dashboard').hidden=true;$('metrics').replaceChildren();$('users').replaceChildren();$('coverage').textContent='';}
 const number=n=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 function renderUsers(){
@@ -26,13 +27,14 @@ function render(){
  $('dashboard').hidden=false;renderUsers();
 }
 async function load(){
- $('dashboard').hidden=true;data=null;
+ clearDashboard();
  if(!tg?.initData){$('status').textContent='Открой панель кнопкой из Telegram. Доступ только администраторам.';return;}
  $('refresh').disabled=true;$('status').textContent='Проверяем доступ…';
  try{
   const r=await fetch('/api/admin/dashboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData})});
   if(!r.ok){$('status').textContent=r.status===409?'Сводка устарела. Вернись в бот и снова открой /admin_web.':'Доступ не подтверждён. Открой панель заново.';return;}
   data=await r.json();render();
+  expiryTimer=setTimeout(()=>{clearDashboard();$('status').textContent='Сводка устарела. Вернись в бот и снова открой /admin_web.';},Math.max(0,300000-(Date.now()-data.generatedAt)));
  }catch{$('status').textContent='Не удалось загрузить данные.';}
  finally{$('refresh').disabled=false;}
 }
