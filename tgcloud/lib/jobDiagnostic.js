@@ -50,10 +50,10 @@ export async function collectEditDiagnostic({cache,kv,fetch},id){
   return [lines.join('\n'),...(input?['Текст отправленного рецепта:\n'+input.slice(0,3500)]:[])];
  }
  // Read only the caller's last job, never accept an arbitrary response ID.
- if(recipe?.style!=='custom'||!(recipe.refinement===true||String(mid).startsWith('edit')))return ['Последняя задача не является доработкой результата либо рецепт недоступен.'];
+ if(!recipe||(!recipe.refinement&&!String(mid).startsWith('edit')&&!(Array.isArray(recipe.details)&&recipe.details.length)))return ['Последняя задача не содержит уточнений либо рецепт недоступен.'];
  const input=Array.isArray(recipe.details)?recipe.details.join('\n'):String(recipe.details||'');
  const responseId=rec?.responseId||trace?.responseId;
- const parts=['🔧 Доработка · '+mid+'\nТекст из сохранённого рецепта (без шаблонов):\n'+input.slice(0,3500)];
+ const parts=['🔧 Доработка · '+mid+'\nИсходные уточнения из сохранённого рецепта:\n'+input.slice(0,3500)];
  if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(responseId||''))return [...parts,'ID ответа не сохранился. Для старых завершённых задач запрос генератора восстановить нельзя.'];
  const cfg=await kv.get('private:config');
  if(!cfg?.openaiKey)return [...parts,'Доступ к API не настроен.'];
@@ -66,7 +66,7 @@ export async function collectEditDiagnostic({cache,kv,fetch},id){
  }
  const call=Array.isArray(data?.output)?data.output.find(x=>x?.type==='image_generation_call'):null;
  const revised=typeof call?.revised_prompt==='string'?call.revised_prompt:'';
- parts.push('OpenAI · '+(typeof data?.status==='string'?data.status:'статус неизвестен')+'\nМодель: '+(typeof data?.model==='string'?data.model:'не указана')+'\nПереписанный запрос генератора:\n'+(revised?revised.slice(0,3500):'Поле revised_prompt отсутствует.'));
+ parts.push('API: /v1/responses\nOpenAI · '+(typeof data?.status==='string'?data.status:'статус неизвестен')+'\nМодель: '+(typeof data?.model==='string'?data.model:'не указана')+'\nПереписанный запрос генератора:\n'+(revised?revised.slice(0,3500):'Поле revised_prompt отсутствует.'));
  if(revised.length>3500)parts.push('Показаны первые 3500 символов revised_prompt.');
  return parts;
 }
