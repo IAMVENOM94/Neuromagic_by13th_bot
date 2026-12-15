@@ -69,20 +69,20 @@ test('refining delivered work applies arbitrary edits without preset keywords',(
   assert.match(p,/FREE-FORM EDIT EXECUTION/);
   assert.match(p,/without requiring predefined keywords or a preset/);
   assert.match(p,/do not preserve an error that the user explicitly asks to correct/);
-  assert.ok(p.endsWith('1. '+brief));
+  assert.ok(p.endsWith(brief));
   assert.match(p,/IDENTITY LOCK/);
   assert.doesNotMatch(p,/TRANSFORMATION INTENSITY/);
  }
  const d=refinementDraft({fileId:'latest-result'},'321');
  d.details=['Плащ красный','Нет, плащ зелёный','Убери фонарь'];
  const p=buildPrompt(d.style,d.details);
- assert.ok(p.endsWith('1. Плащ красный\n2. Нет, плащ зелёный\n3. Убери фонарь'));
+ assert.ok(p.endsWith('Плащ красный\nНет, плащ зелёный\nУбери фонарь'));
  assert.match(p,/latest explicit instruction wins/);
  assert.doesNotMatch(buildPrompt('magic','Убери фонарь','wolf'),/FREE-FORM EDIT EXECUTION/);
 });
 
-import {isRefinement,buildRefinementPrompt} from './tgcloud/lib/styles.js';
-import {makePayload} from './tgcloud/lib/backgroundTransport.js';
+import {isRefinement,buildRefinementPrompt,usesDirectEdit,acceptsFreeformDetails} from './tgcloud/lib/styles.js';
+import {makePayload,makeDirectEditPayload} from './tgcloud/lib/backgroundTransport.js';
 test('refinement forwards only user text and the selected finished image',()=>{
  const d=refinementDraft({fileId:'delivered-png'},'321');
  assert.equal(isRefinement(d),true);
@@ -111,8 +111,30 @@ test('normal result refinement routes directly without administrator flag or Res
  assert.equal(isRefinement(selectPhotoMode(clearPhotoMode(draft),'custom')),false);
  assert.equal(isRefinement(selectPhotoMode(newPhotoDraft(file),'custom')),false);
  const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
- assert.match(worker,/const direct=isRefinement\(s\);/);
+ assert.match(worker,/const direct=usesDirectEdit\(s\);/);
  assert.doesNotMatch(worker,/direct&&\s*!await isAdmin|s\.directEdit===true/);
  assert.match(worker,/direct\?await submitDirectEdit\(/);
  assert.match(worker,/refinement\?buildRefinementPrompt\(s\.details\)/);
+});
+
+test('all styles accept free-form clarifications and send them verbatim to direct Images API',()=>{
+ const details=['Журнальная ретушь лиц.','Усиление макияжа.','Частотное разложение.\nСохрани одежду.'];
+ for(const style of Object.keys(styles)){
+  const draft={style,step:'confirm',details, messageId:123};
+  assert.equal(acceptsFreeformDetails(draft),true);
+  assert.equal(acceptsFreeformDetails({...draft,step:'details'}),true);
+  assert.equal(acceptsFreeformDetails({...draft,step:'style'}),false);
+  assert.equal(usesDirectEdit(draft),true);
+  const prompt=buildPrompt(style,details);
+  assert.ok(prompt.endsWith(details.join('\n')));
+  const payload=makeDirectEditPayload({imageModel:'gpt-image-2.6-sunburst',size:'1008x1792',prompt,fileId:'file-test'});
+  assert.equal(payload.prompt,prompt);
+  assert.equal(payload.model,'gpt-image-2.6-sunburst');
+  assert.equal(Object.hasOwn(payload,'tools'),false);
+ }
+ assert.equal(usesDirectEdit({style:'dark',details:[]}),false);
+ assert.equal(usesDirectEdit(refinementDraft({fileId:'delivered'},'1')),true);
+ assert.equal(acceptsFreeformDetails({step:'confirm',style:'__proto__'}),false);
+ const handler=readSource(new URL('./tgcloud/handlers/message.js',import.meta.url),'utf8');
+ assert.match(handler,/if \(acceptsFreeformDetails\(s\) && m.text/);
 });
