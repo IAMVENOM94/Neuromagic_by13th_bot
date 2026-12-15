@@ -71,3 +71,9 @@ export const broadcastBatches=table('broadcast_batches',{
 export const generationMetrics=table('generation_metrics',{
  id:text('id').primaryKey(),style:text('style').notNull(),status:text('status').notNull(),baseTokens:integer('base_tokens').notNull(),imageTokens:integer('image_tokens').notNull(),createdAt:integer('created_at').notNull(),delivered:integer('delivered').notNull()
 },t=>({dateIdx:index('generation_metrics_date_idx').on(t.createdAt)}));
+
+
+// Searchable last-known Telegram username, never a public user directory.
+export const adminIdentityIndex=table('admin_identity_index',{
+ userId:integer('user_id').primaryKey(),username:text('username').notNull(),updatedAt:integer('updated_at').notNull()
+},t=>({usernameIdx:index('admin_identity_username_idx').on(t.username)}));

@@ -5,14 +5,14 @@ function clearDashboard(){insightsSeq++;data=null;pausePending=null;$('pause-con
 const number=n=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 function renderUsers(){
- const q=$('search').value.trim().toLowerCase().replace(/^@/,'');
  $('users').replaceChildren();
- const rows=data.users.filter(u=>String(u.id).includes(q)||u.username.toLowerCase().includes(q));
+ const rows=directory?.users||data?.users||[];
  for(const u of rows){
   const card=el('article','','user'),top=el('div','','line');
   top.append(el('strong',u.username?'@'+u.username:u.usernameKnown?'Без username':'Username неизвестен'),el('span',u.admin?'∞':number(u.total),'balance'));
   card.append(top,el('div','ID: '+u.id+(u.admin?' · Администратор':''),'detail'),el('div','Бесплатные: '+number(u.free)+' · Купленные + бонусы: '+number(u.paid),'detail'),el('div','Готово: '+number(u.completed)+' · '+(u.active===null?'Статус неизвестен':u.active?'Активная задача':'Свободен'),'detail'));
   const gift=el('button',u.admin?'История начислений':'🎁 Выдать генерации','secondary');gift.type='button';gift.addEventListener('click',()=>openGift(u));card.append(gift);
+  const profile=el('button','Карточка пользователя','secondary');profile.type='button';profile.onclick=()=>openUserCard(u.id);card.append(profile);
   $('users').append(card);
  }
  if(!rows.length)$('users').append(el('p','Ничего не найдено.','detail'));
@@ -27,11 +27,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;renderUsers();renderControl();loadInsights();loadMarketing();
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending)return;
- closeGift();clearDashboard();
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy)return;
+ closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
  let settled=false;
@@ -104,8 +104,8 @@ function submitGift(){
   }
   pendingGift=null;$('gift-submit').hidden=true;$('gift-count').disabled=false;$('gift-review').hidden=false;$('gift-close').textContent='Закрыть';
   $('gift-message').textContent=(result.duplicate?'Уже начислено. ':'Начислено успешно. ')+'Бесплатный баланс: '+number(result.free);
-  const u=data?.users.find(x=>x.id===operation.target);
-  if(u){u.free=result.free;u.total=u.paid===null?null:result.free+u.paid;giftUser=u;renderUsers();}
+  for(const rows of [data?.users||[],directory?.users||[]]){const u=rows.find(x=>x.id===operation.target);if(u){u.free=result.free;u.total=u.paid===null?null:result.free+u.paid;giftUser=u;}}
+  renderUsers();if(cardTarget===operation.target)openUserCard(operation.target);
   showGiftHistory();
  });
 }
@@ -220,10 +220,59 @@ $('gift-close').addEventListener('click',()=>{
  pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
 });
 
-$('search').addEventListener('input',()=>{if(data)renderUsers();});
+
+let directory=null,directorySeq=0,searchQuery='',directoryPage=0,cardTarget=null,cardSeq=0,cardUser=null;
+function selectTab(name){
+ if(giftSending||pendingGift||pauseSending||marketingBusy)return;
+ for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
+ for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
+ if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
+}
+for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
+function loadDirectory(page=directoryPage,query=searchQuery){
+ if(!data||giftSending||pendingGift)return;
+ const seq=++directorySeq;closeGift();closeUserCard();
+ $('directory-status').textContent='Поиск в базе…';$('search-submit').disabled=true;$('prev').disabled=true;$('next').disabled=true;
+ rpc('adminDirectory',{page,query},(e,x)=>{
+  if(seq!==directorySeq||!data)return;
+  $('search-submit').disabled=false;
+  if(e||!x){$('directory-status').textContent='Не удалось загрузить список. Проверь запрос и повтори.';return;}
+  directory=x;directoryPage=x.page;searchQuery=query;
+  $('coverage').textContent='Найдено: '+number(x.count)+' · На странице: '+x.users.length;
+  $('directory-status').textContent='Username в индексе: '+number(x.coverage.indexed)+' из '+number(x.coverage.total)+'. Имена обновляются при обращении к боту; поиск по ID доступен для всех известных пользователей.';
+  $('page').textContent=(x.page+1)+' / '+x.pages;$('prev').disabled=x.page===0;$('next').disabled=x.page+1>=x.pages;
+  renderUsers();
+ });
+}
+function closeUserCard(){cardSeq++;cardTarget=null;cardUser=null;$('user-card').hidden=true;$('user-card-content').replaceChildren();$('user-card-gift').hidden=true;}
+function openUserCard(target){
+ if(!data||giftSending||pendingGift)return;
+ const seq=++cardSeq;cardTarget=target;cardUser=null;$('user-card').hidden=false;$('user-card-gift').hidden=true;$('user-card-title').textContent='Карточка · '+target;
+ const content=$('user-card-content');content.replaceChildren(el('p','Загрузка…','detail'));
+ rpc('adminUserCard',{target},(e,x)=>{
+  if(seq!==cardSeq||!data||cardTarget!==target)return;
+  content.replaceChildren();if(e||!x){content.append(el('p','Карточка недоступна.','detail'));return;}
+  const u=x.user;cardUser=u;$('user-card-title').textContent=(u.username?'@'+u.username:'Пользователь')+' · '+u.id;
+  content.append(logLine('Баланс: '+(u.admin?'∞':number(u.total)),'Бесплатные '+number(u.free)+' · Кошелёк '+number(u.paid)),logLine('Генерации','Запусков '+number(x.started)+' · Готово '+number(u.completed)),logLine('Рассылки',x.news?'Подписан':'Не подписан'));
+  if(x.lastJob)content.append(logLine('Последняя задача: '+x.lastJob.stage,(x.lastJob.code||'')+' · '+new Date(x.lastJob.updated).toLocaleString('ru-RU')));
+  function section(title,rows,render){content.append(el('h3',title));if(!rows?.length)content.append(el('p',rows===null?'Данные недоступны.':'Записей нет.','detail'));else for(const r of rows)content.append(render(r));}
+  section('Покупки · последние 20',x.purchases,r=>logLine(r.amount==null?'Сумма неизвестна':money(r.source,r.amount),r.delta+' ген. · '+new Date(r.created_at).toLocaleString('ru-RU')));
+  section('Операции кошелька · последние 20',x.wallet,r=>logLine((r.delta>0?'+':'')+r.delta+' · '+r.kind,r.source+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
+  section('Подарки · последние 20',x.gifts,r=>logLine('+'+r.count+' генераций',new Date(r.at).toLocaleString('ru-RU')+' · '+r.source));
+  section('Ошибки · последние 15 за 30 дней',x.errors,r=>logLine(r.code,r.mid+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
+  $('user-card-gift').hidden=u.admin;
+ });
+ $('user-card').scrollIntoView({block:'start',behavior:'smooth'});
+}
+$('user-card-close').onclick=closeUserCard;
+$('user-card-gift').onclick=()=>{if(cardUser)openGift(cardUser);};
+$('search-submit').onclick=()=>loadDirectory(0,$('search').value.trim());
+$('search-clear').onclick=()=>{$('search').value='';loadDirectory(0,'');};
+$('search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();loadDirectory(0,$('search').value.trim());}});
+
 $('refresh').addEventListener('click',()=>load());
-$('prev').addEventListener('click',()=>load(Math.max(0,currentPage-1)));
-$('next').addEventListener('click',()=>load(currentPage+1));
+$('prev').addEventListener('click',()=>loadDirectory(Math.max(0,directoryPage-1)));
+$('next').addEventListener('click',()=>loadDirectory(directoryPage+1));
 $('back').addEventListener('click',()=>{if(tg)tg.close();});
 tg?.ready();tg?.expand();load(0);
 +(n*generationStats.completed).toFixed(2)+' (не фактические расходы; ошибки и незавершённые запросы не включены).':'Фактические списания недоступны без отдельного доступа к биллингу OpenAI.';

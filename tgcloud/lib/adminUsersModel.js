@@ -12,6 +12,7 @@ export function userDirectoryQueries(configured=[]){
  const extras=ids.length?" UNION SELECT column1 AS user_id FROM (VALUES "+ids.map(id=>'('+id+')').join(',')+")":"";
  const known="SELECT user_id FROM referral_users UNION SELECT user_id FROM wallet_events UNION SELECT user_id FROM payment_orders UNION SELECT user_id FROM payment_receipts UNION SELECT user_id FROM external_orders UNION SELECT user_id FROM order_requests UNION SELECT user_id FROM archive_items"+extras;
  return {
+  known,
   count:"SELECT count(*) AS n FROM ("+known+") AS known WHERE user_id>0",
   exists:"SELECT user_id FROM ("+known+") AS known WHERE user_id=:uid LIMIT 1",
   page:"SELECT k.user_id,(SELECT coalesce(sum(w.delta),0) FROM wallet_events w WHERE w.user_id=k.user_id) AS paid FROM ("+known+") AS k WHERE k.user_id>0 ORDER BY k.user_id LIMIT :limit OFFSET :offset"
