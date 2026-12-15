@@ -51,3 +51,23 @@ export const generationErrors=table('generation_errors',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),
  mid:text('mid').notNull(),code:text('code').notNull(),createdAt:integer('created_at').notNull()
 },t=>({createdIdx:index('generation_errors_created_idx').on(t.createdAt)}));
+
+
+export const promoCodes=table('promo_codes',{
+ code:text('code').primaryKey(),credits:integer('credits').notNull(),maxUses:integer('max_uses').notNull(),expiresAt:integer('expires_at').notNull(),enabled:integer('enabled').notNull(),createdAt:integer('created_at').notNull(),adminId:integer('admin_id').notNull()
+});
+export const broadcastSubscribers=table('broadcast_subscribers',{
+ userId:integer('user_id').primaryKey(),enabled:integer('enabled').notNull(),changedAt:integer('changed_at').notNull()
+});
+export const broadcastCampaigns=table('broadcast_campaigns',{
+ id:text('id').primaryKey(),body:text('body').notNull(),createdAt:integer('created_at').notNull(),adminId:integer('admin_id').notNull()
+});
+export const broadcastDeliveries=table('broadcast_deliveries',{
+ id:text('id').primaryKey(),campaignId:text('campaign_id').notNull(),userId:integer('user_id').notNull(),status:text('status').notNull(),createdAt:integer('created_at').notNull()
+},t=>({campaignIdx:index('broadcast_delivery_campaign_idx').on(t.campaignId)}));
+export const broadcastBatches=table('broadcast_batches',{
+ id:text('id').primaryKey(),campaignId:text('campaign_id').notNull(),createdAt:integer('created_at').notNull()
+});
+export const generationMetrics=table('generation_metrics',{
+ id:text('id').primaryKey(),style:text('style').notNull(),status:text('status').notNull(),baseTokens:integer('base_tokens').notNull(),imageTokens:integer('image_tokens').notNull(),createdAt:integer('created_at').notNull(),delivered:integer('delivered').notNull()
+},t=>({dateIdx:index('generation_metrics_date_idx').on(t.createdAt)}));

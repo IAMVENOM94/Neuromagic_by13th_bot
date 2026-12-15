@@ -1,4 +1,5 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
+import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
@@ -37,6 +38,7 @@ export async function fail(id,mid,code){
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
  const status=data?.status;
+ try{await recordMetric(id,mid,style,data);}catch{}
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
  }
@@ -57,6 +59,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
   if(!await activeJob({cache,kv},id,mid))return;
   let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe);
    const msg=delivered?.message_id??delivered?.result?.message_id;
    if(Number.isSafeInteger(msg))try{await api.editMessageReplyMarkup({chat_id:id,message_id:msg,reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeat.reply_markup?.inline_keyboard||[])]}});}catch{}

@@ -8,6 +8,7 @@ on:
       - 'nativeAdmin.test.js'
       - 'adminGift.test.js'
       - 'adminOps.test.js'
+      - 'campaigns.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'
@@ -87,7 +88,7 @@ jobs:
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/" | grep -q 'Панель администратора'
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
-          for endpoint in adminInsights adminPause; do
+          for endpoint in adminInsights adminPause adminCampaigns adminPromo adminCampaignCreate adminCampaignSend adminMetrics; do
             code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/$endpoint")
             test "$code" = 401
           done

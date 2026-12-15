@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {redeemPromo,newsPreference} from '../lib/campaigns.js';
 import {groupPromo,publishPromo} from '../lib/promo.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import {commandRole,syncCommands} from '../lib/commands.js';
@@ -44,6 +45,8 @@ async function handleMessage(m) {
  if(m.successful_payment)return recordReceipt(m);
  if(await bannerInput(m))return;
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
+ if(m.text==='/news_on'||m.text==='/news_off')return newsPreference(id,m.text==='/news_on');
+ if(/^\/promo(?:\s|$)/.test(m.text||''))return redeemPromo(id,m.text);
  if(m.text==='/bonus')return showWelcome(id);
  if(/^\/(?:rub_payments|launch_rub|pause_rub|rub_reconcile)(?:\s|$)/.test(m.text||''))return rubAdmin(id,m.text);
  if(m.text==='/stars_recover')return starsRecoveryCommand(id);

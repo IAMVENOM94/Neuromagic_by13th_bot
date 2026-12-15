@@ -27,7 +27,7 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;renderUsers();renderControl();loadInsights();
+ currentPage=data.page;$('dashboard').hidden=false;renderUsers();renderControl();loadInsights();loadMarketing();
 }
 function load(page=currentPage){
  if(loading||giftSending||pendingGift||pauseSending)return;
@@ -156,6 +156,7 @@ function renderInsights(x){
 }
 function loadInsights(){
  const seq=++insightsSeq;
+ loadGenerationMetrics(seq);
  $('sales-status').textContent='Загрузка статистики…';
  rpc('adminInsights',{days:Number($('sales-period').value)},(err,result)=>{
   if(seq!==insightsSeq||!data)return;
@@ -163,6 +164,84 @@ function loadInsights(){
   try{renderInsights(result);}catch{$('sales-status').textContent='Не удалось отобразить статистику.';}
  });
 }
+
+let marketingBusy=false,marketingSeq=0,generationStats=null;
+function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');}
+function loadMarketing(){
+ const seq=++marketingSeq;
+ for(const id of ['promo-list','campaign-list'])$(id).replaceChildren();
+ $('audience').textContent='Загрузка подписчиков…';
+ rpc('adminCampaigns',{},(e,x)=>{
+  if(seq!==marketingSeq||!data)return;
+  if(e||!x){$('marketing-status').textContent='Маркетинг временно недоступен.';return;}
+  $('audience').textContent='Подписчиков на новости: '+number(x.audience);
+  for(const p of x.promos){
+   const row=logLine(p.code+' · +'+p.credits,'Активаций '+p.used+'/'+p.max_uses+' · '+(p.enabled&&p.expires_at>Date.now()?'До '+new Date(p.expires_at).toLocaleDateString('ru-RU'):'Неактивен'));
+   if(p.enabled){const b=el('button','Отключить','secondary');b.type='button';b.onclick=()=>confirmAction('Отключить '+p.code+'?', 'adminPromo',{action:'disable',code:p.code});row.append(b);}
+   $('promo-list').append(row);
+  }
+  if(!x.promos.length)$('promo-list').append(el('p','Промокодов пока нет.','detail'));
+  for(const c of x.campaigns){
+   const row=logLine(c.body,'Отправлено: '+c.sent+' · Не подтверждено: '+c.uncertain+' · Осталось: '+c.remaining);
+   if(c.remaining>0){const b=el('button','Отправить до 10 подписчикам','secondary');b.type='button';b.onclick=()=>confirmAction('Отправить следующую партию подписчикам?\n\n'+c.body,'adminCampaignSend',{id:c.id,batch:randomId(),confirmed:true});row.append(b);}
+   $('campaign-list').append(row);
+  }
+  if(!x.campaigns.length)$('campaign-list').append(el('p','Рассылок пока нет.','detail'));
+ });
+}
+function confirmAction(message,endpoint,input){
+ if(marketingBusy||!data)return;
+ const start=()=>{if(marketingBusy||!data)return;marketingBusy=true;$('marketing-status').textContent='Выполняется…';
+  rpc(endpoint,input,(e,x)=>{marketingBusy=false;$('marketing-status').textContent=e||!x?'Результат не подтверждён. Проверь список перед повтором.':endpoint==='adminCampaignSend'?'Отправлено: '+x.sent+' · Не подтверждено: '+x.uncertain:'Операция подтверждена.';loadMarketing();});
+ };
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(message.slice(0,240),ok=>{if(ok)start();});
+ else if(window.confirm(message))start();
+}
+$('promo-create').addEventListener('click',()=>{
+ const code=$('promo-code').value.trim().toUpperCase(),credits=Number($('promo-credits').value),limit=Number($('promo-limit').value),days=Number($('promo-days').value);
+ if(!/^[A-Z0-9_-]{4,32}$/.test(code)||![credits,limit,days].every(Number.isInteger)||credits<1||credits>100||limit<1||limit>10000||days<1||days>365){$('marketing-status').textContent='Проверь код и числовые ограничения.';return;}
+ confirmAction('Создать '+code+' · '+credits+' ген. · '+limit+' активаций · '+days+' дней?', 'adminPromo',{action:'create',code,credits,limit,days});
+});
+$('campaign-create').addEventListener('click',()=>{
+ const body=$('campaign-text').value.trim();if(!body||body.length>2000)return;
+ confirmAction('Сохранить черновик? Сообщения не будут отправлены.', 'adminCampaignCreate',{id:randomId(),body});
+});
+function renderEstimate(){
+ const raw=$('estimate').value,n=Number(raw);
+ $('estimate-result').textContent=raw!==''&&Number.isFinite(n)&&n>=0&&n<=100&&generationStats?'Оценка только завершённых ответов: 
+$('pause-submit').addEventListener('click',submitPause);
+$('pause-cancel').addEventListener('click',cancelPause);
+$('sales-period').addEventListener('change',loadInsights);
+
+$('gift-review').addEventListener('click',reviewGift);
+$('gift-submit').addEventListener('click',submitGift);
+$('gift-close').addEventListener('click',()=>{
+ if(giftSending)return;
+ pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
+});
+
+$('search').addEventListener('input',()=>{if(data)renderUsers();});
+$('refresh').addEventListener('click',()=>load());
+$('prev').addEventListener('click',()=>load(Math.max(0,currentPage-1)));
+$('next').addEventListener('click',()=>load(currentPage+1));
+$('back').addEventListener('click',()=>{if(tg)tg.close();});
+tg?.ready();tg?.expand();load(0);
++(n*generationStats.completed).toFixed(2)+' (не фактические расходы; ошибки и незавершённые запросы не включены).':'Фактические списания недоступны без отдельного доступа к биллингу OpenAI.';
+}
+function loadGenerationMetrics(seq){
+ generationStats=null;$('gen-metrics').replaceChildren();$('gen-styles').replaceChildren();renderEstimate();
+ rpc('adminMetrics',{days:Number($('sales-period').value)},(e,x)=>{
+  if(seq!==insightsSeq||!data)return;
+  if(e||!x){$('gen-metrics').textContent='Данные недоступны.';return;}
+  const t={terminal:0,completed:0,delivered:0,base_tokens:0,image_tokens:0,base_reported:0,image_reported:0};
+  for(const r of x.rows){for(const k of Object.keys(t))t[k]+=r[k]||0;$('gen-styles').append(logLine(r.style,'Ответов: '+r.terminal+' · PNG доставлено: '+r.delivered));}
+  generationStats=t;
+  for(const [label,value] of [['Завершённых ответов OpenAI',t.terminal],['PNG доставлено',t.delivered],['Токены модели',t.base_reported?number(t.base_tokens)+' ('+t.base_reported+'/'+t.terminal+' отчётов)':'нет отчётов'],['Токены изображения',t.image_reported?number(t.image_tokens)+' ('+t.image_reported+'/'+t.terminal+' отчётов)':'нет отчётов']])$('gen-metrics').append(logLine(label,String(value)));
+  renderEstimate();
+ });
+}
+$('estimate').addEventListener('input',renderEstimate);
+
 $('pause-review').addEventListener('click',reviewPause);
 $('pause-submit').addEventListener('click',submitPause);
 $('pause-cancel').addEventListener('click',cancelPause);

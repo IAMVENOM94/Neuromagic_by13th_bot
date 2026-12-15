@@ -4,3 +4,5 @@
 #gift-panel{scroll-margin:12px;border-color:var(--gold)}#gift-panel h2{margin-top:0}#gift-panel label{display:block;color:var(--muted);margin:8px 0}.gift-log{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0}.gift-log strong{color:var(--gold)}
 
 summary{cursor:pointer;font-size:17px;font-weight:650;padding:6px 0}details h3{font-size:15px;margin:18px 0 6px}select{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;color:var(--text);background:var(--panel);margin:8px 0}.ops-line{padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#control-title{margin-top:0}#pause-warning{color:var(--gold)}
+
+textarea{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);resize:vertical}details label{display:block;color:var(--muted);margin:10px 0 4px;font-size:13px}
