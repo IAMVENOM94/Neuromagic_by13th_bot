@@ -271,3 +271,45 @@ test('fantasy and themed portraits remove selfie phones and restore a natural po
  }
  for(const style of ['custom','cinema'])assert.doesNotMatch(buildPrompt(style,'Adjust lighting only'),/SELFIE AND MODERN ACCESSORY CLEANUP/);
 });
+
+
+test('all creative presets harmonize beauty styling without changing identity, with stronger instruction for auto',()=>{
+ for(const style of Object.keys(styles).filter(s=>s!=='custom')){
+  for(const preset of presetList(style)){
+   for(const level of Object.keys(intensities)){
+    const p=buildPrompt(style,'Сохранить мой макияж',preset[0],level);
+    assert.match(p,/COHERENT BEAUTY STYLING/);
+    assert.match(p,/harmonize eyeshadow, eyeliner, lip color/);
+    assert.match(p,/Explicit user requests to retain original makeup/);
+    assert.match(p,/Never change eye size, nose, lips, jaw/);
+    assert.match(p,/no adult glamour makeup/);
+    assert.ok(p.includes('Сохранить мой макияж'));
+    assert.equal(p.includes('DELEGATED CREATIVE DIRECTION'),preset[0]==='auto');
+   }
+  }
+  assert.match(buildPrompt(style),/DELEGATED CREATIVE DIRECTION/);
+ }
+ const custom=buildPrompt('custom','Только ретушь кожи');
+ assert.match(custom,/CUSTOM BEAUTY SCOPE/);
+ assert.match(custom,/Ordinary retouching is not permission to add makeup/);
+ assert.doesNotMatch(custom,/COHERENT BEAUTY STYLING|DELEGATED CREATIVE DIRECTION/);
+});
+test('all styles and intensities protect arm lengths, age-specific anatomy and natural occlusion',()=>{
+ for(const style of Object.keys(styles)){
+  for(const preset of ['',...presetList(style).map(p=>p[0])]){
+   for(const level of Object.keys(intensities)){
+    const p=buildPrompt(style,'Девочка 10 лет, рука над головой',preset,level);
+    assert.match(p,/UNIVERSAL ANATOMY AND AGE PROPORTIONS/);
+    assert.match(p,/shoulder through upper arm, elbow, forearm, wrist and hand/);
+    assert.match(p,/Never shorten an upper arm or forearm/);
+    assert.match(p,/CHILD AND TEEN ANATOMY/);
+    assert.match(p,/Do not impose adult body ratios/);
+    assert.match(p,/Natural foreshortening is allowed only/);
+    assert.match(p,/do not invent unseen body parts/);
+    assert.match(p,/preserve existing visible limb differences/);
+    assert.match(p,/FINAL VISUAL SELF-CHECK/);
+    assert.ok(p.includes('Девочка 10 лет, рука над головой'));
+   }
+  }
+ }
+});
