@@ -53,7 +53,9 @@ export function reviewCaption(row){
  if(row?.status==='passed')return '🔍 AI-проверка: заметных недочётов не выявлено. Это оценка, не гарантия.';
  if(row?.status==='issues'){
   const f=decodeReviewFlags(row.flags),issues=REVIEW_KEYS.filter(k=>f?.[k]==='issue').map(k=>REVIEW_LABELS[k]);
-  return '🔍 AI-проверка: возможные недочёты'+(issues.length?' — '+issues.join(', '):'')+'. Можно уточнить их через «Доработать результат».';
+  const suggestions={face:'сохрани узнаваемые черты лица по исходнику',anatomy:'проверь и исправь видимые кисти и пропорции',makeup:'приведи макияж к указанному образу',request:'выполни пропущенные уточнения',artifacts:'исправь видимые артефакты'};
+  const advice=REVIEW_KEYS.filter(k=>f?.[k]==='issue').map(k=>suggestions[k]);
+  return '🔍 AI-проверка: возможные недочёты'+(issues.length?' — '+issues.join(', '):'')+'. '+(advice.length?'Вариант уточнения: '+advice.join('; ')+'. ':'')+'Можно использовать «Доработать результат».';
  }
  if(row?.status==='uncertain')return '🔍 AI-проверка: часть деталей не удалось уверенно оценить. Проверь результат самостоятельно.';
  if(['failed','timeout'].includes(row?.status))return '🔍 AI-проверка не завершена. Результат выдан без неё.';
