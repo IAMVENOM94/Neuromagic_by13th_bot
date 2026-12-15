@@ -410,6 +410,13 @@ export const UNIVERSAL_ANATOMY_RULE=[
 export function isRefinement(s){
  return s?.style==='custom'&&s.refinement!==false&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
 }
+// A free-form clarification goes to the image model without a text-model rewrite.
+export function usesDirectEdit(s){
+ return !!s&&Object.hasOwn(styles,s.style)&&(isRefinement(s)||normalizeDetails(s.details).length>0);
+}
+export function acceptsFreeformDetails(s){
+ return !!s&&Object.hasOwn(styles,s.style)&&['details','confirm'].includes(s.step);
+}
 export function buildRefinementPrompt(details){
  const edits=normalizeDetails(details);
  if(!edits.length)throw Error('EMPTY_REFINEMENT');
@@ -419,7 +426,7 @@ export function buildRefinementPrompt(details){
 export function buildPrompt(style,details='',preset='',intensity='medium',operatorExtra=''){
  if(!Object.hasOwn(styles,style))throw Error('Unknown style');
  const p=getPreset(style,preset)||getPreset(style,'auto');
- const extra=normalizeDetails(details).map((d,i)=>(i+1)+'. '+d).join('\n');
+ const extra=normalizeDetails(details).join('\n');
  const strength=intensities[normalizeIntensity(intensity)];
  return [
   style==='custom'?'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Apply only the user-defined creative direction.':'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
