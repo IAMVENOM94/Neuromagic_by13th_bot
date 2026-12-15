@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {REVIEW_KEYS,REVIEW_WAIT_MS,REVIEW_MAX_MS,REVIEW_SETTINGS_GET,REVIEW_SETTINGS_SAVE,REVIEW_GET,REVIEW_RESERVE,REVIEW_START,REVIEW_SUBMITTED,REVIEW_FINISH,REVIEW_DAY,reviewSettings,reviewEnabled,reviewSettingsUpdate,makeReviewPayload,reviewOutcome,reviewCaption} from './tgcloud/lib/qualityAutoModel.js';
+import {REVIEW_KEYS,REVIEW_WAIT_MS,REVIEW_MAX_MS,REVIEW_SETTINGS_GET,REVIEW_SETTINGS_SAVE,REVIEW_GET,REVIEW_RESERVE,REVIEW_START,REVIEW_SUBMITTED,REVIEW_FINISH,REVIEW_DAY,reviewSettings,reviewEnabled,reviewSettingsUpdate,makeReviewPayload,reviewOutcome,reviewCaption} from './tgcloud/lib/generationMetricsModel.js';
 import {recoverStalePoll} from './tgcloud/lib/pollRecovery.js';
 const flags=Object.fromEntries(REVIEW_KEYS.map(k=>[k,'ok']));
 function result(f=flags){return {status:'completed',usage:{total_tokens:400},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(f)}]}]};}
@@ -65,7 +65,7 @@ test('delivery waits only on the review gate, watchdog recovers old quality poll
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
  assert.ok(gen.indexOf('await qualityReviewGate(id,mid,recipe)')<gen.indexOf('await api.sendDocument'));
  assert.match(gen,/if\(review\.wait\)\{await mark\(id,mid,'AI: проверка качества'\);return;\}/);
- const worker=readFileSync(new URL('./tgcloud/lib/qualityAuto.js',import.meta.url),'utf8');
+ const worker=readFileSync(new URL('./tgcloud/lib/generationMetrics.js',import.meta.url),'utf8');
  assert.match(worker,/reserveBudget\(id,'qa-'\+mid\)/);
  assert.match(worker,/REVIEW_START/);assert.match(worker,/tasks\.enqueue\('pollGeneration'/);
  assert.equal((worker.match(/await submitBackground\(/g)||[]).length,1);
@@ -73,6 +73,9 @@ test('delivery waits only on the review gate, watchdog recovers old quality poll
  const rec={responseId:'resp_x',started:1,style:'magic'};
  assert.equal(recoverStalePoll({stage:'AI: проверка качества',updated:500000},rec,600000),true);
  assert.equal(recoverStalePoll({stage:'AI: проверка качества',updated:500000},rec,550000),false);
+ const poll=readFileSync(new URL('./tgcloud/tasks/pollGeneration.js',import.meta.url),'utf8');
+ assert.match(poll,/quality===true\)return runQualityReview/);
+ assert.doesNotMatch(worker,/tasks\.enqueue\('reviewQuality'/);
  const admin=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
  assert.match(admin,/input\?\.action==='quality_auto_save'\)\{\s*await requireAdmin\(ctx\)/);
 });
