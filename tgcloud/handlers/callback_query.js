@@ -1,4 +1,5 @@
 import { api, cache, tasks, kv } from 'sdk';
+import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
@@ -26,6 +27,7 @@ export default async function(q){
  const id=q.message.chat.id;
  if(q.from?.id!==id)return ack('Нет доступа');
  const screenId=q.message.message_id;
+ if(/^(qr|qc|qf):/.test(String(q.data||''))){await ack();return qualityCallback(id,q.data);}
  await rememberUser(q.from,id);
  await registerReferral(id);
  if(q.data!=='welcome_bonus')await tryWelcome(id);

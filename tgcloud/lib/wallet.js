@@ -35,6 +35,6 @@ export async function showWallet(id,mid){
  const [balance,raw,cfg]=await Promise.all([paidBalance(id),kv.get('account:v1:'+id,{consistent:true}),kv.get('private:config')]);
  const a=normalizeAccount(raw),admin=adminIds(cfg).includes(id);
  const rows=await db.all('SELECT kind,delta,source,created_at FROM wallet_events WHERE user_id=:uid ORDER BY created_at DESC,id DESC LIMIT 10',{':uid':id});
- const labels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Бонус по промокоду',generation:'Генерация',preflight_restore:'Возврат попытки до запроса'};
+ const labels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Бонус по промокоду',quality_compensation:'Компенсация за обработку',generation:'Генерация',preflight_restore:'Возврат попытки до запроса'};
  return screen(id,'✦ БАЛАНС ГЕНЕРАЦИЙ\n━━━━━━━━━━━━━━━━\n\n'+balanceLines(a,balance,admin)+'\n\n📜 Последние операции покупок и реферального баланса:\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(labels[r.kind]||r.kind)+(r.source==='stars'?' / Stars':r.source==='rub'?' / СБП':'')+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nБесплатные и подарочные расходуются первыми. Кредиты не сгорают.',[[{text:'👤 Профиль',callback_data:'profile'}],[{text:'📜 История покупок',callback_data:'purchases'},{text:'💎 Пополнить',callback_data:'shop'}],homeRow()],mid);
 }

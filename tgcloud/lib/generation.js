@@ -1,4 +1,5 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
+import {qualityRows,qualityMid} from './accountModel.js';
 import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows} from './resetModel.js';
@@ -33,7 +34,7 @@ export async function fail(id,mid,code){
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
  try{await recordGenerationError(id,mid,code);}catch{}
- await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.'});
+ await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
@@ -62,7 +63,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe);
    const msg=delivered?.message_id??delivered?.result?.message_id;
-   if(Number.isSafeInteger(msg))try{await api.editMessageReplyMarkup({chat_id:id,message_id:msg,reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeat.reply_markup?.inline_keyboard||[])]}});}catch{}
+   if(Number.isSafeInteger(msg))try{await api.editMessageReplyMarkup({chat_id:id,message_id:msg,reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeat.reply_markup?.inline_keyboard||[]),...qualityRows(String(mid))]}});}catch{}
   }catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
   if(await activeJob({cache,kv},id,mid)){
    await mark(id,mid,'Готово');

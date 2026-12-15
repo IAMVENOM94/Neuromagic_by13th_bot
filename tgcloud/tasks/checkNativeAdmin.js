@@ -5,7 +5,7 @@ import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
 import {readMetrics} from '../lib/generationMetrics.js';
-import {readAnalytics,exportAnalytics,checkReport,readStudioSettings,updateStudioSettings,adminLab} from '../lib/nativeAdminOps.js';
+import {readAnalytics,exportAnalytics,checkReport,readStudioSettings,updateStudioSettings,adminLab,adminQuality} from '../lib/nativeAdminOps.js';
 import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdminDirectory.js';
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';
@@ -15,7 +15,7 @@ export default async function(){
  let denied=false;
  try{await readAdminDashboard({userId:ids[0]},{});}catch(e){if(e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.')denied=true;else throw e;}
  if(!denied)throw Error('ADMIN_AUTH_FAILED');
- for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard,readAnalytics,exportAnalytics,readStudioSettings,updateStudioSettings,adminLab]){
+ for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard,readAnalytics,exportAnalytics,readStudioSettings,updateStudioSettings,adminLab,adminQuality]){
   let blocked=false;try{await fn({target:ids[0],count:1},{});}catch(e){blocked=e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.';}
   if(!blocked)throw Error('GIFT_AUTH_FAILED');
  }
@@ -36,7 +36,9 @@ export default async function(){
  if(settings.tariffs.length!==4||settings.styles.length!==7||typeof settings.effectiveModel!=='string')throw Error('ADMIN_SETTINGS_INVALID');
  const lab=await adminLab({action:'lab_state'},ctx),preview=await adminLab({action:'lab_preview',style:'magic',preset:'auto',intensity:'medium',details:'',extra:'',compareStyle:false,modelA:settings.effectiveModel,modelB:settings.effectiveModel},ctx);
  if(!Array.isArray(lab.styles)||lab.styles.length!==8||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
+ const quality=await adminQuality({action:'quality_list',filter:'open'},ctx);
+ if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count))throw Error('ADMIN_QUALITY_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }

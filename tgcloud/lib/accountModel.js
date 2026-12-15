@@ -93,3 +93,31 @@ export function grantWelcome(raw){
  if(a.welcomeGranted)return {ok:false,account:a};
  return {ok:true,account:{...a,welcomeGranted:true,testCredits:a.testCredits+WELCOME_CREDITS}};
 }
+
+
+// Quality feedback: one rating and one support case per original job.
+export const QUALITY_REASONS=Object.freeze({face:'Не похоже на меня',anatomy:'Анатомия и пропорции',makeup:'Макияж и образ',style:'Не соответствует запросу',technical:'Технический сбой',other:'Другое'});
+export const qualityMid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(x);
+export function qualityRows(mid){
+ if(!qualityMid(mid))return [];
+ return [[1,2,3,4,5].map(n=>({text:String(n)+' ⭐',callback_data:'qr:'+n+':'+mid})),[{text:'⚠️ Пожаловаться на результат',callback_data:'qc:'+mid}]];
+}
+export function qualityOwnership(raw,mid,error,metric){
+ const a=normalizeAccount(raw),job=a.jobs.find(j=>j.mid===mid),work=a.history.find(w=>w.mid===mid);
+ const delivered=!!work||job?.status==='done'||metric?.delivered===1;
+ return {known:delivered||!!error,delivered,style:typeof work?.style==='string'?work.style:typeof metric?.style==='string'?metric.style:'unknown',job};
+}
+export function compensationKind(job){
+ if(!job||job.admin===true||!['submitted','done'].includes(job.status))return '';
+ return job.paid===true?'paid':job.credit===true?'free':'';
+}
+export const QUALITY_RATE_SQL="INSERT INTO quality_cases(id,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision) VALUES(:id,:uid,:mid,:style,:rating,'','','none',:now,:now,0,'') ON CONFLICT(id) DO UPDATE SET rating=excluded.rating,updated_at=excluded.updated_at";
+export const QUALITY_REPORT_SQL="INSERT INTO quality_cases(id,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision) VALUES(:id,:uid,:mid,:style,0,:reason,:comment,'open',:now,:now,0,'') ON CONFLICT(id) DO UPDATE SET reason=excluded.reason,comment=excluded.comment,status='open',updated_at=excluded.updated_at WHERE quality_cases.status='none'";
+export const QUALITY_CASE_SQL="SELECT q.*,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE q.id=:id";
+export const QUALITY_LIST_SQL="SELECT q.*,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE ((:filter='open' AND q.status='open' AND w.id IS NULL) OR (:filter='closed' AND (q.status='closed' OR w.id IS NOT NULL)) OR (:filter='all' AND q.status<>'none')) ORDER BY q.created_at DESC LIMIT 20 OFFSET :offset";
+export const QUALITY_COUNT_SQL="SELECT count(*) AS n FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE ((:filter='open' AND q.status='open' AND w.id IS NULL) OR (:filter='closed' AND (q.status='closed' OR w.id IS NOT NULL)) OR (:filter='all' AND q.status<>'none'))";
+export const QUALITY_STATS_SQL="SELECT count(*) AS ratings,avg(rating) AS average,sum(CASE WHEN rating<=2 THEN 1 ELSE 0 END) AS low FROM quality_cases WHERE rating BETWEEN 1 AND 5";
+export const QUALITY_STYLE_SQL="SELECT style,count(*) AS ratings,avg(rating) AS average FROM quality_cases WHERE rating BETWEEN 1 AND 5 GROUP BY style ORDER BY ratings DESC";
+export const QUALITY_COMP_SQL="INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at) SELECT 'quality:comp:'||q.id,q.user_id,'quality_compensation',1,'support',q.id,:now FROM quality_cases q WHERE q.id=:id AND q.status='open' AND (:kind='free' OR (:kind='paid' AND EXISTS(SELECT 1 FROM wallet_events d WHERE d.id='debit:'||q.id AND d.user_id=q.user_id AND d.kind='generation' AND d.delta=-1) AND NOT EXISTS(SELECT 1 FROM wallet_events r WHERE r.id='restore:'||q.id))) ON CONFLICT(id) DO NOTHING";
+export const QUALITY_CLOSE_SQL="UPDATE quality_cases SET status='closed',admin_id=:admin,decision=:decision,updated_at=:now WHERE id=:id AND status='open' AND NOT EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||quality_cases.id)";
+export const QUALITY_MARK_COMP_SQL="UPDATE quality_cases SET status='closed',admin_id=:admin,decision='compensated',updated_at=:now WHERE id=:id AND status='open' AND EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||quality_cases.id)";

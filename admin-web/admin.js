@@ -27,11 +27,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();if(document.querySelector('[data-tab="quality"][aria-pressed="true"]'))loadQuality();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy)return;
- labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy)return;
+ qualitySeq++;labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
  closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -461,13 +461,59 @@ function renderLabSession(s){
  const inspect=el('button','Показать зафиксированные промпты','secondary');inspect.type='button';inspect.onclick=()=>showLabPreview(s.preview);host.append(inspect);
 }
 
+
+let qualitySeq=0,qualityPage=0,qualityBusy=false;
+const qualityReasons={face:'Не похоже на меня',anatomy:'Анатомия и пропорции',makeup:'Макияж и образ',style:'Не соответствует запросу',technical:'Технический сбой',other:'Другое'};
+function loadQuality(page=qualityPage){
+ if(!data||qualityBusy)return;
+ const seq=++qualitySeq;$('quality-status').textContent='Загрузка…';
+ rpc('adminInsights',{action:'quality_list',filter:$('quality-filter').value,page},(e,x)=>{
+  if(seq!==qualitySeq||!data)return;
+  if(e||!x){$('quality-status').textContent='Отзывы недоступны.';return;}
+  qualityPage=x.page;
+  $('quality-summary').replaceChildren(logLine('Средняя оценка: '+(x.stats.average==null?'нет оценок':Number(x.stats.average).toFixed(2)+' / 5'),number(x.stats.ratings)+' оценок · '+number(x.stats.low||0)+' оценок 1–2'));
+  $('quality-styles').replaceChildren();
+  for(const s of x.styles)$('quality-styles').append(logLine(s.style,Number(s.average).toFixed(2)+' / 5 · '+s.ratings+' оценок'));
+  $('quality-cases').replaceChildren();
+  for(const r of x.rows){
+   const card=el('section','','ops-line');card.append(el('strong',qualityReasons[r.reason]||r.reason),el('p','ID '+r.user_id+' · задача '+r.mid+' · '+r.style+' · '+new Date(r.created_at).toLocaleString('ru-RU'),'detail'),el('p',r.rating?'Оценка: '+r.rating+' / 5':'Без оценки','detail'));
+   if(r.comment)card.append(el('p',r.comment));
+   card.append(el('p',r.effective_status==='compensated'?'Компенсация начислена':r.effective_status==='closed'?'Закрыто без компенсации':'На рассмотрении','detail'));
+   if(r.effective_status==='open')for(const [label,decision] of [['🎁 Компенсировать 1 генерацию','compensate'],['Закрыть без компенсации','close']]){
+    const b=el('button',label,decision==='close'?'secondary':'');b.type='button';b.onclick=()=>resolveQuality(r,decision);card.append(b);
+   }
+   $('quality-cases').append(card);
+  }
+  if(!x.rows.length)$('quality-cases').append(el('p','Нет обращений в этой категории.','detail'));
+  $('quality-page').textContent=(x.page+1)+' / '+x.pages;$('quality-prev').disabled=x.page===0;$('quality-next').disabled=x.page+1>=x.pages;
+  $('quality-status').textContent='Обращений: '+x.count;
+ });
+}
+function resolveQuality(row,decision){
+ if(qualityBusy||!data)return;
+ const start=()=>{if(qualityBusy||!data)return;qualityBusy=true;$('quality-status').textContent='Проверяем решение…';
+  rpc('adminInsights',{action:'quality_resolve',id:row.id,decision,confirmed:true},(e,x)=>{
+   qualityBusy=false;
+   if(e||!x){$('quality-status').textContent='Решение не подтверждено. Компенсация возможна только при подтверждённом расходе. Обнови список.';return;}
+   loadQuality();
+  });
+ };
+ const text=decision==='compensate'?'Начислить 1 генерацию пользователю '+row.user_id+' за задачу '+row.mid+'?':'Закрыть жалобу '+row.mid+' без компенсации?';
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(text.slice(0,240),ok=>{if(ok)start();});else if(window.confirm(text))start();
+}
+$('quality-refresh').onclick=()=>loadQuality();
+$('quality-filter').onchange=()=>loadQuality(0);
+$('quality-prev').onclick=()=>loadQuality(Math.max(0,qualityPage-1));
+$('quality-next').onclick=()=>loadQuality(qualityPage+1);
+
 function selectTab(name){
- if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy)return;
+ if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy)return;
  for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
  if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
  if(name==='settings'&&data)loadSettings();
  if(name==='lab'&&data)loadLab();
+ if(name==='quality'&&data)loadQuality(0);
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){

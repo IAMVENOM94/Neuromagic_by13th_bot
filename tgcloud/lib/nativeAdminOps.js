@@ -251,3 +251,86 @@ export async function pollLabWorker(x){
   try{await tasks.enqueue('pollGeneration',{lab:x},{delay:15});}catch{}
  },120).catch(()=>{});
 }
+
+
+import {QUALITY_REASONS,qualityMid,qualityOwnership,compensationKind,QUALITY_RATE_SQL,QUALITY_REPORT_SQL,QUALITY_CASE_SQL,QUALITY_LIST_SQL,QUALITY_COUNT_SQL,QUALITY_STATS_SQL,QUALITY_STYLE_SQL,QUALITY_COMP_SQL,QUALITY_CLOSE_SQL,QUALITY_MARK_COMP_SQL} from './accountModel.js';
+import {account} from './accounts.js';
+const qualitySend=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
+async function qualityContext(id,mid){
+ if(!Number.isSafeInteger(id)||id<=0||!qualityMid(mid))return null;
+ const [raw,error,metric]=await Promise.all([account(id),db.get('SELECT code FROM generation_errors WHERE id=:id',{':id':id+':'+mid}),db.get('SELECT style,delivered FROM generation_metrics WHERE id=:id',{':id':id+':'+mid})]);
+ return qualityOwnership(raw,mid,error,metric);
+}
+async function qualityReport(id,mid,reason,comment=''){
+ const context=await qualityContext(id,mid);
+ if(!context?.known||!Object.hasOwn(QUALITY_REASONS,reason))return qualitySend(id,'Не удалось найти эту обработку в твоей истории.');
+ const key=id+':'+mid;
+ const result=await db.run(QUALITY_REPORT_SQL,{':id':key,':uid':id,':mid':mid,':style':context.style,':reason':reason,':comment':comment,':now':Date.now()});
+ if(result.rowsAffected!==1){
+  const existing=await db.get(QUALITY_CASE_SQL,{':id':key});
+  return qualitySend(id,'Обращение уже зарегистрировано. Статус: '+(existing?.effective_status==='compensated'?'компенсация выдана':existing?.effective_status==='closed'?'закрыто':'на рассмотрении')+'.');
+ }
+ return qualitySend(id,'✅ Жалоба зарегистрирована · '+mid+'\nАдминистратор проверит результат. Компенсация не начисляется автоматически.');
+}
+export async function qualityCallback(id,data){
+ try{
+  let m=/^qr:([1-5]):([A-Za-z0-9_-]{1,48})$/.exec(data);
+  if(m){
+   const mid=m[2],context=await qualityContext(id,mid);
+   if(!context?.delivered)return qualitySend(id,'Эта готовая работа не найдена в твоей истории.');
+   await db.run(QUALITY_RATE_SQL,{':id':id+':'+mid,':uid':id,':mid':mid,':style':context.style,':rating':Number(m[1]),':now':Date.now()});
+   return qualitySend(id,'Спасибо за оценку: '+m[1]+' из 5 ⭐. Её можно изменить кнопками под портретом.');
+  }
+  m=/^qc:([A-Za-z0-9_-]{1,48})$/.exec(data);
+  if(m){
+   const mid=m[1],context=await qualityContext(id,mid);
+   if(!context?.known)return qualitySend(id,'Работа не найдена.');
+   return qualitySend(id,'Что не понравилось? Выбери причину. Для текстового обращения используй /complaint '+mid+' описание (до 500 символов). Текст увидит администратор; не добавляй личные или платёжные данные.',Object.entries(QUALITY_REASONS).map(([k,v])=>[{text:v,callback_data:'qf:'+k+':'+mid}]));
+  }
+  m=/^qf:([a-z]+):([A-Za-z0-9_-]{1,48})$/.exec(data);
+  if(m)return qualityReport(id,m[2],m[1]);
+  return qualitySend(id,'Некорректное обращение.');
+ }catch{return qualitySend(id,'Не удалось подтвердить сохранение. Попробуй ещё раз: дубликат не создастся.');}
+}
+export async function qualityCommand(id,text){
+ const m=/^\/complaint\s+([A-Za-z0-9_-]{1,48})\s+([\s\S]{1,500})$/.exec(String(text||'').trim());
+ if(!m)return qualitySend(id,'Открой «Пожаловаться на результат» под работой. Формат: /complaint ID_задачи описание (до 500 символов).');
+ try{return await qualityReport(id,m[1],'other',m[2].trim());}catch{return qualitySend(id,'Не удалось подтвердить жалобу. Повтор не создаст дубликат.');}
+}
+export async function adminQuality(input,ctx){
+ const admin=await requireAdmin(ctx);
+ if(input?.action==='quality_list'){
+  const filter=input.filter??'open',page=input.page??0;
+  if(!['open','closed','all'].includes(filter)||!Number.isSafeInteger(page)||page<0||page>10000)throw labError('QUALITY_INVALID');
+  const p={':filter':filter},[count,stats,styles]=await Promise.all([db.get(QUALITY_COUNT_SQL,p),db.get(QUALITY_STATS_SQL),db.all(QUALITY_STYLE_SQL)]);
+  const pages=Math.max(1,Math.ceil(count.n/20)),actual=Math.min(page,pages-1);
+  const rows=await db.all(QUALITY_LIST_SQL,{...p,':offset':actual*20});
+  return {page:actual,pages,count:count.n,stats,styles,rows};
+ }
+ if(input?.action!=='quality_resolve'||input.confirmed!==true||typeof input.id!=='string'||!/^[1-9]\d{0,15}:[A-Za-z0-9_-]{1,48}$/.test(input.id)||!['close','compensate'].includes(input.decision))throw labError('QUALITY_INVALID');
+ const row=await db.get(QUALITY_CASE_SQL,{':id':input.id});
+ if(!row||row.status==='none')throw labError('QUALITY_NOT_FOUND');
+ if(row.effective_status!=='open')return {status:row.effective_status,duplicate:true};
+ const p={':id':row.id,':admin':admin,':now':Date.now()};
+ let changed=false;
+ if(input.decision==='compensate'){
+  const cfg=await kv.get('private:config',{consistent:true});
+  if(adminIds(cfg).includes(row.user_id))throw labError('QUALITY_INELIGIBLE','Администратору компенсация не требуется.');
+  const context=await qualityContext(row.user_id,row.mid),kind=compensationKind(context?.job);
+  if(!kind)throw labError('QUALITY_INELIGIBLE','Нет подтверждения расхода кредита или попытка уже возвращена. Проверь историю.');
+  const result=await db.run(QUALITY_COMP_SQL,{':id':row.id,':kind':kind,':now':p[':now']});
+  changed=result.rowsAffected===1;
+  if(!changed){
+   const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
+   if(fresh?.effective_status==='compensated'||fresh?.effective_status==='closed')return {status:fresh.effective_status,duplicate:true};
+   throw labError('QUALITY_INELIGIBLE','Расход кредита не подтверждён или уже возвращён.');
+  }
+  // Wallet event is authoritative even if metadata write fails.
+  try{await db.run(QUALITY_MARK_COMP_SQL,p);}catch{}
+ }else{
+  const result=await db.run(QUALITY_CLOSE_SQL,{...p,':decision':'closed_without_compensation'});changed=result.rowsAffected===1;
+ }
+ const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
+ if(changed)try{await qualitySend(row.user_id,fresh.effective_status==='compensated'?'🎁 По обращению '+row.mid+' начислена 1 компенсационная генерация. /wallet — баланс.':'Обращение '+row.mid+' рассмотрено и закрыто без компенсации. По вопросам обратись в поддержку.');}catch{}
+ return {status:fresh.effective_status,duplicate:!changed};
+}

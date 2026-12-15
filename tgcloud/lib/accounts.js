@@ -8,7 +8,7 @@ import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
-import {normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
+import {qualityRows,normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id),{consistent:true}));}
 async function mutate(id,fn){
@@ -99,7 +99,7 @@ export async function resendWork(id,mid){
  const a=await account(id);
  const w=a.history.find(x=>x.mid===String(mid));
  if(!w)return send(id,'Работа не найдена в твоей истории.');
- try{return await api.sendDocument({chat_id:id,document:w.fileId,caption:'✨ '+(styles[w.style]?.name||'Нейромагия')+'\nОригинал из истории. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+w.mid}]]}});}
+ try{return await api.sendDocument({chat_id:id,document:w.fileId,caption:'✨ '+(styles[w.style]?.name||'Нейромагия')+'\nОригинал из истории. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+w.mid}],...qualityRows(String(w.mid))]}});}
  catch{return send(id,'Файл недоступен в Telegram. Новый платный запрос не отправлен.');}
 }
 export async function clearHistory(id){await mutate(id,a=>({...a,history:[]}));return send(id,'История в боте очищена. Сообщения в Telegram и кратковременные настройки повтора не удалены.',[[btn('👤 Профиль','profile')]]);}
