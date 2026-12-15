@@ -39,7 +39,8 @@ export function submitBackground(fetch,key,payload,{prepared,clientRequestId}={}
  return fetch('https://api.openai.com/v1/responses',{method:'POST',headers,body:request.body});
 }
 
-// Explicit admin experiment: the Image API has no Responses-model prompt rewrite.
+// Production result refinement uses the Image API directly. Never retry
+// with Responses after a failed or uncertain direct edit POST.
 export function makeDirectEditPayload({imageModel,size,prompt,mime,base64,fileId}){
  const image=fileId?{file_id:fileId}:{image_url:'data:'+mime+';base64,'+base64};
  return {model:imageModel,images:[image],prompt,size,quality:'high',output_format:'png',n:1};
