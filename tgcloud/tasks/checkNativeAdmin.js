@@ -52,7 +52,7 @@ export default async function(input={}){
  const lab=await adminLab({action:'lab_state'},ctx),preview=await adminLab({action:'lab_preview',style:'magic',preset:'auto',intensity:'medium',details:'',extra:'',compareStyle:false,modelA:settings.effectiveModel,modelB:settings.effectiveModel},ctx);
  if(!Array.isArray(lab.styles)||lab.styles.length!==8||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
  const quality=await adminQuality({action:'quality_list',filter:'open'},ctx);
- if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count))throw Error('ADMIN_QUALITY_INVALID');
+ if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count)||!quality.automatic||!Number.isSafeInteger(quality.automatic.settings.limit)||!Array.isArray(quality.automatic.rows))throw Error('ADMIN_QUALITY_INVALID');
  const notice=await adminNotices({action:'notice_list'},ctx),scheduler=await runAdminNotices({dryRun:true});
  if(!Array.isArray(notice.rows)||!Number.isSafeInteger(notice.unread)||scheduler.sent!==0)throw Error('ADMIN_NOTICE_INVALID');
  const staff=await adminStaff({action:'staff_list'},ctx),tech=await supportErrors({},ctx);
