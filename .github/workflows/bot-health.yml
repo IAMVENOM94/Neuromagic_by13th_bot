@@ -29,7 +29,7 @@ jobs:
           import {adminIds} from '../lib/accountModel.js';
           import {policy} from '../lib/economyModel.js';
           import {configuredUsers,userDirectoryQueries} from '../lib/adminUsersModel.js';
-          const stages=new Set(['Запуск обработки','В очереди','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Проверка допуска','Проверка лимита студии','Проверка настроек и бюджета','Ожидание учёта генерации','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Ошибка постановки в очередь','Проверка приостановлена','Генерация сброшена']);
+          const stages=new Set(['Запуск обработки','В очереди','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Проверка допуска','Проверка лимита студии','Проверка настроек и бюджета','Ожидание учёта генерации','Отправка запроса OpenAI','Прямое редактирование OpenAI','Прямое редактирование OpenAI (тест)','OpenAI: в очереди','OpenAI: генерация выполняется','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Ошибка постановки в очередь','Проверка приостановлена','Генерация сброшена']);
           const age=t=>Number.isFinite(t)?Math.max(0,Math.floor((Date.now()-t)/1000)):null;
           const safe=fn=>Promise.resolve().then(fn).then(value=>({ok:true,value})).catch(()=>({ok:false}));
           export default async function(){
@@ -46,7 +46,7 @@ jobs:
                 if(lock==null&&!admins.includes(uid))continue;
                 const [j,a,rec,trace]=await Promise.all([cache.get('job:'+uid+':'+mid),kv.get('account:v1:'+uid,{consistent:true}),kv.get('response:'+uid+':'+mid,{consistent:true}),kv.get('trace:'+uid+':'+mid,{consistent:true})]);
                 const status=a?.jobs?.find(x=>x.mid===String(mid))?.status;
-                const info={stage:stages.has(j?.stage)?j.stage:'unknown',ageSeconds:age(j?.updated),code:typeof j?.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(j.code)?j.code:null,accountStatus:['reserved','submitted','done','preflight_failed'].includes(status)?status:'unknown',responseSaved:typeof rec?.responseId==='string'&&rec.responseId.startsWith('resp_'),networkPhase:['awaiting_headers','headers_received','response_saved'].includes(trace?.phase)?trace.phase:'unknown',httpStatus:Number.isInteger(trace?.httpStatus)?trace.httpStatus:null,locked:lock!=null,admin:admins.includes(uid)};
+                const info={stage:stages.has(j?.stage)?j.stage:'unknown',ageSeconds:age(j?.updated),code:typeof j?.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(j.code)?j.code:null,accountStatus:['reserved','submitted','done','preflight_failed'].includes(status)?status:'unknown',responseSaved:typeof rec?.responseId==='string'&&rec.responseId.startsWith('resp_'),networkPhase:['awaiting_headers','headers_received','response_saved','transport_failed'].includes(trace?.phase)?trace.phase:'unknown',httpStatus:Number.isInteger(trace?.httpStatus)?trace.httpStatus:null,directEdit:trace?.directEdit===true,directStatus:['completed','no_image'].includes(trace?.directStatus)?trace.directStatus:null,locked:lock!=null,admin:admins.includes(uid)};
                 if(lock!=null)active.push(info);
                 if(admins.includes(uid))adminLast.push(info);
               }catch{if(admins.includes(uid))adminLast.push({readFailed:true});}
