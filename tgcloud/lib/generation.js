@@ -1,6 +1,6 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
-import {qualityReviewGate} from './qualityAuto.js';
+import {qualityReviewGate} from './generationMetrics.js';
 import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows} from './resetModel.js';
