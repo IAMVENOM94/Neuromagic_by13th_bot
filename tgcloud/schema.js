@@ -97,3 +97,9 @@ export const staffRoleEvents=table('staff_role_events',{
 export const adminActionAudit=table('admin_action_audit',{
  id:text('id').primaryKey(),actorId:integer('actor_id').notNull(),action:text('action').notNull(),target:text('target').notNull(),createdAt:integer('created_at').notNull()
 },t=>({dateIdx:index('admin_action_date_idx').on(t.createdAt)}));
+
+
+export const studioSettingsBackups=table('studio_settings_backups',{
+ version:integer('version').primaryKey(),payload:text('payload').notNull(),
+ createdAt:integer('created_at').notNull(),actorId:integer('actor_id').notNull(),kind:text('kind').notNull()
+});

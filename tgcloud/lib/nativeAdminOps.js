@@ -1,7 +1,7 @@
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction} from './nativeAdminData.js';
-import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings} from './economy.js';
+import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
  if(!authorizedAdmin(await kv.get('private:config',{consistent:true}),ctx))throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
@@ -55,7 +55,7 @@ export async function readStudioSettings(input,ctx){await requireAdmin(ctx);retu
 export async function updateStudioSettings(input,ctx){
  const admin=await requireAdmin(ctx);
  try{const result=await saveStudioSettings(admin,input);await auditAction(admin,'settings_'+input.section,'');return result;}
- catch(e){const code=['SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'SETTINGS_UNKNOWN';throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Модель недоступна для текущего ключа OpenAI.':'Настройка не подтверждена. Обнови данные перед повтором.',{code});}
+ catch(e){const code=['SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','BACKUP_INVALID','BACKUP_CONFLICT','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'SETTINGS_UNKNOWN';throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Модель недоступна для текущего ключа OpenAI.':'Настройка не подтверждена. Обнови данные перед повтором.',{code});}
 }
 
 
@@ -442,4 +442,40 @@ export async function adminStaff(input,ctx){
  const r=await db.run(STAFF_CHANGE_SQL,p),event=await db.get(STAFF_EVENT_SQL,{':id':p[':id']});
  if(!event||event.target_id!==input.target||event.role!==input.role||event.version!==input.expectedVersion+1||event.actor_id!==actor||event.request_id!==input.requestId)throw labError('STAFF_STALE','Роль изменилась. Обнови список.');
  return {ok:true,duplicate:r.rowsAffected!==1};
+}
+
+
+// An exported JSON copy contains only the validated editable configuration.
+// This is an offline reference, not an arbitrary JSON import endpoint.
+function backupUtf8(s){
+ const out=[];
+ for(const c of s){const p=c.codePointAt(0);if(p<128)out.push(p);else if(p<2048)out.push(192|p>>6,128|p&63);else if(p<65536)out.push(224|p>>12,128|p>>6&63,128|p&63);else out.push(240|p>>18,128|p>>12&63,128|p>>6&63,128|p&63);}
+ return Uint8Array.from(out);
+}
+export async function adminBackups(input,ctx){
+ const admin=await requireAdmin(ctx);
+ try{
+  if(input?.action==='backup_list')return await listSettingsBackups(admin,input);
+  if(input?.action==='backup_get')return await getSettingsBackup(admin,input.version);
+  if(input?.action==='backup_create'){
+   const r=await makeSettingsBackup(admin,input);await auditAction(admin,'backup_create',String(r.version));return r;
+  }
+  if(input?.action==='backup_restore'){
+   const r=await applySettingsBackup(admin,input);await auditAction(admin,'backup_restore',String(input.backupVersion)+':'+input.scope+(input.scope==='style'?':'+input.style:''));return r;
+  }
+  if(input?.action==='backup_export'){
+   if(input.confirmed!==true||typeof input.requestId!=='string'||!/^[a-f0-9]{32}$/.test(input.requestId))throw Error('BACKUP_INVALID');
+   const b=await getSettingsBackup(admin,input.version);
+   const payload={format:'neuromagic-studio-settings-v1',snapshot:b.settings,savedAt:b.createdAt};
+   if(!await cache.add('admin:backup:export:'+admin+':'+input.requestId,'1',{ttl:600}))return {duplicate:true};
+   if(!adminIds(await kv.get('private:config',{consistent:true})).includes(admin))throw Error('ADMIN_DENIED');
+   const r=await api.sendDocument({chat_id:admin,document:new InputFile(backupUtf8(JSON.stringify(payload,null,2)),'neuromagic-settings-v'+b.version+'.json',{type:'application/json'}),caption:'Резервная копия настроек v'+b.version+'. Без ключей API, платежей и балансов. Восстановление — из сохранённых версий в админке.'});
+   if(r===false||r?.ok===false)throw Error('BACKUP_UNKNOWN');
+   await auditAction(admin,'backup_export',String(b.version));return {sent:true};
+  }
+  throw Error('BACKUP_INVALID');
+ }catch(e){
+  const code=['BACKUP_INVALID','BACKUP_NOT_FOUND','BACKUP_CONFLICT','SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','ADMIN_DENIED','ECONOMY_BUSY'].includes(e?.message)?e.message:'BACKUP_UNKNOWN';
+  throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Старая модель недоступна для текущего ключа OpenAI.':'Операция резервного копирования не подтверждена. Обнови данные.',{code});
+ }
 }

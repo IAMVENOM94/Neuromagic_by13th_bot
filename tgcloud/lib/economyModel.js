@@ -107,3 +107,42 @@ export function patchStudioSettings(raw,input,admin,now=Date.now()){
  s.version++;s.updatedAt=now;s.updatedBy=admin;
  return normalizeStudioSettings(s);
 }
+
+
+// Backups contain only normalized, explicitly allowlisted studio settings.
+// A snapshot is immutable and keyed by the original version.
+export const SETTINGS_BACKUP_INSERT="INSERT INTO studio_settings_backups(version,payload,created_at,actor_id,kind) VALUES(:version,:payload,:now,:actor,:kind) ON CONFLICT(version) DO NOTHING";
+export const SETTINGS_BACKUP_ONE="SELECT version,payload,created_at,actor_id,kind FROM studio_settings_backups WHERE version=:version";
+export const SETTINGS_BACKUP_LIST="SELECT version,created_at,actor_id,kind FROM studio_settings_backups ORDER BY version DESC LIMIT 20 OFFSET :offset";
+export const SETTINGS_BACKUP_COUNT="SELECT count(*) AS n FROM studio_settings_backups";
+export const BACKUP_SCOPES=Object.freeze(['all','tariffs','model','styles','style']);
+export function backupVersion(v){return Number.isSafeInteger(v)&&v>=0;}
+export function snapshotParams(raw,actor,kind,now=Date.now()){
+ if(!Number.isSafeInteger(actor)||actor<=0||!['manual','automatic'].includes(kind))throw Error('BACKUP_INVALID');
+ const s=normalizeStudioSettings(raw);
+ return {':version':s.version,':payload':JSON.stringify(s),':now':now,':actor':actor,':kind':kind};
+}
+export function readSettingsSnapshot(row){
+ if(!row||!backupVersion(row.version)||typeof row.payload!=='string'||row.payload.length>30000)throw Error('BACKUP_INVALID');
+ let s;try{const raw=JSON.parse(row.payload);if(!raw||typeof raw!=='object')throw Error('BACKUP_INVALID');s=normalizeStudioSettings(raw);}catch{throw Error('BACKUP_INVALID');}
+ if(s.version!==row.version)throw Error('BACKUP_INVALID');
+ return s;
+}
+export function restoreSettingsSnapshot(current,snapshot,input,actor,now=Date.now()){
+ const s=normalizeStudioSettings(current),old=normalizeStudioSettings(snapshot);
+ if(input?.confirmed!==true||input.expectedVersion!==s.version||!Number.isSafeInteger(actor)||actor<=0)throw Error('SETTINGS_STALE');
+ if(!BACKUP_SCOPES.includes(input.scope)||input.backupVersion!==old.version||old.version>s.version||s.version>=Number.MAX_SAFE_INTEGER-1||s.tariffVersion>=999999999999)throw Error('BACKUP_INVALID');
+ if(input.scope==='style'&&!STYLE_SETTING_IDS.includes(input.style))throw Error('BACKUP_INVALID');
+ if(input.scope==='all'||input.scope==='tariffs'){s.tariffs=old.tariffs;s.tariffVersion++;}
+ if(input.scope==='all'||input.scope==='model')s.model=old.model;
+ if(input.scope==='all'||input.scope==='styles')s.styleExtras=old.styleExtras;
+ if(input.scope==='style'){
+  if(Object.hasOwn(old.styleExtras,input.style))s.styleExtras[input.style]=old.styleExtras[input.style];else delete s.styleExtras[input.style];
+ }
+ s.version++;s.updatedAt=now;s.updatedBy=actor;
+ return normalizeStudioSettings(s);
+}
+export function snapshotDiff(current,snapshot){
+ const a=normalizeStudioSettings(current),b=normalizeStudioSettings(snapshot);
+ return {model:a.model!==b.model,tariffs:a.tariffs.filter(t=>JSON.stringify(t)!==JSON.stringify(b.tariffs.find(x=>x.id===t.id))).map(t=>t.id),styles:STYLE_SETTING_IDS.filter(k=>(a.styleExtras[k]||'')!==(b.styleExtras[k]||''))};
+}

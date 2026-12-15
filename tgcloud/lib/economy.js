@@ -1,6 +1,6 @@
 import {api,kv,cache,db,fetch} from 'sdk';
 import {styles} from './styles.js';
-import {STUDIO_SETTINGS_KEY,STYLE_SETTING_IDS,normalizeStudioSettings,effectivePackages,effectiveImageModel,patchStudioSettings,IMAGE_MODEL_ID} from './economyModel.js';
+import {STUDIO_SETTINGS_KEY,STYLE_SETTING_IDS,normalizeStudioSettings,effectivePackages,effectiveImageModel,patchStudioSettings,IMAGE_MODEL_ID,snapshotParams,readSettingsSnapshot,restoreSettingsSnapshot,snapshotDiff,backupVersion,SETTINGS_BACKUP_INSERT,SETTINGS_BACKUP_ONE,SETTINGS_BACKUP_LIST,SETTINGS_BACKUP_COUNT} from './economyModel.js';
 import {withEconomyLock} from './budgetContention.js';
 import {changePause,pauseView} from './adminOpsModel.js';
 import {launchSettings,hasStudioAccess,initialPublicLaunch} from './launchModel.js';
@@ -135,18 +135,76 @@ export async function saveStudioSettings(admin,input){
  const next=patchStudioSettings(before,input,admin);
  // A read-only catalog lookup does not prove image tool compatibility, but
  // rejects inaccessible model IDs without any paid generation.
- if(input.section==='model'&&next.model&&next.model!==before.model&&next.model!==(cfg?.model||'gpt-image-2.6-sunburst')){
+ await validateSettingsModel(cfg,before,next);
+ // No external network request inside the short accounting mutex.
+ await serialized(async()=>{
+  if(!adminIds(await kv.get('private:config',{consistent:true})).includes(admin))throw Error('ADMIN_DENIED');
+  const current=await studioSettings();
+  const updated=patchStudioSettings(current,input,admin);
+  await ensureSettingsBackup(current,admin,'automatic');
+  await kv.set(STUDIO_SETTINGS_KEY,updated);
+ });
+ return studioSettingsView();
+}
+async function validateSettingsModel(cfg,before,next){
+ if(next.model&&next.model!==before.model&&next.model!==(cfg?.model||'gpt-image-2.6-sunburst')){
   if(!cfg?.openaiKey||!IMAGE_MODEL_ID.test(next.model))throw Error('MODEL_UNAVAILABLE');
   try{
    const r=await fetch('https://api.openai.com/v1/models/'+encodeURIComponent(next.model),{method:'GET',headers:{Authorization:'Bearer '+cfg.openaiKey}});
    if(!r.ok||(await r.json())?.id!==next.model)throw Error('MODEL_UNAVAILABLE');
   }catch{throw Error('MODEL_UNAVAILABLE');}
  }
- // No external network request inside the short accounting mutex.
+}
+
+
+async function ensureSettingsBackup(s,admin,kind){
+ const params=snapshotParams(s,admin,kind);
+ // Fail closed on storage failure or a conflicting version. The old
+ // configuration is archived before the KV mutation, never after it.
+ await db.run(SETTINGS_BACKUP_INSERT,params);
+ const row=await db.get(SETTINGS_BACKUP_ONE,{':version':s.version});
+ const saved=readSettingsSnapshot(row);
+ if(JSON.stringify(saved)!==params[':payload'])throw Error('BACKUP_CONFLICT');
+ return {version:row.version,createdAt:row.created_at,kind:row.kind};
+}
+async function ownerConfig(admin){
+ const cfg=await kv.get('private:config',{consistent:true});
+ if(!adminIds(cfg).includes(admin))throw Error('ADMIN_DENIED');return cfg;
+}
+export async function makeSettingsBackup(admin,input){
+ if(input?.confirmed!==true||!backupVersion(input.expectedVersion))throw Error('BACKUP_INVALID');
+ return serialized(async()=>{
+  await ownerConfig(admin);
+  const s=await studioSettings();
+  if(s.version!==input.expectedVersion)throw Error('SETTINGS_STALE');
+  return ensureSettingsBackup(s,admin,'manual');
+ });
+}
+export async function listSettingsBackups(admin,input){
+ await ownerConfig(admin);
+ const page=input?.page??0;
+ if(!Number.isSafeInteger(page)||page<0||page>100000)throw Error('BACKUP_INVALID');
+ const [current,count]=await Promise.all([studioSettings(),db.get(SETTINGS_BACKUP_COUNT)]);
+ const pages=Math.max(1,Math.ceil(count.n/20)),actual=Math.min(page,pages-1);
+ return {currentVersion:current.version,page:actual,pages,count:count.n,rows:await db.all(SETTINGS_BACKUP_LIST,{':offset':actual*20})};
+}
+export async function getSettingsBackup(admin,version){
+ await ownerConfig(admin);
+ if(!backupVersion(version))throw Error('BACKUP_INVALID');
+ const row=await db.get(SETTINGS_BACKUP_ONE,{':version':version});
+ if(!row)throw Error('BACKUP_NOT_FOUND');
+ const s=readSettingsSnapshot(row),current=await studioSettings();
+ return {version:s.version,createdAt:row.created_at,actor:row.actor_id,kind:row.kind,settings:s,current,diff:snapshotDiff(current,s)};
+}
+export async function applySettingsBackup(admin,input){
+ const cfg=await ownerConfig(admin),view=await getSettingsBackup(admin,input?.backupVersion);
+ const next=restoreSettingsSnapshot(view.current,view.settings,input,admin);
+ await validateSettingsModel(cfg,view.current,next);
  await serialized(async()=>{
-  if(!adminIds(await kv.get('private:config',{consistent:true})).includes(admin))throw Error('ADMIN_DENIED');
+  await ownerConfig(admin);
   const current=await studioSettings();
-  const updated=patchStudioSettings(current,input,admin);
+  const updated=restoreSettingsSnapshot(current,view.settings,input,admin);
+  await ensureSettingsBackup(current,admin,'automatic');
   await kv.set(STUDIO_SETTINGS_KEY,updated);
  });
  return studioSettingsView();

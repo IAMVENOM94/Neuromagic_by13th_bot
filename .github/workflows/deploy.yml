@@ -16,6 +16,7 @@ on:
       - 'quality.test.js'
       - 'notifications.test.js'
       - 'staff.test.js'
+      - 'settingsBackup.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'
