@@ -44,6 +44,7 @@ export async function collectEditDiagnostic({cache,kv,fetch},id){
  if(!/^[A-Za-z0-9_-]{1,100}$/.test(String(mid||'')))return ['Нет последней задачи.'];
  const [trace,rec,saved]=await Promise.all([kv.get('trace:'+id+':'+mid),kv.get('response:'+id+':'+mid),kv.get('recipe:'+id+':'+mid)]);
  const recipe=saved||rec?.recipe;
+ // Read only the caller's last job, never accept an arbitrary response ID.
  if(recipe?.style!=='custom'||!(recipe.refinement===true||String(mid).startsWith('edit')))return ['Последняя задача не является доработкой результата либо рецепт недоступен.'];
  const input=Array.isArray(recipe.details)?recipe.details.join('\n'):String(recipe.details||'');
  const responseId=rec?.responseId||trace?.responseId;
