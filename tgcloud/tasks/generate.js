@@ -3,7 +3,7 @@ import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,prepareBackground,submitBackground,makeDirectEditPayload,submitDirectEdit,normalizeDirectEditResult} from '../lib/backgroundTransport.js';
-import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
+import { buildPrompt, buildRefinementPrompt, isRefinement, usesDirectEdit, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
@@ -21,7 +21,7 @@ export default async function(s){
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
-  const direct=isRefinement(s);
+  const direct=usesDirectEdit(s);
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
