@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {NOTICE_LIST_SQL,NOTICE_PUSH_SQL,NOTICE_READ_SQL,NOTICE_CLAIM_SQL,NOTICE_SENT_SQL,NOTICE_DAILY_SQL,noticePrefs,changeNoticePrefs,noticeDay} from './tgcloud/lib/adminOpsModel.js';
+test('notice preferences opt in separately; daily report uses Moscow date',()=>{
+ const p=noticePrefs();assert.equal(p.purchase,0);
+ const n=changeNoticePrefs(p,{confirmed:true,expectedVersion:0,purchase:true,registration:false,complaint:true,error:false,daily:true},100);
+ assert.equal(n.purchase,100);assert.equal(n.error,0);assert.throws(()=>changeNoticePrefs(n,{expectedVersion:0}));
+ const now=Date.parse('2026-12-15T06:00:00Z');assert.deepEqual(noticeDay(now),{due:true,day:'2026-12-14',since:Date.parse('2026-12-13T21:00:00Z'),until:Date.parse('2026-12-14T21:00:00Z')});
+ assert.equal(noticeDay(now-1).due,false);
+});
+test('feed and scheduler read authoritative records; claims and read state independent',()=>{
+ const d=new DatabaseSync(':memory:');
+ d.exec("CREATE TABLE payment_orders(id,user_id,package_id,stars,credits,status); CREATE TABLE payment_receipts(order_id,charge_id,user_id,currency,stars,credits,status); CREATE TABLE external_orders(id,user_id,package_id,amount_minor,credits,status,currency,provider); CREATE TABLE external_receipts(order_id,provider_payment_id,amount_minor,currency,provider,status); CREATE TABLE wallet_events(id,user_id,delta,kind,source,reference,created_at); CREATE TABLE referral_users(user_id,created_at); CREATE TABLE quality_cases(id,user_id,reason,mid,created_at,status); CREATE TABLE admin_quality_opened(id,opened_at); CREATE TABLE generation_errors(id,user_id,code,mid,created_at); CREATE TABLE admin_notice_state(id TEXT PRIMARY KEY,read_at,push_status,push_at)");
+ d.exec("INSERT INTO referral_users VALUES(2,10);INSERT INTO quality_cases VALUES('2:j',2,'anatomy','j',5,'open');INSERT INTO admin_quality_opened VALUES('2:j',20);INSERT INTO generation_errors VALUES('2:k',2,'SUBMIT_TIMEOUT','k',30),('2:z',2,'INVALID_PNG','z',40);");
+ const p={admin:1,since:0,until:100},push={...p,purchase:101,registration:0,complaint:0,error:0};
+ assert.equal(d.prepare(NOTICE_LIST_SQL).all({...p,type:'all',unread:0,offset:0}).length,4);
+ const get=()=>d.prepare(NOTICE_PUSH_SQL).all(push);
+ assert.equal(get().length,3);assert.ok(get().some(x=>x.type==='complaint'&&x.at===20));
+ const id='1:complaint:2:j';
+ assert.equal(Number(d.prepare(NOTICE_READ_SQL).run({id,now:50}).changes),1);
+ assert.equal(get().length,3);
+ assert.equal(Number(d.prepare(NOTICE_CLAIM_SQL).run({id,now:60}).changes),1);
+ assert.equal(Number(d.prepare(NOTICE_CLAIM_SQL).run({id,now:61}).changes),0);
+ assert.equal(get().length,2);
+ d.prepare(NOTICE_SENT_SQL).run({id});
+ assert.equal(d.prepare(NOTICE_LIST_SQL).all({...p,type:'all',unread:1,offset:0}).length,3);
+ assert.equal(d.prepare(NOTICE_LIST_SQL).all({...p,admin:9,type:'all',unread:1,offset:0}).length,4);
+ assert.equal(d.prepare(NOTICE_DAILY_SQL).all({since:0,until:100}).find(x=>x.type==='error').n,2);d.close();
+});

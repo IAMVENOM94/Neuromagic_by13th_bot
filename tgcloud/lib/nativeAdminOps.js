@@ -270,6 +270,7 @@ async function qualityReport(id,mid,reason,comment=''){
   const existing=await db.get(QUALITY_CASE_SQL,{':id':key});
   return qualitySend(id,'Обращение уже зарегистрировано. Статус: '+(existing?.effective_status==='compensated'?'компенсация выдана':existing?.effective_status==='closed'?'закрыто':'на рассмотрении')+'.');
  }
+ try{await db.run(NOTICE_QUALITY_OPEN_SQL,{':id':key,':now':Date.now()});}catch{}
  return qualitySend(id,'✅ Жалоба зарегистрирована · '+mid+'\nАдминистратор проверит результат. Компенсация не начисляется автоматически.');
 }
 export async function qualityCallback(id,data){
@@ -333,4 +334,81 @@ export async function adminQuality(input,ctx){
  const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
  if(changed)try{await qualitySend(row.user_id,fresh.effective_status==='compensated'?'🎁 По обращению '+row.mid+' начислена 1 компенсационная генерация. /wallet — баланс.':'Обращение '+row.mid+' рассмотрено и закрыто без компенсации. По вопросам обратись в поддержку.');}catch{}
  return {status:fresh.effective_status,duplicate:!changed};
+}
+
+
+import {NOTICE_TYPES,NOTICE_WINDOW,NOTICE_QUALITY_OPEN_SQL,NOTICE_LIST_SQL,NOTICE_COUNT_SQL,NOTICE_ONE_SQL,NOTICE_UNREAD_SQL,NOTICE_READ_SQL,NOTICE_CLAIM_SQL,NOTICE_SENT_SQL,NOTICE_PUSH_SQL,NOTICE_DAILY_SQL,NOTICE_DAILY_METRICS_SQL,noticePrefs,changeNoticePrefs,noticeDay,noticeText} from './adminOpsModel.js';
+const noticePrefKey=id=>'admin:notice:prefs:'+id;
+const noticeKey=(admin,event)=>admin+':'+event;
+const noticeParams=(admin,now=Date.now())=>({':admin':admin,':since':now-NOTICE_WINDOW,':until':now});
+async function noticeSettings(id){return noticePrefs(await kv.get(noticePrefKey(id),{consistent:true}));}
+export async function adminNotices(input,ctx){
+ const admin=await requireAdmin(ctx),p=noticeParams(admin);
+ if(input?.action==='notice_list'){
+  const type=input.type??'all',page=input.page??0,unread=input.unread===true?1:0;
+  if(!['all',...NOTICE_TYPES].includes(type)||!Number.isSafeInteger(page)||page<0||page>10000)throw labError('NOTICE_INVALID');
+  const filter={...p,':type':type,':unread':unread};
+  const [count,total,prefs]=await Promise.all([db.get(NOTICE_COUNT_SQL,filter),db.get(NOTICE_UNREAD_SQL,p),noticeSettings(admin)]);
+  const pages=Math.max(1,Math.ceil(count.n/20)),actual=Math.min(page,pages-1);
+  const rows=await db.all(NOTICE_LIST_SQL,{...filter,':offset':actual*20});
+  return {page:actual,pages,count:count.n,unread:total.n,prefs,rows:rows.map(r=>({...r,text:noticeText(r)}))};
+ }
+ if(input?.action==='notice_read'){
+  if(!Array.isArray(input.ids)||input.ids.length<1||input.ids.length>20||input.ids.some(x=>typeof x!=='string'||x.length>180))throw labError('NOTICE_INVALID');
+  for(const event of new Set(input.ids)){
+   if(await db.get(NOTICE_ONE_SQL,{...p,':event':event}))await db.run(NOTICE_READ_SQL,{':id':noticeKey(admin,event),':now':Date.now()});
+  }
+  return {ok:true};
+ }
+ if(input?.action==='notice_settings')return labLock('notice:settings:'+admin,async()=>{
+  let next;try{next=changeNoticePrefs(await noticeSettings(admin),input);}catch{throw labError('NOTICE_STALE','Настройки изменились. Обнови данные.');}
+  await kv.set(noticePrefKey(admin),next);return next;
+ });
+ throw labError('NOTICE_INVALID');
+}
+async function claimNotice(id,event){
+ const k=noticeKey(id,event);
+ const r=await db.run(NOTICE_CLAIM_SQL,{':id':k,':now':Date.now()});
+ return r.rowsAffected===1?k:null;
+}
+async function sendNoticeBatch(id,rows){
+ const claimed=[];
+ for(const r of rows){const k=await claimNotice(id,r.id);if(k)claimed.push({k,r});}
+ if(!claimed.length)return 0;
+ try{
+  const result=await api.sendMessage({chat_id:id,text:'🔔 Нейромагия · события студии\n\n'+claimed.map(x=>noticeText(x.r)).join('\n')+'\n\n/admin_web → Уведомления'});
+  if(result===false||result?.ok===false)return 0;
+  for(const x of claimed)try{await db.run(NOTICE_SENT_SQL,{':id':x.k});}catch{}
+  return claimed.length;
+ }catch{return 0;}
+}
+async function sendDailyNotice(id,p,now){
+ const d=noticeDay(now);
+ if(!p.daily||!d.due||p.daily>now)return 0;
+ const params={':since':d.since,':until':d.until};
+ const [rows,m,g]=await Promise.all([db.all(NOTICE_DAILY_SQL,params),db.get(NOTICE_DAILY_METRICS_SQL,params),db.all(SALES_GROUP_SQL,{':since':d.since,':until':d.until-1})]);
+ const sums=summarizeSales(g),counts=Object.fromEntries(rows.map(r=>[r.type,r.n]));
+ const key=await claimNotice(id,'daily:'+d.day);if(!key)return 0;
+ const text='📊 Нейромагия · сводка за '+d.day+' (МСК)\n\nПродажи без тестов: '+sums.stars.amount+' ⭐ / '+(sums.rub.amount/100).toFixed(2)+' ₽\nПокупок без тестов: '+(sums.stars.purchases+sums.rub.purchases)+'\nНовых учтённых регистраций: '+(counts.registration||0)+'\nОтветов OpenAI: '+m.terminal+' · PNG доставлено: '+m.delivered+'\nЖалоб: '+(counts.complaint||0)+' · ошибок: '+(counts.error||0)+'\n\nВыручка до комиссий и возвратов. Расходы API не включены.\n/admin_web → Аналитика';
+ try{const r=await api.sendMessage({chat_id:id,text});if(r===false||r?.ok===false)return 0;await db.run(NOTICE_SENT_SQL,{':id':key});return 1;}catch{return 0;}
+}
+// Invoked only by the authenticated deployment CLI's scheduled task branch,
+// never by a public endpoint. No user-provided recipient or text.
+export async function runAdminNotices({dryRun=false}={}){
+ const ids=adminIds(await kv.get('private:config',{consistent:true}));
+ let sent=0,digests=0,enabled=0,errors=0;
+ for(const id of ids){
+  try{
+   const p=await noticeSettings(id),now=Date.now();
+   if(![...NOTICE_TYPES,'daily'].some(k=>p[k]>0))continue;
+   enabled++;
+   if(dryRun)continue;
+   const args=noticeParams(id,now);
+   for(const k of NOTICE_TYPES)args[':'+k]=p[k]||now+1;
+   const rows=await db.all(NOTICE_PUSH_SQL,args);
+   sent+=await sendNoticeBatch(id,rows);
+   digests+=await sendDailyNotice(id,p,now);
+  }catch{errors++;}
+ }
+ return {noticeSchedulerReady:true,dryRun,admins:ids.length,enabled,sent,digests,errors};
 }

@@ -7,8 +7,8 @@ export function salesWindow(days,now=Date.now()){
  const day=Math.floor((now+10800000)/86400000)*86400000-10800000;
  return {since:days===0?0:day-(days-1)*86400000,until:now};
 }
-const stars="SELECT 'stars' AS channel,o.package_id,o.user_id,o.stars AS amount,o.credits,w.created_at AS credited_at FROM payment_orders o JOIN payment_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:stars:'||o.id AND w.reference=r.charge_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='stars' WHERE o.status='paid' AND r.status='verified' AND r.user_id=o.user_id AND r.currency='XTR' AND r.stars=o.stars AND r.credits=o.credits";
-const rub="SELECT 'rub' AS channel,o.package_id,o.user_id,o.amount_minor AS amount,o.credits,w.created_at AS credited_at FROM external_orders o JOIN external_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:rub:'||o.id AND w.reference=r.provider_payment_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='rub' WHERE o.status='paid' AND r.status='verified' AND r.amount_minor=o.amount_minor AND o.currency='RUB' AND r.currency=o.currency AND r.provider=o.provider";
+const stars="SELECT 'stars' AS channel,o.package_id,o.user_id,o.stars AS amount,o.credits,w.created_at AS credited_at,w.id AS event_id FROM payment_orders o JOIN payment_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:stars:'||o.id AND w.reference=r.charge_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='stars' WHERE o.status='paid' AND r.status='verified' AND r.user_id=o.user_id AND r.currency='XTR' AND r.stars=o.stars AND r.credits=o.credits";
+const rub="SELECT 'rub' AS channel,o.package_id,o.user_id,o.amount_minor AS amount,o.credits,w.created_at AS credited_at,w.id AS event_id FROM external_orders o JOIN external_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:rub:'||o.id AND w.reference=r.provider_payment_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='rub' WHERE o.status='paid' AND r.status='verified' AND r.amount_minor=o.amount_minor AND o.currency='RUB' AND r.currency=o.currency AND r.provider=o.provider";
 export const VERIFIED_PURCHASES=stars+' UNION ALL '+rub;
 const paid='('+VERIFIED_PURCHASES+') AS paid';
 export const SALES_GROUP_SQL="SELECT channel,package_id,count(*) AS purchases,coalesce(sum(amount),0) AS amount,coalesce(sum(credits),0) AS credits FROM "+paid+" WHERE credited_at BETWEEN :since AND :until GROUP BY channel,package_id ORDER BY channel,package_id";
@@ -131,4 +131,50 @@ export function analyticsWorkbook(x,styleRows){
  {name:'Рефералы',rows:[['ID пригласившего','Приглашено за период','Купили без тестов','Бонусы за период'],...f.leaders.map(d=>[String(d.referrer_id),d.invited,d.buyers,d.bonuses])]},
  {name:'Генерации',rows:[['Стиль','Терминальные ответы','Готовые ответы','Доставки','Токены модели','Отчётов модели','Токены изображения','Отчётов изображения'],...styleRows.map(d=>[d.style,d.terminal,d.completed,d.delivered,d.base_reported?d.base_tokens:null,d.base_reported,d.image_reported?d.image_tokens:null,d.image_reported])]}
  ]);
+}
+
+
+// The feed derives from authoritative business records, not fragile hooks
+// in the generation/payment critical path. Only complaint opening time needs
+// its own immutable timestamp, because ratings and decisions can change.
+export const NOTICE_TYPES=Object.freeze(['purchase','registration','complaint','error']);
+export const NOTICE_WINDOW=30*86400000;
+export const NOTICE_QUALITY_OPEN_SQL="INSERT INTO admin_quality_opened(id,opened_at) VALUES(:id,:now) ON CONFLICT(id) DO NOTHING";
+const critical="(code LIKE '%INSUFFICIENT_QUOTA%' OR code LIKE '%INVALID_API_KEY%' OR code LIKE '%HTTP_401%' OR code LIKE '%HTTP_403%' OR code LIKE '%HTTP_5__%' OR code LIKE '%SUBMIT_%' OR code LIKE '%POLL_LIMIT%' OR code LIKE '%PNG_DELIVERY%' OR code LIKE '%ACCOUNT_%' OR code LIKE '%PAID_DEBIT_%' OR code LIKE '%FILE_UPLOAD_%')";
+const noticeUnion="SELECT 'purchase:'||event_id AS id,'purchase' AS type,user_id,credited_at AS at,channel AS detail,package_id AS subject,amount,credits,0 AS critical FROM ("+VERIFIED_PURCHASES+") UNION ALL SELECT 'registration:'||user_id,'registration',user_id,created_at,'','',0,0,0 FROM referral_users UNION ALL SELECT 'complaint:'||q.id,'complaint',q.user_id,coalesce(o.opened_at,q.created_at),q.reason,q.mid,0,0,0 FROM quality_cases q LEFT JOIN admin_quality_opened o ON o.id=q.id WHERE q.status<>'none' UNION ALL SELECT 'error:'||id,'error',user_id,created_at,code,mid,0,0,CASE WHEN "+critical+" THEN 1 ELSE 0 END FROM generation_errors";
+const noticeFrom=" FROM ("+noticeUnion+") n LEFT JOIN admin_notice_state s ON s.id=CAST(:admin AS TEXT)||':'||n.id WHERE n.at>=:since AND n.at<=:until";
+const noticeFilter=" AND (:type='all' OR n.type=:type) AND (:unread=0 OR coalesce(s.read_at,0)=0)";
+export const NOTICE_LIST_SQL="SELECT n.*,coalesce(s.read_at,0) AS read_at,coalesce(s.push_status,'') AS push_status"+noticeFrom+noticeFilter+" ORDER BY n.at DESC,n.id DESC LIMIT 20 OFFSET :offset";
+export const NOTICE_COUNT_SQL="SELECT count(*) AS n"+noticeFrom+noticeFilter;
+export const NOTICE_ONE_SQL="SELECT n.id"+noticeFrom+" AND n.id=:event";
+export const NOTICE_UNREAD_SQL="SELECT count(*) AS n"+noticeFrom+" AND coalesce(s.read_at,0)=0";
+export const NOTICE_READ_SQL="INSERT INTO admin_notice_state(id,read_at,push_status,push_at) VALUES(:id,:now,'',0) ON CONFLICT(id) DO UPDATE SET read_at=excluded.read_at WHERE admin_notice_state.read_at=0";
+export const NOTICE_CLAIM_SQL="INSERT INTO admin_notice_state(id,read_at,push_status,push_at) VALUES(:id,0,'claimed',:now) ON CONFLICT(id) DO UPDATE SET push_status='claimed',push_at=excluded.push_at WHERE admin_notice_state.push_status=''";
+export const NOTICE_SENT_SQL="UPDATE admin_notice_state SET push_status='sent' WHERE id=:id AND push_status='claimed'";
+export const NOTICE_PUSH_SQL="SELECT n.*"+noticeFrom+" AND coalesce(s.push_status,'')='' AND ((n.type='purchase' AND n.at>=:purchase) OR (n.type='registration' AND n.at>=:registration) OR (n.type='complaint' AND n.at>=:complaint) OR (n.type='error' AND n.critical=1 AND n.at>=:error)) ORDER BY n.at,n.id LIMIT 10";
+export const NOTICE_DAILY_SQL="SELECT type,count(*) AS n FROM ("+noticeUnion+") WHERE at>=:since AND at<:until GROUP BY type";
+export const NOTICE_DAILY_METRICS_SQL="SELECT count(*) AS terminal,coalesce(sum(delivered),0) AS delivered FROM generation_metrics WHERE created_at>=:since AND created_at<:until";
+export function noticePrefs(raw){
+ const out={version:0,purchase:0,registration:0,complaint:0,error:0,daily:0};
+ if(Number.isSafeInteger(raw?.version)&&raw.version>=0)out.version=raw.version;
+ for(const k of [...NOTICE_TYPES,'daily'])if(Number.isSafeInteger(raw?.[k])&&raw[k]>0)out[k]=raw[k];
+ return out;
+}
+export function changeNoticePrefs(raw,input,now=Date.now()){
+ const p=noticePrefs(raw);
+ if(input?.confirmed!==true||input.expectedVersion!==p.version||![...NOTICE_TYPES,'daily'].every(k=>typeof input[k]==='boolean'))throw Error('NOTICE_STALE');
+ for(const k of [...NOTICE_TYPES,'daily'])p[k]=input[k]?(p[k]||now):0;
+ p.version++;return p;
+}
+export function noticeDay(now=Date.now()){
+ const day=Math.floor((now+10800000)/86400000)*86400000-10800000;
+ return {due:now>=day+9*3600000,day:new Date(day-86400000+10800000).toISOString().slice(0,10),since:day-86400000,until:day};
+}
+export function noticeText(r){
+ const safe=(v,limit)=>typeof v==='string'?v.replace(/[\r\n\u0000-\u001f]/g,' ').slice(0,limit):'';
+ const uid=Number.isSafeInteger(r.user_id)?r.user_id:'—';
+ if(r.type==='purchase')return '💳 Покупка '+safe(r.subject,32).toUpperCase()+': '+(r.detail==='stars'?r.amount+' ⭐':(r.amount/100).toFixed(2)+' ₽')+' · '+r.credits+' ген. · ID '+uid;
+ if(r.type==='registration')return '👤 Первая учтённая регистрация · ID '+uid;
+ if(r.type==='complaint')return '💬 Жалоба '+safe(r.detail,32)+' · ID '+uid+' · задача '+safe(r.subject,48);
+ return '⚠️ '+safe(r.detail,120)+' · ID '+uid+' · задача '+safe(r.subject,48);
 }

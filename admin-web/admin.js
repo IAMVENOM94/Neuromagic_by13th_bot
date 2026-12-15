@@ -27,11 +27,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();if(document.querySelector('[data-tab="quality"][aria-pressed="true"]'))loadQuality();
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();if(document.querySelector('[data-tab="quality"][aria-pressed="true"]'))loadQuality();noticeLoad();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy)return;
- qualitySeq++;labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy)return;
+ noticeSeq++;noticeData=null;qualitySeq++;labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
  closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -506,14 +506,64 @@ $('quality-filter').onchange=()=>loadQuality(0);
 $('quality-prev').onclick=()=>loadQuality(Math.max(0,qualityPage-1));
 $('quality-next').onclick=()=>loadQuality(qualityPage+1);
 
+
+let noticeSeq=0,noticePage=0,noticeBusy=false,noticeData=null;
+const noticeKinds=['purchase','registration','complaint','error','daily'];
+function noticeLoad(page=noticePage){
+ if(!data||noticeBusy)return;
+ const seq=++noticeSeq;$('notice-status').textContent='Загрузка…';
+ rpc('adminInsights',{action:'notice_list',type:$('notice-type').value,unread:$('notice-unread').checked,page},(e,x)=>{
+  if(seq!==noticeSeq||!data)return;
+  if(e||!x){$('notice-status').textContent='События недоступны.';return;}
+  noticeData=x;noticePage=x.page;
+  $('notice-badge').textContent=x.unread?'('+number(x.unread)+')':'';
+  $('notice-summary').replaceChildren(logLine('Непрочитанных: '+number(x.unread),'За последние 30 дней'));
+  $('notice-list').replaceChildren();
+  for(const r of x.rows){
+   const row=logLine((r.read_at?'':'● ')+r.text,new Date(r.at).toLocaleString('ru-RU')+(r.critical?' · критическая категория':'')+(r.push_status==='claimed'?' · отправка не подтверждена':r.push_status==='sent'?' · сообщение отправлено':''));
+   if(!r.read_at){const b=el('button','Прочитано','secondary');b.type='button';b.onclick=()=>noticeAction('notice_read',{ids:[r.id]});row.append(b);}
+   if(r.type==='complaint'||r.type==='error'){const b=el('button',r.type==='complaint'?'К жалобам':'К журналу ошибок','secondary');b.type='button';b.onclick=()=>selectTab(r.type==='complaint'?'quality':'technical');row.append(b);}
+   $('notice-list').append(row);
+  }
+  if(!x.rows.length)$('notice-list').append(el('p','Нет событий по фильтру.','detail'));
+  for(const k of noticeKinds)$('notice-pref-'+k).checked=x.prefs[k]>0;
+  $('notice-save').disabled=false;
+  $('notice-read-page').disabled=!x.rows.some(r=>!r.read_at);
+  $('notice-page').textContent=(x.page+1)+' / '+x.pages;$('notice-prev').disabled=x.page===0;$('notice-next').disabled=x.page+1>=x.pages;
+  $('notice-status').textContent='Событий: '+x.count;
+ });
+}
+function noticeAction(action,params){
+ if(!data||noticeBusy)return;
+ noticeBusy=true;$('notice-status').textContent='Сохраняем…';
+ rpc('adminInsights',{action,...params},(e,x)=>{
+  noticeBusy=false;
+  if(e||!x){$('notice-status').textContent='Не подтверждено. Обнови данные.';return;}
+  noticeLoad();
+ });
+}
+$('notice-refresh').onclick=()=>noticeLoad();
+$('notice-type').onchange=()=>noticeLoad(0);
+$('notice-unread').onchange=()=>noticeLoad(0);
+$('notice-prev').onclick=()=>noticeLoad(Math.max(0,noticePage-1));
+$('notice-next').onclick=()=>noticeLoad(noticePage+1);
+$('notice-read-page').onclick=()=>{const ids=noticeData?.rows.filter(r=>!r.read_at).map(r=>r.id)||[];if(ids.length)noticeAction('notice_read',{ids});};
+$('notice-save').onclick=()=>{
+ if(!noticeData)return;
+ const input={confirmed:true,expectedVersion:noticeData.prefs.version};
+ for(const k of noticeKinds)input[k]=$('notice-pref-'+k).checked;
+ noticeAction('notice_settings',input);
+};
+
 function selectTab(name){
- if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy)return;
+ if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy)return;
  for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
  if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
  if(name==='settings'&&data)loadSettings();
  if(name==='lab'&&data)loadLab();
  if(name==='quality'&&data)loadQuality(0);
+ if(name==='notices'&&data)noticeLoad(0);
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){

@@ -5,17 +5,18 @@ import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
 import {readMetrics} from '../lib/generationMetrics.js';
-import {readAnalytics,exportAnalytics,checkReport,readStudioSettings,updateStudioSettings,adminLab,adminQuality} from '../lib/nativeAdminOps.js';
+import {readAnalytics,exportAnalytics,checkReport,readStudioSettings,updateStudioSettings,adminLab,adminQuality,adminNotices,runAdminNotices} from '../lib/nativeAdminOps.js';
 import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdminDirectory.js';
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';
-export default async function(){
+export default async function(input={}){
+ if(input?.notifications===true)return runAdminNotices({dryRun:input.dryRun===true});
  const cfg=await kv.get('private:config',{consistent:true}),ids=adminIds(cfg);
  if(!ids.length)throw Error('ADMIN_MISSING');
  let denied=false;
  try{await readAdminDashboard({userId:ids[0]},{});}catch(e){if(e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.')denied=true;else throw e;}
  if(!denied)throw Error('ADMIN_AUTH_FAILED');
- for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard,readAnalytics,exportAnalytics,readStudioSettings,updateStudioSettings,adminLab,adminQuality]){
+ for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard,readAnalytics,exportAnalytics,readStudioSettings,updateStudioSettings,adminLab,adminQuality,adminNotices]){
   let blocked=false;try{await fn({target:ids[0],count:1},{});}catch(e){blocked=e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.';}
   if(!blocked)throw Error('GIFT_AUTH_FAILED');
  }
@@ -38,7 +39,9 @@ export default async function(){
  if(!Array.isArray(lab.styles)||lab.styles.length!==8||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
  const quality=await adminQuality({action:'quality_list',filter:'open'},ctx);
  if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count))throw Error('ADMIN_QUALITY_INVALID');
+ const notice=await adminNotices({action:'notice_list'},ctx),scheduler=await runAdminNotices({dryRun:true});
+ if(!Array.isArray(notice.rows)||!Number.isSafeInteger(notice.unread)||scheduler.sent!==0)throw Error('ADMIN_NOTICE_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }

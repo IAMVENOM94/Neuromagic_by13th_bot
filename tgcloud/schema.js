@@ -82,3 +82,11 @@ export const adminIdentityIndex=table('admin_identity_index',{
 export const qualityCases=table('quality_cases',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),mid:text('mid').notNull(),style:text('style').notNull(),rating:integer('rating').notNull(),reason:text('reason').notNull(),comment:text('comment').notNull(),status:text('status').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),adminId:integer('admin_id').notNull(),decision:text('decision').notNull()
 },t=>({statusIdx:index('quality_cases_status_idx').on(t.status),userIdx:index('quality_cases_user_idx').on(t.userId)}));
+
+
+export const adminQualityOpened=table('admin_quality_opened',{
+ id:text('id').primaryKey(),openedAt:integer('opened_at').notNull()
+});
+export const adminNoticeState=table('admin_notice_state',{
+ id:text('id').primaryKey(),readAt:integer('read_at').notNull(),pushStatus:text('push_status').notNull(),pushAt:integer('push_at').notNull()
+});
