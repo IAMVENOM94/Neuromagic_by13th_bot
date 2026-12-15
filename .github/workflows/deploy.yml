@@ -18,6 +18,10 @@ on:
         description: 'Configure and enable direct YooKassa invoices from secrets'
         type: boolean
         default: false
+      configure_admin_miniapp:
+        description: 'Configure admin dashboard HTTPS bridge'
+        type: boolean
+        default: false
       configure_archive:
         description: 'Configure Yandex Disk archive from repository secret'
         type: boolean
@@ -110,3 +114,15 @@ jobs:
           trap 'rm -f tgcloud/tasks/setupYookassaTelegram.js' EXIT
           npx --no-install tgcloud run tasks/setupYookassaTelegram > /dev/null 2>&1 || { echo "::error::YooKassa configuration failed"; exit 1; }
           echo "YooKassa Telegram live configuration saved."
+
+      - name: Configure admin dashboard bridge
+        if: github.event_name == 'workflow_dispatch' && inputs.configure_admin_miniapp
+        env:
+          ADMIN_MINIAPP_ORIGIN: ${{ vars.ADMIN_MINIAPP_ORIGIN }}
+          ADMIN_MINIAPP_SYNC_SECRET: ${{ secrets.ADMIN_MINIAPP_SYNC_SECRET }}
+        run: |
+          test -n "$TGCLOUD_TOKEN"
+          node scripts/prepare-admin-miniapp.mjs
+          trap 'rm -f tgcloud/tasks/setupAdminMiniApp.js' EXIT
+          npx --no-install tgcloud run tasks/setupAdminMiniApp > /dev/null 2>&1 || { echo "::error::Admin bridge configuration failed"; exit 1; }
+          echo "Admin dashboard bridge configured."

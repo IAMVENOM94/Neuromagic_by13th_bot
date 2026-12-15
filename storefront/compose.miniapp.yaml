@@ -9,6 +9,8 @@ services:
       MINIAPP_ORIGIN: https://${MINIAPP_DOMAIN:?Set MINIAPP_DOMAIN}
       MINIAPP_DB: /data/miniapp.sqlite
       TELEGRAM_BOT_ID: ${TELEGRAM_BOT_ID:?Set TELEGRAM_BOT_ID}
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
+      ADMIN_MINIAPP_SYNC_SECRET: ${ADMIN_MINIAPP_SYNC_SECRET:-}
     volumes:
       - miniapp_db:/data
     expose:

@@ -106,7 +106,7 @@ export function confirmClearHistory(id){return send(id,'Удалить ссыл�
 export async function showAdmin(id,mid){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');
- return screen(id,'⚙️ Управление студией\n\nПользователи: генерации по доступному балансу, без суточного лимита. Админы: бесплатно без личного лимита. Аварийная пауза и настроенный бюджет API сохраняются.\n\n/users — пользователи и остатки генераций.\n/gift ID 5 — выдать 5 подарочных генераций. Управление Stars: /economy',[[btn('👥 Пользователи и балансы','admin_users:0')],[btn('🎁 Выдать генерации','gift_help')],[btn('📈 Реферальная статистика','referral_admin')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
+ return screen(id,'⚙️ Управление студией\n\nПользователи: генерации по доступному балансу, без суточного лимита. Админы: бесплатно без личного лимита. Аварийная пауза и настроенный бюджет API сохраняются.\n\n/users — пользователи и остатки генераций.\n/gift ID 5 — выдать 5 подарочных генераций. Управление Stars: /economy',[[btn('📊 Админ Mini App','admin_web')],[btn('👥 Пользователи и балансы','admin_users:0')],[btn('🎁 Выдать генерации','gift_help')],[btn('📈 Реферальная статистика','referral_admin')],[btn('📋 Заявки','admin_orders')],[btn('📁 Яндекс Диск','archive')],[btn('💳 Платежи','payments')],[btn('🔄 Полный сброс генерации','generation_reset')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }
 
 

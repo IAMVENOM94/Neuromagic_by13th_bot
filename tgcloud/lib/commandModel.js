@@ -9,7 +9,7 @@ const member=[
  ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['bonus','Проверить 5 бесплатных генераций'],['referral','Пригласить друзей'],['id','Мой Telegram ID']
 ];
 const admin=[
- ['publish_bot','Опубликовать пост в канале: @адрес'],['admin','Управление студией'],['users','Пользователи и остатки генераций'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],['stars_recover_all','Сверить все платежи Stars'],
+ ['publish_bot','Опубликовать пост в канале: @адрес'],['admin','Управление студией'],['admin_web','Веб-панель администратора'],['users','Пользователи и остатки генераций'],['economy','Экономика и лимиты'],['payments','Журнал платежей'],['stars_recover_all','Сверить все платежи Stars'],
  ['admin_orders','Заявки пользователей'],['referral_admin','Реферальная статистика'],['diagnose','Диагностика генерации'],['gift','Подарить генерации: ID и количество'],['launch_stars','Открыть продажи Stars'],['pause_stars','Приостановить продажи Stars'],['economy_starstest','Тест Stars: on или off'],['rub_payments','Журнал ЮKassa'],['launch_rub','Включить ЮKassa'],['pause_rub','Приостановить ЮKassa'],['stars_tester','Добавить тестовый аккаунт']
 ];
 const toCommands=rows=>rows.map(([command,description])=>({command,description}));
