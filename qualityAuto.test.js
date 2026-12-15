@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {REVIEW_KEYS,REVIEW_WAIT_MS,REVIEW_MAX_MS,REVIEW_SETTINGS_GET,REVIEW_SETTINGS_SAVE,REVIEW_GET,REVIEW_RESERVE,REVIEW_START,REVIEW_SUBMITTED,REVIEW_FINISH,REVIEW_DAY,reviewSettings,reviewEnabled,reviewSettingsUpdate,makeReviewPayload,reviewOutcome,reviewCaption} from './tgcloud/lib/qualityAutoModel.js';
+import {recoverStalePoll} from './tgcloud/lib/pollRecovery.js';
+const flags=Object.fromEntries(REVIEW_KEYS.map(k=>[k,'ok']));
+function result(f=flags){return {status:'completed',usage:{total_tokens:400},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(f)}]}]};}
+test('quality review is a bounded opt-in expansion of the owner pilot, with pause respected',()=>{
+ assert.deepEqual(reviewSettings(null),{mode:'admins',limit:5,version:0});
+ assert.equal(reviewEnabled(null,true),true);assert.equal(reviewEnabled(null,false),false);
+ assert.equal(reviewEnabled(null,true,true),false);
+ assert.equal(reviewEnabled({mode:'all',limit:1,version:1},false),true);
+ assert.equal(reviewEnabled({mode:'all',limit:0,version:1},true),false);
+ assert.throws(()=>reviewSettingsUpdate(null,{mode:'all',limit:5,confirmed:false,expectedVersion:0}));
+ assert.throws(()=>reviewSettingsUpdate(null,{mode:'all',limit:101,confirmed:true,expectedVersion:0}));
+ assert.throws(()=>reviewSettingsUpdate(null,{mode:'all',limit:5,confirmed:true,expectedVersion:1}));
+ assert.deepEqual(reviewSettingsUpdate(null,{mode:'all',limit:8,confirmed:true,expectedVersion:0}),{mode:'all',limit:8,version:1});
+ assert.equal(REVIEW_WAIT_MS,90000);assert.ok(REVIEW_MAX_MS>REVIEW_WAIT_MS);
+});
+test('review compares two inputs through text-only GPT-5.4 structured background response',()=>{
+ const p=makeReviewPayload({sourceId:'file-original',resultId:'file-result',brief:'Журнальная ретушь.\nУсиль макияж.'});
+ assert.equal(p.model,'gpt-5.4');assert.equal(p.background,true);
+ assert.equal(p.max_output_tokens,1200);assert.equal(p.tools,undefined);
+ assert.equal(p.text.format.strict,true);assert.deepEqual(p.text.format.schema.required,REVIEW_KEYS);
+ assert.deepEqual(p.input[0].content.filter(x=>x.type==='input_image').map(x=>x.file_id),['file-original','file-result']);
+ assert.match(p.input[0].content[0].text,/Журнальная ретушь\.\nУсиль макияж\./);
+ assert.throws(()=>makeReviewPayload({sourceId:'https://example.com',resultId:'file-result',brief:'test'}));
+});
+test('review output is validated and never interprets refusal, missing evidence or text as a pass',()=>{
+ assert.equal(reviewOutcome(result()).status,'passed');
+ assert.equal(reviewOutcome(result({...flags,anatomy:'issue'})).status,'issues');
+ assert.match(reviewCaption(reviewOutcome(result({...flags,face:'issue',anatomy:'issue'}))),/черты лица, анатомия и руки/);
+ assert.equal(reviewOutcome(result({...flags,face:'uncertain'})).status,'uncertain');
+ assert.equal(reviewOutcome(result(Object.fromEntries(REVIEW_KEYS.map(k=>[k,'not_applicable'])))).status,'uncertain');
+ assert.equal(reviewOutcome(result({...flags,face:'perfect'})).status,'failed');
+ assert.equal(reviewOutcome(result({...flags,injection:'secret'})).status,'failed');
+ assert.equal(reviewOutcome({status:'completed',output:[{type:'message',content:[{type:'refusal'}]}]}).status,'failed');
+ assert.equal(reviewOutcome({status:'incomplete'}).tokens,-1);
+ assert.match(reviewCaption({status:'timeout'}),/выдан без неё/);
+});
+test('SQLite enforces daily cap, one reservation and one claim per generation, settings CAS',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE quality_review_settings(id TEXT PRIMARY KEY,mode TEXT,daily_limit INTEGER,version INTEGER); CREATE TABLE quality_auto_reviews(id TEXT PRIMARY KEY,day TEXT,status TEXT,created_at INTEGER,updated_at INTEGER,flags TEXT,base_tokens INTEGER);");
+ const save=db.prepare(REVIEW_SETTINGS_SAVE),reserve=db.prepare(REVIEW_RESERVE),start=db.prepare(REVIEW_START),submit=db.prepare(REVIEW_SUBMITTED),finish=db.prepare(REVIEW_FINISH);
+ assert.equal(save.run({mode:'admins',limit:2,next:1,expected:0}).changes,1);
+ assert.equal(save.run({mode:'all',limit:9,next:1,expected:0}).changes,0);
+ assert.equal(db.prepare(REVIEW_SETTINGS_GET).get().limit,2);
+ assert.equal(save.run({mode:'all',limit:2,next:2,expected:1}).changes,1);
+ const p={id:'42:job1',day:'2026-12-16',now:1,limit:2};
+ assert.equal(reserve.run(p).changes,1);assert.equal(reserve.run(p).changes,0);
+ assert.equal(reserve.run({...p,id:'42:job2'}).changes,1);
+ assert.equal(reserve.run({...p,id:'42:job3'}).changes,0);
+ assert.equal(reserve.run({...p,id:'42:job3',day:'2026-12-17'}).changes,1);
+ assert.equal(start.run({id:p.id,now:2}).changes,1);assert.equal(start.run({id:p.id,now:2}).changes,0);
+ assert.equal(submit.run({id:p.id,now:3}).changes,1);
+ assert.equal(finish.run({id:p.id,now:4,status:'issues',flags:JSON.stringify({...flags,anatomy:'issue'}),tokens:400}).changes,1);
+ assert.equal(finish.run({id:p.id,now:5,status:'failed',flags:'',tokens:-1}).changes,0);
+ assert.equal(db.prepare(REVIEW_GET).get({id:p.id}).status,'issues');
+ const stats=db.prepare(REVIEW_DAY).get({day:p.day});
+ assert.equal(stats.attempts,2);assert.equal(stats.checked,1);assert.equal(stats.issues,1);assert.equal(stats.tokens,400);
+ db.close();
+});
+test('delivery waits only on the review gate, watchdog recovers old quality poll; no generation retry',()=>{
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ assert.ok(gen.indexOf('await qualityReviewGate(id,mid,recipe)')<gen.indexOf('await api.sendDocument'));
+ assert.match(gen,/if\(review\.wait\)\{await mark\(id,mid,'AI: проверка качества'\);return;\}/);
+ const worker=readFileSync(new URL('./tgcloud/lib/qualityAuto.js',import.meta.url),'utf8');
+ assert.match(worker,/reserveBudget\(id,'qa-'\+mid\)/);
+ assert.match(worker,/REVIEW_START/);assert.match(worker,/tasks\.enqueue\('pollGeneration'/);
+ assert.equal((worker.match(/await submitBackground\(/g)||[]).length,1);
+ assert.doesNotMatch(worker,/debitPaid|claimGeneration|submitDirectEdit/);
+ const rec={responseId:'resp_x',started:1,style:'magic'};
+ assert.equal(recoverStalePoll({stage:'AI: проверка качества',updated:500000},rec,600000),true);
+ assert.equal(recoverStalePoll({stage:'AI: проверка качества',updated:500000},rec,550000),false);
+ const admin=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
+ assert.match(admin,/input\?\.action==='quality_auto_save'\)\{\s*await requireAdmin\(ctx\)/);
+});
