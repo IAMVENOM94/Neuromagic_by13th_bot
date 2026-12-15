@@ -103,3 +103,13 @@ export const studioSettingsBackups=table('studio_settings_backups',{
  version:integer('version').primaryKey(),payload:text('payload').notNull(),
  createdAt:integer('created_at').notNull(),actorId:integer('actor_id').notNull(),kind:text('kind').notNull()
 });
+
+// AI quality checks are independent of user generation credits and complaints.
+export const qualityReviewSettings=table('quality_review_settings',{
+ id:text('id').primaryKey(),mode:text('mode').notNull(),dailyLimit:integer('daily_limit').notNull(),version:integer('version').notNull()
+});
+export const qualityAutoReviews=table('quality_auto_reviews',{
+ id:text('id').primaryKey(),day:text('day').notNull(),status:text('status').notNull(),
+ createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),
+ flags:text('flags').notNull(),baseTokens:integer('base_tokens').notNull()
+},t=>({dayIdx:index('quality_auto_day_idx').on(t.day),dateIdx:index('quality_auto_date_idx').on(t.createdAt)}));
