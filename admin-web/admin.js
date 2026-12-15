@@ -537,15 +537,52 @@ function renderLabSession(s){
 }
 
 
-let qualitySeq=0,qualityPage=0,qualityBusy=false;
+let qualitySeq=0,qualityPage=0,qualityBusy=false,qualityAutoData=null;
 const qualityReasons={face:'Не похоже на меня',anatomy:'Анатомия и пропорции',makeup:'Макияж и образ',style:'Не соответствует запросу',technical:'Технический сбой',other:'Другое'};
+const qualityAutoLabels={face:'Черты лица',anatomy:'Анатомия и руки',makeup:'Макияж и образ',request:'Выполнение запроса',artifacts:'Артефакты'};
+const qualityAutoFlags={ok:'без видимых замечаний',issue:'возможный недочёт',uncertain:'неуверенно',not_applicable:'не применимо'};
+const qualityAutoStatuses={queued:'В очереди',running:'Подготовка',submitted:'AI проверяет',passed:'Без видимых замечаний',issues:'Возможные недочёты',uncertain:'Неуверенная оценка',failed:'Проверка не завершена',timeout:'Истекло ожидание'};
+function renderQualityAuto(x){
+ qualityAutoData=x||null;
+ $('quality-auto-panel').hidden=!x||!can('settings');
+ if(!x||!can('settings'))return;
+ $('quality-auto-mode').value=x.settings.mode;
+ $('quality-auto-limit').value=x.settings.limit;
+ $('quality-auto-stats').textContent=x.model+' · сегодня: '+x.stats.attempts+'/'+x.settings.limit+' попыток, '+x.stats.checked+' оценено, '+x.stats.issues+' с замечаниями · '+x.stats.tokens+' токенов ('+x.stats.reported+' отчётов API)';
+ $('quality-auto-rows').replaceChildren();
+ for(const r of x.rows){
+  const card=el('section','','ops-line');
+  card.append(el('strong',qualityAutoStatuses[r.status]||r.status),el('p','Задача '+r.id+' · '+new Date(r.created_at).toLocaleString('ru-RU'),'detail'));
+  if(r.flags)for(const [k,v] of Object.entries(r.flags))card.append(el('p',(qualityAutoLabels[k]||k)+': '+(qualityAutoFlags[v]||v),'detail'));
+  card.append(el('p',r.base_tokens>=0?r.base_tokens+' токенов':'Токены не подтверждены','detail'));
+  $('quality-auto-rows').append(card);
+ }
+ if(!x.rows.length)$('quality-auto-rows').append(el('p','Проверок пока нет.','detail'));
+ $('quality-auto-save').disabled=false;
+}
+$('quality-auto-save').onclick=()=>{
+ if(!qualityAutoData||qualityBusy||!can('settings'))return;
+ const mode=$('quality-auto-mode').value,limit=Number($('quality-auto-limit').value),expectedVersion=qualityAutoData.settings.version;
+ if(!Number.isInteger(limit)||limit<1||limit>100){$('quality-auto-status').textContent='Лимит: от 1 до 100.';return;}
+ const start=()=>{
+  if(qualityBusy)return;
+  qualityBusy=true;$('quality-auto-save').disabled=true;$('quality-auto-status').textContent='Сохраняем…';
+  rpc('adminInsights',{action:'quality_auto_save',mode,limit,expectedVersion,confirmed:true},(e,x)=>{
+   qualityBusy=false;$('quality-auto-save').disabled=false;
+   if(e||!x){$('quality-auto-status').textContent='Не подтверждено. Обнови данные перед повтором.';return;}
+   renderQualityAuto(x);$('quality-auto-status').textContent='Настройки сохранены.';
+  });
+ };
+ const warning=mode==='all'?'Включить платные API-проверки для всех пользователей, максимум '+limit+' в сутки?':mode==='admins'?'Оставить проверки только для владельцев, максимум '+limit+' в сутки?':'Выключить новые AI-проверки?';
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(warning,ok=>{if(ok)start();});else if(window.confirm(warning))start();
+};
 function loadQuality(page=qualityPage){
  if(!data||qualityBusy)return;
  const seq=++qualitySeq;$('quality-status').textContent='Загрузка…';
  rpc('adminInsights',{action:'quality_list',filter:$('quality-filter').value,page},(e,x)=>{
   if(seq!==qualitySeq||!data)return;
   if(e||!x){$('quality-status').textContent='Отзывы недоступны.';return;}
-  qualityPage=x.page;
+  qualityPage=x.page;renderQualityAuto(x.automatic);
   $('quality-summary').replaceChildren(logLine('Средняя оценка: '+(x.stats.average==null?'нет оценок':Number(x.stats.average).toFixed(2)+' / 5'),number(x.stats.ratings)+' оценок · '+number(x.stats.low||0)+' оценок 1–2'));
   $('quality-styles').replaceChildren();
   for(const s of x.styles)$('quality-styles').append(logLine(s.style,Number(s.average).toFixed(2)+' / 5 · '+s.ratings+' оценок'));
