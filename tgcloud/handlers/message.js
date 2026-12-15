@@ -26,7 +26,7 @@ import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
 import {newPhotoDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
-import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS } from '../lib/styles.js';
+import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, isRefinement } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
@@ -128,7 +128,7 @@ async function handleMessage(m) {
  }
  const raw=await state(id);
  const s=raw?normalizeDraft(raw):null;
- if (s?.step==='details' && m.text && !m.text.startsWith('/')) {
+ if ((s?.step==='details' || (s?.step==='confirm' && isRefinement(s))) && m.text && !m.text.startsWith('/')) {
   if(!m.text.trim())return say(id,'Напиши уточнение.');
   if(m.text.trim().length>500)return say(id,'Уточнение слишком длинное. Максимум 500 символов.');
   if(normalizeDetails(s.details).length>=MAX_DETAILS)return confirm(id,s,styles[s.style].name,true);
