@@ -2,7 +2,7 @@ import {normalizeDraft,styleKeyboard} from './styles.js';
 export const PHOTO_MODES=Object.freeze({
  ready:{title:'🎨 Готовые стили',prompt:'Выбери авторский стиль обработки.'},
  custom:{title:'✍️ Ваш запрос',prompt:'Опиши своими словами, что нужно изменить.'},
- retouch:{title:'✨ Профессиональная ретушь',prompt:'Естественная ретушь без изменения лица.'}
+ retouch:{title:'✨ Профессиональная ретушь',prompt:'Заметная журнальная ретушь с сохранением черт лица.'}
 });
 export function validPhotoMode(mode){return Object.hasOwn(PHOTO_MODES,mode);}
 export function photoModeKeyboard(mid){
@@ -12,7 +12,7 @@ export function waitingDraft(mode,callbackId){
  if(!validPhotoMode(mode))throw Error('INVALID_PHOTO_MODE');
  return {messageId:'w'+callbackId,mode,step:'await_photo',details:[],intensity:'medium'};
 }
-export const RETOUCH_BRIEF='Деликатная профессиональная ретушь: смягчи временные синяки под глазами, небольшие покраснения и неровности освещения. Сохрани поры, естественную текстуру кожи, возраст, форму лица, индивидуальные черты, мимику, волосы, фигуру, одежду, фон и композицию. Без пластикового эффекта, изменения геометрии лица или навязанного макияжа.';
+export const RETOUCH_BRIEF='Журнальная ретушь лиц: заметно и естественно выровняй тон кожи каждого лица, деликатно уменьши временные покраснения, следы усталости, мелкие дефекты и резкие светотеневые переходы. Сохрани поры, индивидуальные отметины, возраст, геометрию лица, мимику, макияж, волосы, фигуру, одежду, фон и композицию. Без пластиковой кожи и навязанного макияжа. Для детей только минимальная возрастная коррекция.';
 export function refinementDraft(work,callbackId){
  if(!work?.fileId||typeof callbackId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(callbackId))throw Error('INVALID_REFINEMENT');
  return selectPhotoMode({messageId:'edit'+callbackId,fileId:work.fileId,mime:'image/png'},'custom');
@@ -36,5 +36,5 @@ export function clearPhotoMode(source){
 export function photoScreen(s){
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
  if(['details','confirm'].includes(s.step)&&s.style==='custom')return null;
- return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЕстественная кожа и мягкая коррекция.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
+ return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
 }
