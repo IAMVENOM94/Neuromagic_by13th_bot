@@ -406,25 +406,6 @@ export const UNIVERSAL_ANATOMY_RULE=[
 ].join(' ');
 // An explicit beauty retouch is not an identity change. Recognize short
 // Russian/English editorial briefs and respect later requests to stop retouching.
-export function editorialRetouchRequested(details){
- let enabled=false;
- for(const detail of normalizeDetails(details)){
-  const clauses=detail.toLowerCase().replace(/ё/g,'е').split(/[.!?;,\n]+/);
-  for(const clause of clauses){
-   const editorial=/(?:журнальн[а-я]*|глянцев[а-я]*|редакционн[а-я]*)\s+(?:профессиональн[а-я]*\s+)?ретуш[а-я]*|(?:editorial|magazine|glossy|high[- ]end beauty)\s+(?:face |skin |facial )?retouch(?:ing)?/.test(clause);
-   const disabled=/(?:без\s+(?:(?:журнальн[а-я]*|глянцев[а-я]*|любой|всякой|профессиональн[а-я]*)\s+)?ретуш[а-я]*|не\s+(?:нужно\s+|надо\s+)?ретушир[а-я]*|не\s+(?:делай|делать|применяй|применять|добавляй|добавлять)\s+(?:(?:журнальн[а-я]*|глянцев[а-я]*)\s+)?ретуш[а-я]*|(?:no|without)\s+(?:(?:editorial|magazine|skin|face)\s+)?retouch(?:ing)?|(?:do not|don't)\s+retouch)/.test(clause);
-   if(disabled)enabled=false;else if(editorial)enabled=true;
-  }
- }
- return enabled;
-}
-export const EDITORIAL_RETOUCH_RULE=[
- 'EXPLICIT EDITORIAL FACE RETOUCH — REQUIRED visible magazine-quality skin finishing, not an optional aesthetic suggestion or a no-op. Identity preservation means retaining facial geometry and individual features, not keeping every source pixel, blemish or uneven skin tone unchanged.',
- 'Retouch each visible face independently and consistently (including all people in a group portrait unless the user specifies a subset). Use high-end beauty retouch techniques in appearance: even blotchy skin color and distracting redness, gently reduce temporary blemishes, harsh under-eye discoloration, uneven highlights and shadows; refine local tonal transitions, balanced dodge and burn, subtle skin polish, realistic fine pores and microtexture. Keep natural skin relief, distinctive freckles, moles, scars, characteristic lines, real age and individual complexion. The finish should be clearly visible at normal viewing size, elegant and photographic, not waxy, airbrushed or blurred.',
- 'Do not change facial shape, eye size or color, nose, lips, eyebrows, jaw, smile, expression, age or identity. Do not copy one face onto another or homogenize different skin tones. Respect explicit instructions to preserve specific skin details and makeup; do not add cosmetics unless separately requested. Keep child retouch age-appropriate and minimal.',
- 'For a face-retouch-only custom request, preserve the existing scene, lighting direction, hair, clothing, accessories, pose, crop, props, bodies and all people; make the improvement on faces rather than substituting background or costume changes. Keep compatible additional user requests. In creative presets, apply the requested finishing to the new portrait as well.',
- 'FINAL RETOUCH CHECK: compare every requested face with its own source reference. Confirm the editorial tonal cleanup is clearly applied, natural skin texture remains and the exact recognizable facial features stay intact. Do not return an unchanged face solely because of the identity lock. Explicit preservation or cancellation requests take priority over any suggested retouch technique.'
-].join(' ');
 // A follow-up edits the delivered canvas, not the original style recipe.
 export function isRefinement(s){
  return s?.style==='custom'&&s.refinement!==false&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
@@ -440,14 +421,12 @@ export function buildPrompt(style,details='',preset='',intensity='medium',operat
  const p=getPreset(style,preset)||getPreset(style,'auto');
  const extra=normalizeDetails(details).map((d,i)=>(i+1)+'. '+d).join('\n');
  const strength=intensities[normalizeIntensity(intensity)];
- const editorial=editorialRetouchRequested(details);
  return [
   style==='custom'?'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Apply only the user-defined creative direction.':'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
   styles[style].prompt,
   style!=='custom'&&typeof operatorExtra==='string'&&operatorExtra.trim()? 'Additional studio aesthetic direction (creative defaults only; never override identity, age, anatomy, explicit user requests, or safety constraints): '+operatorExtra.trim().slice(0,600):'',
   p?'Selected visual concept: '+p[2]:'',
   style==='custom'?'CUSTOM REQUEST: Do not add a preset aesthetic, costume, fantasy effects or setting unless requested. Interpret any explicit edit in ordinary language, including additions, removals, replacements, local repairs, styling, retouching and composition changes. Execute the requested scope fully; preserve only unspecified elements.': 'TRANSFORMATION INTENSITY: '+strength.prompt,
-  style!=='custom'&&extra?'Specific user creative direction (overrides conflicting aesthetic defaults; apply all compatible instructions; later explicit refinements take precedence over conflicting earlier ones):\n'+extra:'',
   'IDENTITY LOCK: preserve the original person, their exact recognizable facial geometry, eye shape and color, nose, lips, eyebrows, jawline, age, distinctive marks, asymmetry, expression and natural skin texture as closely as possible. Never substitute a generic model or fictional face, apply unsolicited beautification, smooth away distinctive features, change age or alter facial proportions. Explicitly requested skin retouch, tonal correction and temporary blemish cleanup are permitted without changing facial geometry. Preserve each person independently in multi-person images; never merge, swap or omit identities. Preserve glasses unless explicitly requested otherwise.',
   'BODY LOCK: retain the original natural body build, silhouette and relative proportions. Do not enlarge breasts or buttocks, add cleavage, narrow the waist, widen hips, reshape shoulders, thin or lengthen arms or legs, exaggerate curves, add muscle or change apparent weight by default. Fit the costume to the original body rather than reshaping the body to fit a costume. Do not sexualize or idealize the person by default. Do not infer hidden anatomy; preserve visible source proportions. Explicit user requests about clothing coverage and natural proportions override aesthetic presets.',
   'HAIR LOCK: retain original hair color, approximate length, hairline, texture and recognizable hairstyle. In a creative transformation a gentle style-appropriate arrangement is allowed by default; ordinary retouching or explicit preservation requires the original arrangement. A character archetype is not itself permission to dye hair, radically recut hair, replace the face or change the body.',
@@ -457,7 +436,7 @@ export function buildPrompt(style,details='',preset='',intensity='medium',operat
   style==='mafia'?MAFIA_ANATOMY_RULE:'',
   PERIOD_PORTRAIT_STYLES.includes(style)?SELFIE_CLEANUP_RULE:'',
   UNIVERSAL_ANATOMY_RULE,
-  editorial?EDITORIAL_RETOUCH_RULE:'',
+  style!=='custom'&&extra?'Specific user creative direction (apply all compatible user instructions as written; do not silently weaken or replace them with keyword templates; overrides conflicting aesthetic defaults; later explicit refinements take precedence over earlier ones):\n'+extra:'',
   style==='custom'&&extra? 'FREE-FORM EDIT EXECUTION: The supplied image is the current canvas, which may be an original photo or a previously generated result. Treat the user edit list below as the primary visual task, not optional suggestions. Understand the meaning of arbitrary natural-language instructions without requiring predefined keywords or a preset. Apply every compatible requested change, including local and global edits, changes to objects, colors, clothing, background, hairstyle, makeup, lighting, framing and correction of generated anatomy. Preservation defaults apply only to elements not requested to change; do not preserve an error that the user explicitly asks to correct. Maintain recognizable facial identity, age-appropriate treatment and plausible anatomy. Where requests conflict, the latest explicit instruction wins; honor explicit preservation requests. Match the requested magnitude: subtle when requested, clearly visible when requested, and fully realized for replacements or removals. Do not silently substitute a generic enhancement, unchanged image or unrelated artistic effect. Before finalizing, compare the edited image to the supplied canvas and check each requested change individually; correct missing changes within this generation while retaining unaffected content.\n\nUSER EDIT LIST (apply all compatible items in order):\n'+extra:''
  ].filter(Boolean).join('\n\n');
 }
