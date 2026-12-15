@@ -315,24 +315,13 @@ test('all styles and intensities protect arm lengths, age-specific anatomy and n
 });
 
 
-import {editorialRetouchRequested,EDITORIAL_RETOUCH_RULE} from './tgcloud/lib/styles.js';
-test('explicit short editorial retouch visibly edits skin while preserving individual faces',()=>{
- for(const brief of ['журнальная ретушь лиц','Журнальная ретушь лица','глянцевая ретушь','magazine face retouch','editorial skin retouching']){
-  assert.equal(editorialRetouchRequested(brief),true);
-  const p=buildPrompt('custom',brief);
-  assert.ok(p.includes(EDITORIAL_RETOUCH_RULE));
-  assert.match(p,/each visible face independently/);
-  assert.match(p,/not keeping every source pixel/);
-  assert.match(p,/realistic fine pores and microtexture/);
-  assert.match(p,/preserve the existing scene/);
-  assert.match(p,/IDENTITY LOCK/);
-  assert.match(p,/Never substitute a generic model/);
+test('free-form retouch requests never inject a special editorial template',()=>{
+ for(const style of Object.keys(styles)){
+  for(const brief of ['журнальная ретушь лиц','Усиление макияжа.','Частотное разложение','magazine face retouch']){
+   const p=buildPrompt(style,brief);
+   assert.ok(p.includes(brief));
+   assert.doesNotMatch(p,/EXPLICIT EDITORIAL FACE RETOUCH|FINAL RETOUCH CHECK/);
+   assert.match(p,/IDENTITY LOCK/);
+  }
  }
- assert.match(buildPrompt('magic','журнальная ретушь лиц','wolf','low'),/EXPLICIT EDITORIAL FACE RETOUCH/);
- assert.doesNotMatch(buildPrompt('custom','Мягкое освещение'),/EXPLICIT EDITORIAL FACE RETOUCH/);
- assert.equal(editorialRetouchRequested('без журнальной ретуши'),false);
- assert.equal(editorialRetouchRequested(['журнальная ретушь лиц','не ретушировать кожу']),false);
- assert.equal(editorialRetouchRequested(['без ретуши','журнальная ретушь лиц']),true);
- assert.equal(editorialRetouchRequested('не делать журнальную ретушь'),false);
- assert.equal(editorialRetouchRequested('without editorial retouching'),false);
 });
