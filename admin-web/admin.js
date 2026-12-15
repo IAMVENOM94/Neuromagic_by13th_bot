@@ -157,6 +157,7 @@ function renderInsights(x){
 function loadInsights(){
  const seq=++insightsSeq;
  loadGenerationMetrics(seq);
+ loadAdvancedAnalytics(seq);
  $('sales-status').textContent='Загрузка статистики…';
  rpc('adminInsights',{days:Number($('sales-period').value)},(err,result)=>{
   if(seq!==insightsSeq||!data)return;
@@ -164,6 +165,61 @@ function loadInsights(){
   try{renderInsights(result);}catch{$('sales-status').textContent='Не удалось отобразить статистику.';}
  });
 }
+
+
+let analyticsData=null,exportSending=false;
+function svgNode(name,attrs={}){
+ const x=document.createElementNS('http://www.w3.org/2000/svg',name);
+ for(const [k,v] of Object.entries(attrs))x.setAttribute(k,String(v));return x;
+}
+function drawTrend(rows,key,title,format){
+ const block=el('div','','trend-block');block.append(el('strong',title));
+ if(!rows.length){block.append(el('p','За период покупок нет.','detail'));return block;}
+ const max=Math.max(1,...rows.map(r=>r[key])),sum=rows.reduce((s,r)=>s+r[key],0);
+ block.append(el('div',format(sum)+' за период','detail'));
+ const svg=svgNode('svg',{viewBox:'0 0 320 126',role:'img','aria-label':title+'; максимум '+format(max)});
+ svg.append(svgNode('line',{x1:14,y1:102,x2:310,y2:102,class:'trend-axis'}));
+ const step=296/rows.length,width=Math.max(.5,Math.min(18,step*.7));
+ rows.forEach((r,i)=>{
+  const y=90*r[key]/max,x=14+step*i+(step-width)/2;
+  const rect=svgNode('rect',{x,y:102-y,width,height:y,rx:Math.min(2,width/2),class:'trend-bar'});
+  const tip=svgNode('title');tip.textContent=r.date+': '+format(r[key]);rect.append(tip);svg.append(rect);
+ });
+ const first=svgNode('text',{x:14,y:120,class:'trend-label'});first.textContent=rows[0].date;svg.append(first);
+ if(rows.length>1){const last=svgNode('text',{x:310,y:120,'text-anchor':'end',class:'trend-label'});last.textContent=rows.at(-1).date;svg.append(last);}
+ block.append(svg);return block;
+}
+const percent=v=>v==null?'нет данных':number(v)+'%';
+function renderAdvanced(x){
+ const r=x.retention,f=x.referral;
+ const t=x.trend.map(d=>({...d,rub:d.rubMinor/100}));
+ $('trend-charts').replaceChildren(drawTrend(t,'rub','Рубли',v=>number(v)+' ₽'),drawTrend(t,'stars','Stars',v=>number(v)+' ⭐'),drawTrend(t,'purchases','Покупки',number));
+ $('trend-note').textContent=(x.days===0?'По месяцам':'По дням')+' · МСК · без тестовых покупок.';
+ $('retention').replaceChildren(logLine('Повторные покупатели: '+percent(r.repeatPurchaseRate),r.repeatBuyers+' из '+r.buyers+' покупателей периода имеют ≥2 покупки за всю историю к дате отчёта.'),logLine('Возвращались за портретом: '+percent(r.returnRate),r.returning+' из '+r.active+' пользователей получили PNG в разные дни периода.'),logLine('D7: '+percent(r.d7Rate),r.returned+' из '+r.eligible+' пользователей с завершённым 7-м днём.'),el('p',r.firstRecordedAt?'Учёт доставок доступен с '+new Date(r.firstRecordedAt).toLocaleDateString('ru-RU')+'.':'История доставок пока не накоплена.','detail'));
+ $('referral-metrics').replaceChildren(logLine('Пришли по приглашению: '+number(f.invited),'Всего регистраций: '+number(f.registered)),logLine('Конверсия: '+percent(f.conversion),number(f.buyers)+' приглашённых совершили коммерческую покупку'),logLine('Бонусов начислено: '+number(f.bonuses),'По дате начисления бонуса'));
+ $('referral-leaders').replaceChildren();
+ for(const a of f.leaders)$('referral-leaders').append(logLine('ID '+a.referrer_id,a.invited+' приглашено · '+a.buyers+' купили · '+a.bonuses+' бонусов'));
+ if(!f.leaders.length)$('referral-leaders').append(el('p','Нет реферальных регистраций за период.','detail'));
+}
+function loadAdvancedAnalytics(seq){
+ analyticsData=null;$('export-report').disabled=true;
+ for(const id of ['trend-charts','retention','referral-metrics','referral-leaders'])$(id).replaceChildren();
+ $('analytics-status').textContent='Загрузка аналитики…';
+ rpc('adminAnalytics',{days:Number($('sales-period').value)},(e,x)=>{
+  if(seq!==insightsSeq||!data)return;
+  if(e||!x){$('analytics-status').textContent='Аналитика временно недоступна.';return;}
+  try{renderAdvanced(x);analyticsData=x;$('export-report').disabled=exportSending;$('analytics-status').textContent='Отчёт готов к экспорту.';}catch{$('analytics-status').textContent='Не удалось отобразить аналитику.';}
+ });
+}
+$('export-report').onclick=()=>{
+ if(!analyticsData||!data||exportSending)return;
+ const days=analyticsData.days,requestId=randomId();
+ exportSending=true;$('export-report').disabled=true;$('analytics-status').textContent='Формируем XLSX…';
+ rpc('adminExport',{days,requestId,confirmed:true},(e,x)=>{
+  exportSending=false;$('export-report').disabled=!analyticsData;
+  $('analytics-status').textContent=e||!x?'Отправка не подтверждена. Проверь личный чат с ботом.':x.duplicate?'Отчёт уже запрошен. Проверь чат.':'Отчёт отправлен в личный чат.';
+ });
+};
 
 let marketingBusy=false,marketingSeq=0,generationStats=null;
 function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');}

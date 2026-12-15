@@ -9,7 +9,8 @@ export function salesWindow(days,now=Date.now()){
 }
 const stars="SELECT 'stars' AS channel,o.package_id,o.user_id,o.stars AS amount,o.credits,w.created_at AS credited_at FROM payment_orders o JOIN payment_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:stars:'||o.id AND w.reference=r.charge_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='stars' WHERE o.status='paid' AND r.status='verified' AND r.user_id=o.user_id AND r.currency='XTR' AND r.stars=o.stars AND r.credits=o.credits";
 const rub="SELECT 'rub' AS channel,o.package_id,o.user_id,o.amount_minor AS amount,o.credits,w.created_at AS credited_at FROM external_orders o JOIN external_receipts r ON r.order_id=o.id JOIN wallet_events w ON w.id='purchase:rub:'||o.id AND w.reference=r.provider_payment_id AND w.user_id=o.user_id AND w.delta=o.credits AND w.kind='purchase' AND w.source='rub' WHERE o.status='paid' AND r.status='verified' AND r.amount_minor=o.amount_minor AND o.currency='RUB' AND r.currency=o.currency AND r.provider=o.provider";
-const paid='('+stars+' UNION ALL '+rub+') AS paid';
+export const VERIFIED_PURCHASES=stars+' UNION ALL '+rub;
+const paid='('+VERIFIED_PURCHASES+') AS paid';
 export const SALES_GROUP_SQL="SELECT channel,package_id,count(*) AS purchases,coalesce(sum(amount),0) AS amount,coalesce(sum(credits),0) AS credits FROM "+paid+" WHERE credited_at BETWEEN :since AND :until GROUP BY channel,package_id ORDER BY channel,package_id";
 export const SALES_RECENT_SQL="SELECT channel,package_id,user_id,amount,credits,credited_at FROM "+paid+" WHERE credited_at BETWEEN :since AND :until ORDER BY credited_at DESC,user_id DESC LIMIT 20";
 export const ERROR_INSERT_SQL="INSERT INTO generation_errors(id,user_id,mid,code,created_at) VALUES(:id,:uid,:mid,:code,:now) ON CONFLICT(id) DO NOTHING";

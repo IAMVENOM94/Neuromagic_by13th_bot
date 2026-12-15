@@ -5,6 +5,7 @@ import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
 import {readMetrics} from '../lib/generationMetrics.js';
+import {readAnalytics,exportAnalytics,checkReport} from '../lib/nativeAdminAnalytics.js';
 import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdminDirectory.js';
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';
@@ -14,7 +15,7 @@ export default async function(){
  let denied=false;
  try{await readAdminDashboard({userId:ids[0]},{});}catch(e){if(e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.')denied=true;else throw e;}
  if(!denied)throw Error('ADMIN_AUTH_FAILED');
- for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard]){
+ for(const fn of [issueAdminGift,readGiftHistory,readAdminInsights,changeAdminPause,readCampaigns,managePromo,createCampaign,sendCampaignBatch,readMetrics,readDirectory,readUserCard,readAnalytics,exportAnalytics]){
   let blocked=false;try{await fn({target:ids[0],count:1},{});}catch(e){blocked=e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.';}
   if(!blocked)throw Error('GIFT_AUTH_FAILED');
  }
@@ -29,7 +30,9 @@ export default async function(){
  const coverage=await backfillAdminIdentity(configuredUsers(cfg,policy(await kv.get('economy:policy:v1',{consistent:true}))));
  const directory=await readDirectory({query:String(ids[0]),page:0},ctx),card=await readUserCard({target:ids[0]},ctx);
  if(directory.count!==1||card.user.id!==ids[0]||!Array.isArray(card.wallet))throw Error('ADMIN_DIRECTORY_INVALID');
+ const analytics=await readAnalytics({days:7},ctx),report=await checkReport({days:7},ctx);
+ if(analytics.trend.length!==7||!report.ready||report.bytes<1000)throw Error('ADMIN_REPORT_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }
