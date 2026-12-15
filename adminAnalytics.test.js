@@ -17,7 +17,7 @@ test('trends and referral cohort exclude test or uncredited purchases and keep c
  for(const [id,at] of [['1:a',old],['1:b',old+7*86400000],['2:a',now-86400000],['2:b',now]])d.prepare('INSERT INTO generation_metrics VALUES(?,?,1)').run(id,at);
  assert.equal(d.prepare(D7_SQL).get({firstday:0,today:w.today,until:now}).returned,1);
  assert.equal(d.prepare(D7_SQL).get({firstday:0,today:w.today,until:now}).eligible,1);
- assert.equal(d.prepare(REPEAT_GENERATION_SQL).get({firstday:w.firstday,until:now}).returning,1);
+ assert.equal(d.prepare(REPEAT_GENERATION_SQL).get({firstday:w.firstday,until:now}).returning_users,1);
  assert.equal(ratio(0,0),null);d.close();
 });
 test('xlsx is a real ZIP workbook with numeric cells and inert inline strings',()=>{
@@ -25,4 +25,13 @@ test('xlsx is a real ZIP workbook with numeric cells and inert inline strings',(
  const b=Buffer.from(bytes);assert.equal(b.readUInt32LE(0),0x04034b50);assert.equal(b.readUInt32LE(b.length-22),0x06054b50);
  const entries={};let p=0;while(b.readUInt32LE(p)===0x04034b50){const size=b.readUInt32LE(p+18),nl=b.readUInt16LE(p+26),ex=b.readUInt16LE(p+28);const n=b.subarray(p+30,p+30+nl).toString();const at=p+30+nl+ex;entries[n]=b.subarray(at,at+size).toString();p=at+size;}
  assert.ok(entries['[Content_Types].xml']);assert.match(entries['xl/workbook.xml'],/Сводка/);const s=entries['xl/worksheets/sheet1.xml'];assert.match(s,/t="inlineStr"/);assert.match(s,/=unsafe\(\)/);assert.doesNotMatch(s,/<f>/);assert.match(s,/<v>10<\/v>/);assert.match(s,/a&lt;&amp;/);
+});
+
+import {readFileSync} from 'node:fs';
+import {Script} from 'node:vm';
+test('admin frontend parses and initializes once, preserving directory and analytics',()=>{
+ const s=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.doesNotThrow(()=>new Script(s));
+ assert.equal(s.split('tg?.ready();tg?.expand();load(0);').length-1,1);
+ for(const fn of ['loadDirectory','loadAdvancedAnalytics','loadGenerationMetrics','renderEstimate','renderAdvanced'])assert.equal(s.split('function '+fn+'(').length-1,1);
 });

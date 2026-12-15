@@ -12,7 +12,7 @@ async function collect(days){
  const p={':since':w.since,':until':w.until},activity={':firstday':w.firstday,':until':w.until};
  const [trend,buyers,usage,d7,start,refs,leaders]=await Promise.all([
  db.all(days===0?MONTH_TREND_SQL:TREND_SQL,p),db.get(REPEAT_PURCHASE_SQL,p),db.get(REPEAT_GENERATION_SQL,activity),db.get(D7_SQL,{...activity,':today':w.today}),db.get(METRIC_START_SQL),db.get(REF_SUMMARY_SQL,p),db.all(REF_LEADERS_SQL,p)]);
- return {days,generatedAt:now,trend:normalizeTrend(trend,days,now),retention:{buyers:buyers.buyers,repeatBuyers:buyers.repeat_buyers,repeatPurchaseRate:ratio(buyers.repeat_buyers,buyers.buyers),active:usage.active,returning:usage.returning,returnRate:ratio(usage.returning,usage.active),eligible:d7.eligible,returned:d7.returned,d7Rate:ratio(d7.returned,d7.eligible),firstRecordedAt:start.first_at??null},referral:{...refs,conversion:ratio(refs.buyers,refs.invited),leaders}};
+ return {days,generatedAt:now,trend:normalizeTrend(trend,days,now),retention:{buyers:buyers.buyers,repeatBuyers:buyers.repeat_buyers,repeatPurchaseRate:ratio(buyers.repeat_buyers,buyers.buyers),active:usage.active,returning:usage.returning_users,returnRate:ratio(usage.returning_users,usage.active),eligible:d7.eligible,returned:d7.returned,d7Rate:ratio(d7.returned,d7.eligible),firstRecordedAt:start.first_at??null},referral:{...refs,conversion:ratio(refs.buyers,refs.invited),leaders}};
 }
 export async function readAnalytics(input,ctx){await requireAdmin(ctx);return collect(input?.days??7);}
 export async function exportAnalytics(input,ctx){

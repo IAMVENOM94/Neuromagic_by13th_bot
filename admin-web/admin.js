@@ -264,19 +264,31 @@ $('campaign-create').addEventListener('click',()=>{
 });
 function renderEstimate(){
  const raw=$('estimate').value,n=Number(raw);
- $('estimate-result').textContent=raw!==''&&Number.isFinite(n)&&n>=0&&n<=100&&generationStats?'Оценка только завершённых ответов: 
+ $('estimate-result').textContent=raw!==''&&Number.isFinite(n)&&n>=0&&n<=100&&generationStats?'Оценка только завершённых ответов: $'+(n*generationStats.completed).toFixed(2)+' (не фактические расходы; ошибки и незавершённые запросы не включены).':'Фактические списания недоступны без отдельного доступа к биллингу OpenAI.';
+}
+function loadGenerationMetrics(seq){
+ generationStats=null;$('gen-metrics').replaceChildren();$('gen-styles').replaceChildren();renderEstimate();
+ rpc('adminMetrics',{days:Number($('sales-period').value)},(e,x)=>{
+  if(seq!==insightsSeq||!data)return;
+  if(e||!x){$('gen-metrics').textContent='Данные недоступны.';return;}
+  const t={terminal:0,completed:0,delivered:0,base_tokens:0,image_tokens:0,base_reported:0,image_reported:0};
+  for(const r of x.rows){for(const k of Object.keys(t))t[k]+=r[k]||0;$('gen-styles').append(logLine(r.style,'Ответов: '+r.terminal+' · PNG доставлено: '+r.delivered));}
+  generationStats=t;
+  for(const [label,value] of [['Завершённых ответов OpenAI',t.terminal],['PNG доставлено',t.delivered],['Токены модели',t.base_reported?number(t.base_tokens)+' ('+t.base_reported+'/'+t.terminal+' отчётов)':'нет отчётов'],['Токены изображения',t.image_reported?number(t.image_tokens)+' ('+t.image_reported+'/'+t.terminal+' отчётов)':'нет отчётов']])$('gen-metrics').append(logLine(label,String(value)));
+  renderEstimate();
+ });
+}
+$('estimate').addEventListener('input',renderEstimate);
+$('pause-review').addEventListener('click',reviewPause);
 $('pause-submit').addEventListener('click',submitPause);
 $('pause-cancel').addEventListener('click',cancelPause);
 $('sales-period').addEventListener('change',loadInsights);
-
 $('gift-review').addEventListener('click',reviewGift);
 $('gift-submit').addEventListener('click',submitGift);
 $('gift-close').addEventListener('click',()=>{
  if(giftSending)return;
  pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
 });
-
-
 let directory=null,directorySeq=0,searchQuery='',directoryPage=0,cardTarget=null,cardSeq=0,cardUser=null;
 function selectTab(name){
  if(giftSending||pendingGift||pauseSending||marketingBusy)return;
@@ -329,39 +341,5 @@ $('search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(
 $('refresh').addEventListener('click',()=>load());
 $('prev').addEventListener('click',()=>loadDirectory(Math.max(0,directoryPage-1)));
 $('next').addEventListener('click',()=>loadDirectory(directoryPage+1));
-$('back').addEventListener('click',()=>{if(tg)tg.close();});
-tg?.ready();tg?.expand();load(0);
-+(n*generationStats.completed).toFixed(2)+' (не фактические расходы; ошибки и незавершённые запросы не включены).':'Фактические списания недоступны без отдельного доступа к биллингу OpenAI.';
-}
-function loadGenerationMetrics(seq){
- generationStats=null;$('gen-metrics').replaceChildren();$('gen-styles').replaceChildren();renderEstimate();
- rpc('adminMetrics',{days:Number($('sales-period').value)},(e,x)=>{
-  if(seq!==insightsSeq||!data)return;
-  if(e||!x){$('gen-metrics').textContent='Данные недоступны.';return;}
-  const t={terminal:0,completed:0,delivered:0,base_tokens:0,image_tokens:0,base_reported:0,image_reported:0};
-  for(const r of x.rows){for(const k of Object.keys(t))t[k]+=r[k]||0;$('gen-styles').append(logLine(r.style,'Ответов: '+r.terminal+' · PNG доставлено: '+r.delivered));}
-  generationStats=t;
-  for(const [label,value] of [['Завершённых ответов OpenAI',t.terminal],['PNG доставлено',t.delivered],['Токены модели',t.base_reported?number(t.base_tokens)+' ('+t.base_reported+'/'+t.terminal+' отчётов)':'нет отчётов'],['Токены изображения',t.image_reported?number(t.image_tokens)+' ('+t.image_reported+'/'+t.terminal+' отчётов)':'нет отчётов']])$('gen-metrics').append(logLine(label,String(value)));
-  renderEstimate();
- });
-}
-$('estimate').addEventListener('input',renderEstimate);
-
-$('pause-review').addEventListener('click',reviewPause);
-$('pause-submit').addEventListener('click',submitPause);
-$('pause-cancel').addEventListener('click',cancelPause);
-$('sales-period').addEventListener('change',loadInsights);
-
-$('gift-review').addEventListener('click',reviewGift);
-$('gift-submit').addEventListener('click',submitGift);
-$('gift-close').addEventListener('click',()=>{
- if(giftSending)return;
- pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
-});
-
-$('search').addEventListener('input',()=>{if(data)renderUsers();});
-$('refresh').addEventListener('click',()=>load());
-$('prev').addEventListener('click',()=>load(Math.max(0,currentPage-1)));
-$('next').addEventListener('click',()=>load(currentPage+1));
 $('back').addEventListener('click',()=>{if(tg)tg.close();});
 tg?.ready();tg?.expand();load(0);
