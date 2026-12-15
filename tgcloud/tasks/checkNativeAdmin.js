@@ -1,4 +1,4 @@
-import {kv} from 'sdk';
+import {kv,fetch} from 'sdk';
 import {adminIds} from '../lib/accountModel.js';
 import {readAdminDashboard} from '../lib/nativeAdminData.js';
 import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
@@ -9,10 +9,24 @@ import {readAnalytics,exportAnalytics,checkReport,readStudioSettings,updateStudi
 import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdminDirectory.js';
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';
+import {studioSettings,studioSettingsView,saveStudioSettings} from '../lib/economy.js';
 export default async function(input={}){
  if(input?.notifications===true)return runAdminNotices({dryRun:input.dryRun===true});
  const cfg=await kv.get('private:config',{consistent:true}),ids=adminIds(cfg);
  if(!ids.length)throw Error('ADMIN_MISSING');
+ // Trusted CLI maintenance only. Preserve all other settings and existing keys.
+ if(input?.selectSunburst===true){
+  const model='gpt-image-2.6-sunburst';
+  if(!cfg?.openaiKey)throw Error('AI_CONFIG_MISSING');
+  const response=await fetch('https://api.openai.com/v1/models/'+encodeURIComponent(model),{headers:{Authorization:'Bearer '+cfg.openaiKey}});
+  if(!response.ok||(await response.json())?.id!==model)throw Error('SUNBURST_UNAVAILABLE');
+  const before=await studioSettings(),view=await studioSettingsView();
+  if(view.effectiveModel!==model)await saveStudioSettings(ids[0],{section:'model',model,confirmed:true,expectedVersion:before.version});
+  const after=await studioSettingsView();
+  if(after.effectiveModel!==model)throw Error('MODEL_SELECTION_NOT_CONFIRMED');
+  return {effectiveImageModel:after.effectiveModel,baseModel:after.baseModel,modelAccessVerified:true,settingsChanged:view.effectiveModel!==model,paidGeneration:false};
+ }
+
  let denied=false;
  try{await readAdminDashboard({userId:ids[0]},{});}catch(e){if(e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.')denied=true;else throw e;}
  if(!denied)throw Error('ADMIN_AUTH_FAILED');
