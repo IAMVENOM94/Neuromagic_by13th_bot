@@ -1,4 +1,5 @@
 import {db,kv,cache,EndpointError} from 'sdk';
+import {requireStaff} from './nativeAdminData.js';
 import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE} from './nativeAdminModel.js';
 import {configuredUsers} from './adminUsersModel.js';
 import {adminIds,normalizeAccount} from './accountModel.js';
@@ -11,7 +12,7 @@ import {ERROR_TTL_MS} from './adminOpsModel.js';
 const safe=async fn=>{try{return await fn();}catch{return undefined;}};
 async function requireAdmin(ctx){
  const cfg=await kv.get('private:config',{consistent:true});
- if(!authorizedAdmin(cfg,ctx))throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
+ await requireStaff(ctx,'members');
  const p=policy(await kv.get('economy:policy:v1',{consistent:true}));
  return {cfg,configured:configuredUsers(cfg,p)};
 }

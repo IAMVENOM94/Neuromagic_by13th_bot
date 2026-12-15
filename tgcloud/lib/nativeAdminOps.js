@@ -1,5 +1,6 @@
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
-import {authorizedAdmin} from './nativeAdminModel.js';
+import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
+import {requireStaff,auditAction} from './nativeAdminData.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
@@ -7,7 +8,7 @@ async function requireAdmin(ctx){
  return ctx.initData.user.id;
 }
 export async function readAdminInsights(input,ctx){
- await requireAdmin(ctx);
+ await requireStaff(ctx,'finance');
  let window;try{window=salesWindow(input?.days??7);}catch{throw new EndpointError('Некорректный период.',{code:'INVALID_PERIOD'});}
  const params={':since':window.since,':until':window.until},errParams={':since':Date.now()-ERROR_TTL_MS};
  const [groups,recent,errorCount,errors]=await Promise.all([db.all(SALES_GROUP_SQL,params),db.all(SALES_RECENT_SQL,params),db.get(ERROR_COUNT_SQL,errParams),db.all(ERROR_RECENT_SQL,errParams)]);
@@ -16,7 +17,7 @@ export async function readAdminInsights(input,ctx){
 export async function changeAdminPause(input,ctx){
  const id=await requireAdmin(ctx);
  if(typeof input?.paused!=='boolean'||typeof input?.expectedPaused!=='boolean'||!Number.isSafeInteger(input?.expectedVersion)||input.expectedVersion<0)throw new EndpointError('Некорректная операция.',{code:'PAUSE_INVALID'});
- try{return await setStudioPauseFromWeb(id,input);}
+ try{const result=await setStudioPauseFromWeb(id,input);await auditAction(id,input.paused?'pause':'resume','');return result;}
  catch(e){const code=['PAUSE_STALE','PAUSE_INVALID','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'PAUSE_UNKNOWN';throw new EndpointError('Состояние не подтверждено. Обнови данные перед новой операцией.',{code});}
 }
 
@@ -29,7 +30,7 @@ async function collect(days){
  db.all(days===0?MONTH_TREND_SQL:TREND_SQL,p),db.get(REPEAT_PURCHASE_SQL,p),db.get(REPEAT_GENERATION_SQL,activity),db.get(D7_SQL,{...activity,':today':w.today}),db.get(METRIC_START_SQL),db.get(REF_SUMMARY_SQL,p),db.all(REF_LEADERS_SQL,p)]);
  return {days,generatedAt:now,trend:normalizeTrend(trend,days,now),retention:{buyers:buyers.buyers,repeatBuyers:buyers.repeat_buyers,repeatPurchaseRate:ratio(buyers.repeat_buyers,buyers.buyers),active:usage.active,returning:usage.returning_users,returnRate:ratio(usage.returning_users,usage.active),eligible:d7.eligible,returned:d7.returned,d7Rate:ratio(d7.returned,d7.eligible),firstRecordedAt:start.first_at??null},referral:{...refs,conversion:ratio(refs.buyers,refs.invited),leaders}};
 }
-export async function readAnalytics(input,ctx){await requireAdmin(ctx);return collect(input?.days??7);}
+export async function readAnalytics(input,ctx){await requireStaff(ctx,'finance');return collect(input?.days??7);}
 export async function exportAnalytics(input,ctx){
  const id=await requireAdmin(ctx);
  if(input?.confirmed!==true||typeof input?.requestId!=='string'||!/^[a-f0-9]{32}$/.test(input.requestId))throw new EndpointError('Подтверди экспорт.',{code:'EXPORT_INVALID'});
@@ -41,7 +42,7 @@ export async function exportAnalytics(input,ctx){
  const name='neuromagic-report-'+new Date(x.generatedAt+10800000).toISOString().slice(0,10)+'.xlsx';
  const r=await api.sendDocument({chat_id:id,document:new InputFile(bytes,name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),caption:'📊 Отчёт Нейромагии · '+(x.days===0?'за всё время':x.days+' дн.')+' · МСК. Брутто, без комиссий и расходов API.'});
  if(r===false||r?.ok===false)throw new EndpointError('Отправка отчёта не подтверждена.',{code:'EXPORT_UNKNOWN'});
- return {sent:true};
+ await auditAction(id,'report_export',String(input.days??7));return {sent:true};
 }
 export async function checkReport(input,ctx){
  await requireAdmin(ctx);
@@ -53,7 +54,7 @@ export async function checkReport(input,ctx){
 export async function readStudioSettings(input,ctx){await requireAdmin(ctx);return studioSettingsView();}
 export async function updateStudioSettings(input,ctx){
  const admin=await requireAdmin(ctx);
- try{return await saveStudioSettings(admin,input);}
+ try{const result=await saveStudioSettings(admin,input);await auditAction(admin,'settings_'+input.section,'');return result;}
  catch(e){const code=['SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'SETTINGS_UNKNOWN';throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Модель недоступна для текущего ключа OpenAI.':'Настройка не подтверждена. Обнови данные перед повтором.',{code});}
 }
 
@@ -150,7 +151,7 @@ export async function adminLab(input,ctx){
   // Persist the one-use claim before enqueue. A lost acknowledgement must
   // not create a second paid request. The worker itself claims queued once.
   try{await tasks.enqueue('generate',{lab:{id,session:s.id,slot}});}catch{}
-  return labPublicRun(r);
+  await auditAction(id,'lab_start',s.id+':'+slot);return labPublicRun(r);
  });
  if(action==='lab_poll'){
   if(!labId(input.session)||!LAB_SLOTS.includes(input.slot))throw labError('LAB_INVALID');
@@ -299,7 +300,7 @@ export async function qualityCommand(id,text){
  try{return await qualityReport(id,m[1],'other',m[2].trim());}catch{return qualitySend(id,'Не удалось подтвердить жалобу. Повтор не создаст дубликат.');}
 }
 export async function adminQuality(input,ctx){
- const admin=await requireAdmin(ctx);
+ const access=await requireStaff(ctx,'quality'),admin=access.id;
  if(input?.action==='quality_list'){
   const filter=input.filter??'open',page=input.page??0;
   if(!['open','closed','all'].includes(filter)||!Number.isSafeInteger(page)||page<0||page>10000)throw labError('QUALITY_INVALID');
@@ -309,6 +310,7 @@ export async function adminQuality(input,ctx){
   return {page:actual,pages,count:count.n,stats,styles,rows};
  }
  if(input?.action!=='quality_resolve'||input.confirmed!==true||typeof input.id!=='string'||!/^[1-9]\d{0,15}:[A-Za-z0-9_-]{1,48}$/.test(input.id)||!['close','compensate'].includes(input.decision))throw labError('QUALITY_INVALID');
+ await requireStaff(ctx,input.decision==='compensate'?'quality_compensate':'quality_close');
  const row=await db.get(QUALITY_CASE_SQL,{':id':input.id});
  if(!row||row.status==='none')throw labError('QUALITY_NOT_FOUND');
  if(row.effective_status!=='open')return {status:row.effective_status,duplicate:true};
@@ -333,6 +335,7 @@ export async function adminQuality(input,ctx){
  }
  const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
  if(changed)try{await qualitySend(row.user_id,fresh.effective_status==='compensated'?'🎁 По обращению '+row.mid+' начислена 1 компенсационная генерация. /wallet — баланс.':'Обращение '+row.mid+' рассмотрено и закрыто без компенсации. По вопросам обратись в поддержку.');}catch{}
+ if(changed)await auditAction(admin,input.decision==='compensate'?'quality_compensate':'quality_close',row.id);
  return {status:fresh.effective_status,duplicate:!changed};
 }
 
@@ -362,7 +365,7 @@ export async function adminNotices(input,ctx){
  }
  if(input?.action==='notice_settings')return labLock('notice:settings:'+admin,async()=>{
   let next;try{next=changeNoticePrefs(await noticeSettings(admin),input);}catch{throw labError('NOTICE_STALE','Настройки изменились. Обнови данные.');}
-  await kv.set(noticePrefKey(admin),next);return next;
+  await kv.set(noticePrefKey(admin),next);await auditAction(admin,'notice_settings','');return next;
  });
  throw labError('NOTICE_INVALID');
 }
@@ -411,4 +414,32 @@ export async function runAdminNotices({dryRun=false}={}){
   }catch{errors++;}
  }
  return {noticeSchedulerReady:true,dryRun,admins:ids.length,enabled,sent,digests,errors};
+}
+
+export async function supportErrors(input,ctx){
+ await requireStaff(ctx,'technical');
+ const p={':since':Date.now()-ERROR_TTL_MS};
+ const [count,errors]=await Promise.all([db.get(ERROR_COUNT_SQL,p),db.all(ERROR_RECENT_SQL,p)]);
+ return {errorCount:count.n,errors};
+}
+export async function adminStaff(input,ctx){
+ const actor=(await requireStaff(ctx,'staff')).id,cfg=await kv.get('private:config',{consistent:true}),owners=adminIds(cfg);
+ if(input?.action==='staff_list'){
+  const [staff,roles,audit]=await Promise.all([db.all(STAFF_LIST_SQL),db.all(STAFF_AUDIT_SQL),db.all(ACTION_LIST_SQL)]);
+  return {owners,staff:staff.filter(r=>!owners.includes(r.target_id)),roles,audit};
+ }
+ if(input?.action==='staff_lookup'){
+  const target=input.target;
+  if(!Number.isSafeInteger(target)||target<=0||owners.includes(target))throw labError('STAFF_INVALID','Владелец защищён или ID некорректен.');
+  const known=await db.get('SELECT user_id FROM referral_users WHERE user_id=:uid',{':uid':target});
+  const old=await db.get(STAFF_LATEST_SQL,{':uid':target});
+  if(!known&&!old)throw labError('STAFF_UNKNOWN_USER','Сотрудник должен сначала открыть бота и нажать /start.');
+  return {target,role:old?.role||'none',version:old?.version||0};
+ }
+ if(input?.action!=='staff_change')throw labError('STAFF_INVALID');
+ let p;try{p=staffChangeSpec(input,actor,owners);}catch{throw labError('STAFF_INVALID','Нельзя изменить владельца или назначить неизвестную роль.');}
+ if(input.role!=='none'&&!await db.get('SELECT user_id FROM referral_users WHERE user_id=:uid',{':uid':input.target}))throw labError('STAFF_UNKNOWN_USER','Сотрудник должен сначала открыть бота и нажать /start.');
+ const r=await db.run(STAFF_CHANGE_SQL,p),event=await db.get(STAFF_EVENT_SQL,{':id':p[':id']});
+ if(!event||event.target_id!==input.target||event.role!==input.role||event.version!==input.expectedVersion+1||event.actor_id!==actor||event.request_id!==input.requestId)throw labError('STAFF_STALE','Роль изменилась. Обнови список.');
+ return {ok:true,duplicate:r.rowsAffected!==1};
 }

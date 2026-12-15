@@ -15,6 +15,7 @@ on:
       - 'lab.test.js'
       - 'quality.test.js'
       - 'notifications.test.js'
+      - 'staff.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'

@@ -33,5 +33,5 @@ test('journal is deduplicated and sanitized and can prune old entries',()=>{
  assert.equal(errorEntry(1,'invalid id','A',1),null);
 });
 test('ops endpoints check verified admin context before reads or mutation',()=>{
- const s=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');assert.ok(s.indexOf('await requireAdmin(ctx)')<s.indexOf('db.all(SALES_GROUP_SQL'));assert.match(s,/const id=await requireAdmin\(ctx\)/);
+ const s=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');assert.ok(s.indexOf("await requireStaff(ctx,'finance')")<s.indexOf('db.all(SALES_GROUP_SQL'));assert.match(s,/const id=await requireAdmin\(ctx\)/);
 });

@@ -90,3 +90,10 @@ export const adminQualityOpened=table('admin_quality_opened',{
 export const adminNoticeState=table('admin_notice_state',{
  id:text('id').primaryKey(),readAt:integer('read_at').notNull(),pushStatus:text('push_status').notNull(),pushAt:integer('push_at').notNull()
 });
+
+export const staffRoleEvents=table('staff_role_events',{
+ id:text('id').primaryKey(),targetId:integer('target_id').notNull(),role:text('role').notNull(),version:integer('version').notNull(),actorId:integer('actor_id').notNull(),requestId:text('request_id').notNull(),createdAt:integer('created_at').notNull()
+},t=>({targetIdx:index('staff_target_idx').on(t.targetId)}));
+export const adminActionAudit=table('admin_action_audit',{
+ id:text('id').primaryKey(),actorId:integer('actor_id').notNull(),action:text('action').notNull(),target:text('target').notNull(),createdAt:integer('created_at').notNull()
+},t=>({dateIdx:index('admin_action_date_idx').on(t.createdAt)}));

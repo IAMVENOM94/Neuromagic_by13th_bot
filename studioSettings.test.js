@@ -47,5 +47,5 @@ test('model and aesthetic overrides are versioned, reversible, and never replace
  s=patchStudioSettings(s,{section:'model',model:'',expectedVersion:2,confirmed:true},42);
  assert.equal(effectiveImageModel(s,'configured'),'configured');
  const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
- assert.match(ops,/const admin=await requireAdmin\(ctx\);\n try\{return await saveStudioSettings/);
+ assert.match(ops,/const admin=await requireAdmin\(ctx\);\n try\{const result=await saveStudioSettings/);
 });

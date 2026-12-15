@@ -1,13 +1,12 @@
 import {api,db,kv,cache,EndpointError} from 'sdk';
-import {authorizedAdmin} from './nativeAdminModel.js';
+import {requireStaff,auditAction} from './nativeAdminData.js';
 import {adminIds} from './accountModel.js';
 import {studioAccess} from './economy.js';
 import {promoCode,promoSpec,REDEEM_SQL,PROMOS_SQL,campaignId,campaignText,CAMPAIGN_LIST_SQL,AUDIENCE_SQL,CLAIM_SEND_SQL} from './campaignModel.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const err=(code)=>new EndpointError('Операция не подтверждена. Обнови данные.',{code});
 async function requireAdmin(ctx){
- if(!authorizedAdmin(await kv.get('private:config',{consistent:true}),ctx))throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
- return ctx.initData.user.id;
+ return (await requireStaff(ctx,'marketing')).id;
 }
 export async function redeemPromo(id,text){
  const code=promoCode(String(text).trim().split(/\s+/)[1]);
@@ -36,13 +35,13 @@ export async function managePromo(input,ctx){
  if(input?.action==='disable'){
   const code=promoCode(input.code);if(!code)throw err('PROMO_INVALID');
   await db.run('UPDATE promo_codes SET enabled=0 WHERE code=:code',{':code':code});
-  return {ok:true};
+  await auditAction(admin,'promo_disable',code);return {ok:true};
  }
  if(input?.action!=='create')throw err('PROMO_INVALID');
  let p;try{p=promoSpec(input);}catch{throw err('PROMO_INVALID');}
  const r=await db.run('INSERT INTO promo_codes(code,credits,max_uses,expires_at,enabled,created_at,admin_id) VALUES(:code,:credits,:limit,:expires,1,:now,:admin) ON CONFLICT(code) DO NOTHING',{':code':p.code,':credits':p.credits,':limit':p.limit,':expires':p.expires,':now':Date.now(),':admin':admin});
  if(r.rowsAffected!==1)throw err('PROMO_EXISTS');
- return {ok:true,code:p.code};
+ await auditAction(admin,'promo_create',p.code);return {ok:true,code:p.code};
 }
 export async function createCampaign(input,ctx){
  const admin=await requireAdmin(ctx),id=campaignId(input?.id),body=campaignText(input?.body);
@@ -50,7 +49,7 @@ export async function createCampaign(input,ctx){
  await db.run('INSERT INTO broadcast_campaigns(id,body,created_at,admin_id) VALUES(:id,:body,:now,:admin) ON CONFLICT(id) DO NOTHING',{':id':id,':body':body,':now':Date.now(),':admin':admin});
  const row=await db.get('SELECT body FROM broadcast_campaigns WHERE id=:id',{':id':id});
  if(row?.body!==body)throw err('CAMPAIGN_CONFLICT');
- return {ok:true,id};
+ await auditAction(admin,'campaign_create',id);return {ok:true,id};
 }
 export async function sendCampaignBatch(input,ctx){
  const admin=await requireAdmin(ctx),campaign=campaignId(input?.id),batch=campaignId(input?.batch);
@@ -75,6 +74,6 @@ export async function sendCampaignBatch(input,ctx){
     await db.run("UPDATE broadcast_deliveries SET status='sent' WHERE id=:id",{':id':id});sent++;
    }catch{uncertain++;}
   }
-  return {sent,uncertain,duplicate:false};
+  await auditAction(admin,'campaign_send',campaign);return {sent,uncertain,duplicate:false};
  }finally{try{if(String(await cache.get(key))===token)await cache.delete(key);}catch{}}
 }

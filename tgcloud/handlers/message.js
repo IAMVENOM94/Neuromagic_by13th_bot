@@ -70,6 +70,7 @@ async function handleMessage(m) {
  if(m.text==='/orders')return myRequests(id);
  if(m.text==='/styles')return publicStyles(id);
  if(m.text==='/about')return publicAbout(id);
+ if(m.text==='/admin_web')return openAdminMiniApp(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
  if(m.text==='/photo')return photoMenu(id);
  if(m.text==='/archive')return archiveMenu(id);
@@ -81,7 +82,6 @@ async function handleMessage(m) {
  if(m.text==='/history')return showHistory(id);
  if(m.text==='/balance'||m.text==='/limit')return showBalance(id);
  if(m.text==='/admin')return showAdmin(id);
- if(m.text==='/admin_web')return openAdminMiniApp(id);
  if(m.text==='/users')return showAdminUsers(id);
  if(m.text==='/admin_orders')return adminRequests(id);
  if(m.text==='/wallet'){try{return await showWallet(id);}catch{return say(id,'Оплаченный баланс временно недоступен.');}}

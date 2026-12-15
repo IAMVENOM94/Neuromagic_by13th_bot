@@ -1,5 +1,6 @@
 import {db,kv,EndpointError} from 'sdk';
 import {authorizedAdmin} from './nativeAdminModel.js';
+import {auditAction} from './nativeAdminData.js';
 import {adminIds} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
@@ -25,7 +26,7 @@ export async function readGiftHistory(input,ctx){
 export async function issueAdminGift(input,ctx){
  const {cfg,p,target,admin}=await targetContext(input,ctx);
  if(!parseWebGift(input)||adminIds(cfg).includes(target)||!hasStudioAccess(cfg,p,target))throw denied('Начисление недоступно или некорректно.','GIFT_INVALID');
- try{return await grantWebGiftStored(admin,input);}
+ try{const result=await grantWebGiftStored(admin,input);if(!result.duplicate)await auditAction(admin,'gift',String(target));return result;}
  catch(e){
   const code=['GIFT_CONFLICT','GIFT_RATE_LIMIT','INVALID_GIFT','INVALID_CREDITS','ACCOUNT_BUSY'].includes(e?.message)?e.message:'GIFT_UNKNOWN';
   throw denied('Начисление не подтверждено. Проверь историю; повторяй только ту же операцию.',code);

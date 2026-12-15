@@ -11,7 +11,7 @@ function renderUsers(){
   const card=el('article','','user'),top=el('div','','line');
   top.append(el('strong',u.username?'@'+u.username:u.usernameKnown?'Без username':'Username неизвестен'),el('span',u.admin?'∞':number(u.total),'balance'));
   card.append(top,el('div','ID: '+u.id+(u.admin?' · Администратор':''),'detail'),el('div','Бесплатные: '+number(u.free)+' · Купленные + бонусы: '+number(u.paid),'detail'),el('div','Готово: '+number(u.completed)+' · '+(u.active===null?'Статус неизвестен':u.active?'Активная задача':'Свободен'),'detail'));
-  const gift=el('button',u.admin?'История начислений':'🎁 Выдать генерации','secondary');gift.type='button';gift.addEventListener('click',()=>openGift(u));card.append(gift);
+  if(can('gift')){const gift=el('button',u.admin?'История начислений':'🎁 Выдать генерации','secondary');gift.type='button';gift.addEventListener('click',()=>openGift(u));card.append(gift);}
   const profile=el('button','Карточка пользователя','secondary');profile.type='button';profile.onclick=()=>openUserCard(u.id);card.append(profile);
   $('users').append(card);
  }
@@ -19,6 +19,7 @@ function renderUsers(){
 }
 function render(){
  $('metrics').replaceChildren();
+ if(!can('overview')){$('dashboard').hidden=false;applyRole();if(can('quality'))loadQuality(0);if(can('technical'))loadTechnical();return;}
  const active=data.users.filter(u=>u.active===true).length;
  for(const [label,value] of [['Всего пользователей',number(data.userCount)],['Активные в выборке',number(active)],['Поступления Stars',number(data.stars)+' ⭐'],['Поступления ЮKassa',(data.rubMinor/100).toLocaleString('ru-RU')+' ₽'],['Покупки Stars',number(data.starsPurchases)],['Покупки ЮKassa',number(data.rubPurchases)]]){
   const e=el('div','','metric');e.append(el('small',label),el('strong',value));$('metrics').append(e);
@@ -27,11 +28,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();if(document.querySelector('[data-tab="quality"][aria-pressed="true"]'))loadQuality();noticeLoad();
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;applyRole();if(can('members')){renderUsers();loadDirectory(0,searchQuery);}if(can('pause'))renderControl();if(can('finance'))loadInsights();if(can('marketing'))loadMarketing();if(can('settings')&&document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(can('lab')&&document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();if(can('quality')&&document.querySelector('[data-tab="quality"][aria-pressed="true"]'))loadQuality();if(can('notices'))noticeLoad();if(can('staff')&&document.querySelector('[data-tab="staff"][aria-pressed="true"]'))loadStaff();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy)return;
- noticeSeq++;noticeData=null;qualitySeq++;labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy||staffBusy)return;
+ staffSeq++;staffLookupSeq++;staffTarget=null;$('staff-save').disabled=true;noticeSeq++;noticeData=null;qualitySeq++;labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
  closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -209,7 +210,7 @@ function loadAdvancedAnalytics(seq){
  rpc('adminInsights',{action:'analytics',days:Number($('sales-period').value)},(e,x)=>{
   if(seq!==insightsSeq||!data)return;
   if(e||!x){$('analytics-status').textContent='Аналитика временно недоступна.';return;}
-  try{renderAdvanced(x);analyticsData=x;$('export-report').disabled=exportSending;$('analytics-status').textContent='Отчёт готов к экспорту.';}catch{$('analytics-status').textContent='Не удалось отобразить аналитику.';}
+  try{renderAdvanced(x);analyticsData=x;$('export-report').disabled=exportSending||!can('export');$('analytics-status').textContent='Отчёт готов к экспорту.';}catch{$('analytics-status').textContent='Не удалось отобразить аналитику.';}
  });
 }
 $('export-report').onclick=()=>{
@@ -480,6 +481,7 @@ function loadQuality(page=qualityPage){
    if(r.comment)card.append(el('p',r.comment));
    card.append(el('p',r.effective_status==='compensated'?'Компенсация начислена':r.effective_status==='closed'?'Закрыто без компенсации':'На рассмотрении','detail'));
    if(r.effective_status==='open')for(const [label,decision] of [['🎁 Компенсировать 1 генерацию','compensate'],['Закрыть без компенсации','close']]){
+    if(!can(decision==='close'?'quality_close':'quality_compensate'))continue;
     const b=el('button',label,decision==='close'?'secondary':'');b.type='button';b.onclick=()=>resolveQuality(r,decision);card.append(b);
    }
    $('quality-cases').append(card);
@@ -555,8 +557,81 @@ $('notice-save').onclick=()=>{
  noticeAction('notice_settings',input);
 };
 
+
+let staffSeq=0,staffLookupSeq=0,staffBusy=false,staffTarget=null;
+const roleNames={owner:'Владелец',administrator:'Администратор',moderator:'Модератор',support:'Поддержка',none:'Нет доступа'};
+function can(right){return Array.isArray(data?.access?.rights)&&data.access.rights.includes(right);}
+function applyRole(){
+ const name=data?.access?.role;
+ $('status').textContent='Роль: '+(roleNames[name]||'—')+' · '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
+ const buttons=[...document.querySelectorAll('[data-tab]')];
+ for(const b of buttons)b.hidden=!can(b.dataset.tab);
+ let active=buttons.find(b=>b.getAttribute('aria-pressed')==='true'&&!b.hidden);
+ if(!active)active=buttons.find(b=>!b.hidden);
+ for(const b of buttons)b.setAttribute('aria-pressed',String(b===active));
+ for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==active?.dataset.tab;
+ $('control-title').closest('section').hidden=!can('pause');
+ $('export-report').closest('section').hidden=!can('export');
+}
+function loadTechnical(){
+ const seq=++insightsSeq;
+ rpc('adminInsights',{action:'support_errors'},(e,x)=>{
+  if(seq!==insightsSeq||!data||!can('technical'))return;
+  $('error-log').replaceChildren();$('error-count').textContent='';
+  if(e||!x){$('error-log').append(el('p','Журнал недоступен.','detail'));return;}
+  $('error-count').textContent='('+number(x.errorCount)+')';
+  for(const a of x.errors)$('error-log').append(logLine(a.code,'ID '+a.user_id+' · задача '+a.mid+' · '+new Date(a.created_at).toLocaleString('ru-RU')));
+  if(!x.errors.length)$('error-log').append(el('p','Новых записей нет.','detail'));
+ });
+}
+function loadStaff(){
+ if(!can('staff')||staffBusy)return;
+ const seq=++staffSeq;
+ rpc('adminInsights',{action:'staff_list'},(e,x)=>{
+  if(seq!==staffSeq||!can('staff'))return;
+  if(e||!x){$('staff-status').textContent='Список недоступен.';return;}
+  $('staff-owners').replaceChildren(el('p','Защищённые владельцы: '+x.owners.join(', '),'detail'));
+  for(const id of ['staff-list','staff-roles-log','staff-action-log'])$(id).replaceChildren();
+  for(const r of x.staff){const row=logLine('ID '+r.target_id,roleNames[r.role]+' · версия '+r.version);const b=el('button','Изменить','secondary');b.type='button';b.onclick=()=>{$('staff-target').value=String(r.target_id);lookupStaff();};row.append(b);$('staff-list').append(row);}
+  if(!x.staff.length)$('staff-list').append(el('p','Сотрудники ещё не назначены.','detail'));
+  for(const r of x.roles)$('staff-roles-log').append(logLine('ID '+r.target_id+' → '+roleNames[r.role],'Владелец '+r.actor_id+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
+  for(const r of x.audit)$('staff-action-log').append(logLine(r.action+(r.target?' · '+r.target:''),'ID '+r.actor_id+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
+ });
+}
+function lookupStaff(){
+ if(!can('staff')||staffBusy)return;
+ const target=Number($('staff-target').value.trim());
+ staffTarget=null;$('staff-save').disabled=true;
+ if(!Number.isSafeInteger(target)||target<=0){$('staff-status').textContent='Укажи Telegram ID.';return;}
+ const seq=++staffLookupSeq;
+ rpc('adminInsights',{action:'staff_lookup',target},(e,x)=>{
+  if(seq!==staffLookupSeq||!can('staff'))return;
+  if(e||!x){$('staff-status').textContent='Пользователь не найден или является защищённым владельцем. Сначала /start.';return;}
+  if(Number($('staff-target').value)!==target)return;
+  staffTarget=x;$('staff-current').textContent='Текущая роль: '+roleNames[x.role]+' · версия '+x.version;$('staff-role').value=x.role;$('staff-save').disabled=false;
+ });
+}
+$('staff-target').oninput=()=>{staffLookupSeq++;staffTarget=null;$('staff-save').disabled=true;$('staff-current').textContent='';};
+$('staff-lookup').onclick=lookupStaff;
+$('staff-save').onclick=()=>{
+ if(!can('staff')||staffBusy||!staffTarget)return;
+ const target=staffTarget.target,role=$('staff-role').value,expectedVersion=staffTarget.version,requestId=randomId();
+ const start=()=>{
+  if(!can('staff')||staffBusy||staffTarget?.target!==target||staffTarget?.version!==expectedVersion)return;
+  staffBusy=true;$('staff-save').disabled=true;
+  rpc('adminInsights',{action:'staff_change',target,role,expectedVersion,requestId,confirmed:true},(e,x)=>{
+   staffBusy=false;staffTarget=null;
+   $('staff-status').textContent=e||!x?'Решение не подтверждено. Проверь текущую роль.':'Роль сохранена.';
+   loadStaff();lookupStaff();
+  });
+ };
+ const text='ID '+target+': '+roleNames[role]+'?';
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(text,ok=>{if(ok)start();});else if(window.confirm(text))start();
+};
+
 function selectTab(name){
- if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy)return;
+ if(!can(name))return;
+ if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy||qualityBusy||noticeBusy||staffBusy)return;
  for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
  if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
@@ -564,6 +639,8 @@ function selectTab(name){
  if(name==='lab'&&data)loadLab();
  if(name==='quality'&&data)loadQuality(0);
  if(name==='notices'&&data)noticeLoad(0);
+ if(name==='staff')loadStaff();
+ if(name==='technical'&&!can('finance'))loadTechnical();
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){
@@ -597,7 +674,7 @@ function openUserCard(target){
   section('Операции кошелька · последние 20',x.wallet,r=>logLine((r.delta>0?'+':'')+r.delta+' · '+r.kind,r.source+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
   section('Подарки · последние 20',x.gifts,r=>logLine('+'+r.count+' генераций',new Date(r.at).toLocaleString('ru-RU')+' · '+r.source));
   section('Ошибки · последние 15 за 30 дней',x.errors,r=>logLine(r.code,r.mid+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
-  $('user-card-gift').hidden=u.admin;
+  $('user-card-gift').hidden=u.admin||!can('gift');
  });
  $('user-card').scrollIntoView({block:'start',behavior:'smooth'});
 }

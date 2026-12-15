@@ -20,5 +20,5 @@ test('native frontend calls Telegram SDK; no external snapshot or admin secret',
  assert.match(js,/Serverless\.call\('adminDashboard',\{page\},finish\)/);
  assert.doesNotMatch(js,/api\/admin\/publish|adminSyncSecret|\/api\/admin\/dashboard/);
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
- assert.ok(source.indexOf('if(!authorizedAdmin(cfg,ctx))')<source.indexOf('db.get(q.count)'));
+ assert.ok(source.indexOf('if(!access)throw')<source.indexOf('db.get(q.count)'));
 });
