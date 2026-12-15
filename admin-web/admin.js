@@ -1,7 +1,7 @@
 const tg=window.Telegram?.WebApp;
 const $=id=>document.getElementById(id);
-let data=null,currentPage=0,loading=false,giftUser=null,pendingGift=null,giftSending=false,giftSequence=0;
-function clearDashboard(){data=null;$('dashboard').hidden=true;$('metrics').replaceChildren();$('users').replaceChildren();$('coverage').textContent='';}
+let data=null,currentPage=0,loading=false,giftUser=null,pendingGift=null,giftSending=false,giftSequence=0,insightsSeq=0,pausePending=null,pauseSending=false;
+function clearDashboard(){insightsSeq++;data=null;pausePending=null;$('pause-confirm').hidden=true;$('pause-message').textContent='';for(const id of ['sales-metrics','sales-packages','sales-recent','error-log'])$(id).replaceChildren();$('error-count').textContent='';$('dashboard').hidden=true;$('metrics').replaceChildren();$('users').replaceChildren();$('coverage').textContent='';}
 const number=n=>n===null||n===undefined?'—':Number(n).toLocaleString('ru-RU');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 function renderUsers(){
@@ -27,10 +27,10 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;renderUsers();
+ currentPage=data.page;$('dashboard').hidden=false;renderUsers();renderControl();loadInsights();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift)return;
+ if(loading||giftSending||pendingGift||pauseSending)return;
  closeGift();clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -109,6 +109,65 @@ function submitGift(){
   showGiftHistory();
  });
 }
+
+function renderControl(){
+ const c=data?.control;
+ if(!c){$('pause-review').disabled=true;$('control-state').textContent='Состояние недоступно.';return;}
+ $('control-state').textContent=c.paused?'⏸ Новые генерации на паузе':c.cap===0?'⛔ Аварийный лимит = 0':'🟢 Новые генерации разрешены';
+ $('pause-review').disabled=pauseSending;
+ $('pause-review').textContent=c.paused?'▶ Снять паузу':'⏸ Приостановить новые генерации';
+ $('control-audit').textContent=c.audit?.at?'Последнее изменение паузы: '+new Date(c.audit.at).toLocaleString('ru-RU')+' · '+c.audit.source:'История изменений паузы пока отсутствует.';
+}
+function reviewPause(){
+ if(!data?.control||pauseSending||giftSending||pendingGift)return;
+ const c=data.control;
+ pausePending={paused:!c.paused,expectedPaused:c.paused,expectedVersion:c.audit.version};
+ $('pause-warning').textContent=pausePending.paused?'Остановить новые генерации? Уже принятые OpenAI запросы продолжат обработку. Новые покупки могут стать недоступны.':'Разрешить новые генерации? Настроенный бюджет и аварийный лимит сохраняются.';
+ $('pause-confirm').hidden=false;$('pause-review').disabled=true;
+ $('pause-submit').textContent=pausePending.paused?'Да, приостановить':'Да, снять паузу';
+}
+function cancelPause(){if(pauseSending)return;pausePending=null;$('pause-confirm').hidden=true;renderControl();}
+function submitPause(){
+ if(!pausePending||pauseSending||giftSending||pendingGift)return;
+ pauseSending=true;$('pause-submit').disabled=true;$('pause-cancel').disabled=true;
+ rpc('adminPause',pausePending,(err,result)=>{
+  pauseSending=false;$('pause-submit').disabled=false;$('pause-cancel').disabled=false;
+  pausePending=null;$('pause-confirm').hidden=true;
+  if(err||!result){$('pause-message').textContent='Состояние не подтверждено. Обнови данные перед повтором.';$('pause-review').disabled=true;return;}
+  if(data){data.control=result;data.paused=result.paused;renderControl();}
+  $('pause-message').textContent=result.paused?'Пауза включена.':'Пауза снята. Другие ограничения сохранены.';
+ });
+}
+function money(channel,amount){return channel==='stars'?number(amount)+' ⭐':(amount/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';}
+function logLine(title,detail){const line=el('div','','ops-line');line.append(el('strong',title),el('div',detail,'detail'));return line;}
+function renderInsights(x){
+ for(const id of ['sales-metrics','sales-packages','sales-recent','error-log'])$(id).replaceChildren();
+ for(const [label,value] of [['Stars без тестов',money('stars',x.sales.stars.amount)],['ЮKassa без тестов',money('rub',x.sales.rub.amount)],['Покупок без тестов',number(x.sales.stars.purchases+x.sales.rub.purchases)],['Куплено генераций',number(x.sales.stars.credits+x.sales.rub.credits)],['Тестовые Stars',money('stars',x.sales.testStars.amount)],['Тестовые рубли',money('rub',x.sales.testRub.amount)]]){
+  const item=el('div','','metric');item.append(el('small',label),el('strong',value));$('sales-metrics').append(item);
+ }
+ for(const p of x.sales.packages)$('sales-packages').append(logLine(p.package.toUpperCase()+' · '+money(p.channel,p.amount)+(p.test?' · Тест':''),number(p.purchases)+' покупок · '+number(p.credits)+' генераций'));
+ if(!x.sales.packages.length)$('sales-packages').append(el('p','За период покупок нет.','detail'));
+ for(const p of x.recent)$('sales-recent').append(logLine(p.package_id.toUpperCase()+' · '+money(p.channel,p.amount),'ID '+p.user_id+' · '+p.credits+' ген. · '+new Date(p.credited_at).toLocaleString('ru-RU')));
+ if(!x.recent.length)$('sales-recent').append(el('p','Нет подтверждённых покупок.','detail'));
+ $('error-count').textContent='('+number(x.errorCount)+')';
+ for(const e of x.errors)$('error-log').append(logLine(e.code,'ID '+e.user_id+' · задача '+e.mid+' · '+new Date(e.created_at).toLocaleString('ru-RU')));
+ if(!x.errors.length)$('error-log').append(el('p','Новых записей об ошибках нет.','detail'));
+ $('sales-status').textContent='Обновлено: '+new Date(x.generatedAt).toLocaleTimeString('ru-RU');
+}
+function loadInsights(){
+ const seq=++insightsSeq;
+ $('sales-status').textContent='Загрузка статистики…';
+ rpc('adminInsights',{days:Number($('sales-period').value)},(err,result)=>{
+  if(seq!==insightsSeq||!data)return;
+  if(err||!result){$('sales-status').textContent='Статистика временно недоступна.';return;}
+  try{renderInsights(result);}catch{$('sales-status').textContent='Не удалось отобразить статистику.';}
+ });
+}
+$('pause-review').addEventListener('click',reviewPause);
+$('pause-submit').addEventListener('click',submitPause);
+$('pause-cancel').addEventListener('click',cancelPause);
+$('sales-period').addEventListener('change',loadInsights);
+
 $('gift-review').addEventListener('click',reviewGift);
 $('gift-submit').addEventListener('click',submitGift);
 $('gift-close').addEventListener('click',()=>{

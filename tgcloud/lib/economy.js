@@ -1,5 +1,6 @@
 import {api,kv,cache,db} from 'sdk';
 import {withEconomyLock} from './budgetContention.js';
+import {changePause,pauseView} from './adminOpsModel.js';
 import {launchSettings,hasStudioAccess,initialPublicLaunch} from './launchModel.js';
 import {dayKey,adminIds} from './accountModel.js';
 import {starsLabel,starsPackages} from './paymentModel.js';
@@ -13,7 +14,16 @@ const POLICY='economy:policy:v1';
 const key=day=>'economy:day:'+day;
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 export async function economyPolicy(){return policy(await kv.get(POLICY,{consistent:true}));}
-export async function pauseStudio(){return serialized(async()=>{const p=await economyPolicy();p.paused=true;await kv.set(POLICY,p);return (await economyPolicy()).paused;});}
+export async function pauseStudio(){return serialized(async()=>{const p=changePause(await economyPolicy(),true);await kv.set(POLICY,p);return (await economyPolicy()).paused;});}
+export async function setStudioPauseFromWeb(id,input){
+ return serialized(async()=>{
+  if(!adminIds(await kv.get('private:config',{consistent:true})).includes(id))throw Error('ADMIN_DENIED');
+  const p=await economyPolicy();
+  const next=changePause(p,input?.paused,{admin:id,source:'miniapp',expectedVersion:input?.expectedVersion,expectedPaused:input?.expectedPaused});
+  if(next!==p)await kv.set(POLICY,next);
+  return pauseView(await economyPolicy());
+ });
+}
 async function serialized(fn){
  const result=await withEconomyLock(cache,fn);
  if(!result.acquired)throw Error('ECONOMY_BUSY');
@@ -83,9 +93,9 @@ export async function economyCommand(id,text){
  if(cmd==='/economy')return showEconomy(id,parts[1]);
  try{
  await serialized(async()=>{
- const p=await economyPolicy(),n=Number(parts[1]),m=Number(parts[2]);
- if(cmd==='/economy_pause'&&parts.length===1)p.paused=true;
- else if(cmd==='/economy_resume'&&parts.length===1)p.paused=false;
+ let p=await economyPolicy();const n=Number(parts[1]),m=Number(parts[2]);
+ if(cmd==='/economy_pause'&&parts.length===1)p=changePause(p,true,{admin:id,source:'bot'});
+ else if(cmd==='/economy_resume'&&parts.length===1)p=changePause(p,false,{admin:id,source:'bot'});
  else if(cmd==='/economy_cap'&&parts.length===2&&Number.isSafeInteger(n)&&n>=0&&n<=100)p.cap=n;
  else if(cmd==='/economy_budget'&&parts.length===3&&Number.isSafeInteger(n)&&Number.isSafeInteger(m)&&n>=0&&n<=1000000&&m>=0&&m<=100000&&(n===0&&m===0||n>0&&m>0&&m<=n)){p.budgetCents=n;p.reserveCents=m;}
  else if(cmd==='/economy_starstest'&&parts.length===2&&['on','off'].includes(parts[1]))p.starsTestEnabled=parts[1]==='on';

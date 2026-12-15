@@ -44,3 +44,10 @@ export const archiveItems=table('archive_items',{
 export const referralUsers=table('referral_users',{
  userId:integer('user_id').primaryKey(),referrerId:integer('referrer_id').notNull(),createdAt:integer('created_at').notNull()
 },t=>({referrerIdx:index('referral_users_referrer_idx').on(t.referrerId)}));
+
+
+// Technical journal: additive, no image or prompt payloads.
+export const generationErrors=table('generation_errors',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),
+ mid:text('mid').notNull(),code:text('code').notNull(),createdAt:integer('created_at').notNull()
+},t=>({createdIdx:index('generation_errors_created_idx').on(t.createdAt)}));

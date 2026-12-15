@@ -3,6 +3,7 @@ import {adminIds} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
+import {pauseView} from './adminOpsModel.js';
 import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
@@ -21,5 +22,5 @@ export async function readAdminDashboard(input,ctx){
   return snapshotUser(row,raw,identity,admins.includes(row.user_id),active);
  }));
  for(const n of [stars?.amount,stars?.purchases,rub?.amount,rub?.purchases])if(!Number.isSafeInteger(n)||n<0)throw Error('ADMIN_TOTALS_INVALID');
- return {generatedAt:Date.now(),userCount:total.n,paused:p.paused,stars:stars.amount,rubMinor:rub.amount,starsPurchases:stars.purchases,rubPurchases:rub.purchases,page,pages,users};
+ return {generatedAt:Date.now(),userCount:total.n,paused:p.paused,control:pauseView(p),stars:stars.amount,rubMinor:rub.amount,starsPurchases:stars.purchases,rubPurchases:rub.purchases,page,pages,users};
 }

@@ -1,4 +1,5 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
+import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
 import { styles } from './styles.js';
@@ -30,6 +31,7 @@ export async function fail(id,mid,code){
  if(!await activeJob({cache,kv},id,mid))return;
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
+ try{await recordGenerationError(id,mid,code);}catch{}
  await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.'});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
@@ -70,7 +72,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   return;
  }
  if(status==='queued'||status==='in_progress'){
-  if(Date.now()-started>540000){await mark(id,mid,'Проверка приостановлена','POLL_LIMIT');await unlock(id,mid);return api.sendMessage({chat_id:id,text:'OpenAI ещё не подтвердил результат. Новый платный запрос не отправлен. /status — состояние.'});}
+  if(Date.now()-started>540000){await mark(id,mid,'Проверка приостановлена','POLL_LIMIT');await unlock(id,mid);try{await recordGenerationError(id,mid,'POLL_LIMIT');}catch{}return api.sendMessage({chat_id:id,text:'OpenAI ещё не подтвердил результат. Новый платный запрос не отправлен. /status — состояние.'});}
   if(!await activeJob({cache,kv},id,mid))return;
   await mark(id,mid,status==='queued'?'OpenAI: в очереди':'OpenAI: генерация выполняется');
   try{await tasks.enqueue('pollGeneration',{id,mid},{delay:15});}catch(e){return fail(id,mid,diagnosticCode(e,'POLL_ENQUEUE'));}
