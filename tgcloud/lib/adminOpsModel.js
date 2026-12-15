@@ -48,3 +48,87 @@ export function summarizeSales(rows){
  }
  return {...out,packages};
 }
+
+// Consolidated analytics (Serverless module quota).
+const commercial="instr(lower(package_id),'test')=0 AND instr(lower(package_id),'trial')=0";
+const purchases="WITH purchases AS ("+VERIFIED_PURCHASES+"), commercial AS (SELECT * FROM purchases WHERE "+commercial+" AND credited_at<=:until) ";
+const day="CAST((credited_at+10800000)/86400000 AS INTEGER)";
+export const TREND_SQL=purchases+"SELECT "+day+" AS day,channel,count(*) AS purchases,sum(amount) AS amount,sum(credits) AS credits FROM commercial WHERE credited_at>=:since GROUP BY day,channel ORDER BY day";
+export const MONTH_TREND_SQL=purchases+"SELECT strftime('%Y-%m',(credited_at+10800000)/1000,'unixepoch') AS month,channel,count(*) AS purchases,sum(amount) AS amount,sum(credits) AS credits FROM commercial WHERE credited_at>=:since GROUP BY month,channel ORDER BY month";
+export const REPEAT_PURCHASE_SQL=purchases+"SELECT count(*) AS buyers,coalesce(sum(CASE WHEN lifetime>=2 THEN 1 ELSE 0 END),0) AS repeat_buyers FROM (SELECT user_id,count(*) AS lifetime,sum(CASE WHEN credited_at>=:since THEN 1 ELSE 0 END) AS in_period FROM commercial GROUP BY user_id HAVING in_period>0)";
+const generationDays="WITH activity AS (SELECT DISTINCT substr(id,1,instr(id,':')-1) AS uid,CAST((created_at+10800000)/86400000 AS INTEGER) AS day FROM generation_metrics WHERE delivered=1 AND created_at<=:until AND instr(id,':')>1), firsts AS (SELECT uid,min(day) AS first_day FROM activity GROUP BY uid) ";
+export const REPEAT_GENERATION_SQL=generationDays+"SELECT count(*) AS active,coalesce(sum(CASE WHEN active_days>=2 THEN 1 ELSE 0 END),0) AS returning_users FROM (SELECT uid,count(*) AS active_days FROM activity WHERE day>=:firstday GROUP BY uid)";
+export const D7_SQL=generationDays+"SELECT count(*) AS eligible,coalesce(sum(CASE WHEN EXISTS(SELECT 1 FROM activity a WHERE a.uid=f.uid AND a.day=f.first_day+7) THEN 1 ELSE 0 END),0) AS returned FROM firsts f WHERE f.first_day>=:firstday AND f.first_day+7<:today";
+export const METRIC_START_SQL="SELECT min(created_at) AS first_at FROM generation_metrics WHERE delivered=1";
+const ref=purchases+" , cohort AS (SELECT r.user_id,r.referrer_id,r.created_at,CASE WHEN EXISTS(SELECT 1 FROM commercial c WHERE c.user_id=r.user_id AND c.credited_at>=r.created_at) THEN 1 ELSE 0 END AS buyer FROM referral_users r WHERE r.created_at BETWEEN :since AND :until), bonuses AS (SELECT user_id,sum(delta) AS earned FROM wallet_events WHERE kind='referral_bonus' AND source='referral' AND created_at BETWEEN :since AND :until GROUP BY user_id) ";
+export const REF_SUMMARY_SQL=ref+"SELECT count(*) AS registered,coalesce(sum(CASE WHEN referrer_id>0 THEN 1 ELSE 0 END),0) AS invited,coalesce(sum(CASE WHEN referrer_id>0 THEN buyer ELSE 0 END),0) AS buyers,(SELECT coalesce(sum(earned),0) FROM bonuses) AS bonuses FROM cohort";
+export const REF_LEADERS_SQL=ref+"SELECT c.referrer_id,count(*) AS invited,sum(c.buyer) AS buyers,coalesce((SELECT b.earned FROM bonuses b WHERE b.user_id=c.referrer_id),0) AS bonuses FROM cohort c WHERE c.referrer_id>0 GROUP BY c.referrer_id ORDER BY buyers DESC,invited DESC,c.referrer_id LIMIT 20";
+export const dayIndex=t=>Math.floor((t+10800000)/86400000);
+export function reportWindow(days,now=Date.now()){
+ const {since,until}=salesWindow(days,now);
+ return {since,until,firstday:dayIndex(since),today:dayIndex(now)};
+}
+export function normalizeTrend(rows,days,now=Date.now()){
+ const window=reportWindow(days,now),by=new Map();
+ function item(key){if(!by.has(key))by.set(key,{date:key,stars:0,rubMinor:0,purchases:0,credits:0});return by.get(key);}
+ if(days!==0)for(let d=window.firstday;d<=window.today;d++)item(new Date(d*86400000).toISOString().slice(0,10));
+ for(const r of rows){
+  const key=days===0?r.month:new Date(r.day*86400000).toISOString().slice(0,10);
+  if(!/^\d{4}-\d{2}(?:-\d{2})?$/.test(key)||!['stars','rub'].includes(r.channel)||![r.amount,r.purchases,r.credits].every(x=>Number.isSafeInteger(x)&&x>=0))throw Error('TREND_INVALID');
+  const x=item(key);x[r.channel==='stars'?'stars':'rubMinor']+=r.amount;x.purchases+=r.purchases;x.credits+=r.credits;
+ }
+ // Fill missing months only between first recorded month and today. No invented earlier history.
+ if(days===0&&by.size){
+  const first=[...by.keys()].sort()[0],end=new Date(now+10800000).toISOString().slice(0,7);
+  let y=Number(first.slice(0,4)),m=Number(first.slice(5,7));
+  for(let n=0;n<1200;n++){const key=String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0');if(key>end)break;item(key);if(++m===13){m=1;y++;}}
+ }
+ return [...by.values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+export function ratio(n,d){return d>0?Math.round(n/d*1000)/10:null;}
+
+// Small deterministic XLSX writer: OOXML with uncompressed ZIP entries.
+// No external libraries or network; all values are numbers or inline strings.
+const xml=s=>String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+const encoder=s=>{const out=[];for(const c of s){const p=c.codePointAt(0);if(p<128)out.push(p);else if(p<2048)out.push(192|p>>6,128|p&63);else if(p<65536)out.push(224|p>>12,128|p>>6&63,128|p&63);else out.push(240|p>>18,128|p>>12&63,128|p>>6&63,128|p&63);}return Uint8Array.from(out);};
+const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+function crc32(bytes){let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
+function zip(entries){
+ const local=[],central=[];let offset=0,centralSize=0;
+ for(const [name,value] of entries){
+  const n=encoder(name),b=encoder(value),crc=crc32(b);
+  const a=new Uint8Array(30+n.length),v=new DataView(a.buffer);
+  v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,33,true);v.setUint32(14,crc,true);v.setUint32(18,b.length,true);v.setUint32(22,b.length,true);v.setUint16(26,n.length,true);a.set(n,30);
+  const c=new Uint8Array(46+n.length),w=new DataView(c.buffer);
+  w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint16(14,33,true);w.setUint32(16,crc,true);w.setUint32(20,b.length,true);w.setUint32(24,b.length,true);w.setUint16(28,n.length,true);w.setUint32(42,offset,true);c.set(n,46);
+  local.push(a,b);central.push(c);offset+=a.length+b.length;centralSize+=c.length;
+ }
+ const e=new Uint8Array(22),d=new DataView(e.buffer);d.setUint32(0,0x06054b50,true);d.setUint16(8,entries.length,true);d.setUint16(10,entries.length,true);d.setUint32(12,centralSize,true);d.setUint32(16,offset,true);
+ const out=new Uint8Array(offset+centralSize+22);let p=0;for(const b of [...local,...central,e]){out.set(b,p);p+=b.length;}return out;
+}
+const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+function column(i){let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;}
+function sheetXml(rows){
+ const width=Math.max(1,...rows.map(r=>r.length));
+ const cols=Array.from({length:width},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(i===0?36:20)+'" customWidth="1"/>').join('');
+ const data=rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>{if(v===null||v===undefined)return '';const pos=column(j)+(i+1),style=i===0?' s="1"':'';return typeof v==='number'&&Number.isFinite(v)?'<c r="'+pos+'"'+style+'><v>'+v+'</v></c>':'<c r="'+pos+'" t="inlineStr"'+style+'><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join('')+'</row>').join('');
+ return head+'<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+cols+'</cols><sheetData>'+data+'</sheetData></worksheet>';
+}
+export function createXlsx(sheets){
+ if(!Array.isArray(sheets)||!sheets.length||sheets.length>10)throw Error('XLSX_SHEETS');
+ const paths=sheets.map((s,i)=>'xl/worksheets/sheet'+(i+1)+'.xml');
+ const types=head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+paths.map(p=>'<Override PartName="/'+p+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>';
+ const workbook=head+'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><bookViews><workbookView/></bookViews><sheets>'+sheets.map((s,i)=>'<sheet name="'+xml(s.name.slice(0,31))+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>';
+ const wbRels=head+'<Relationships xmlns="'+pkg+'">'+paths.map((p,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+rel+'/worksheet" Target="'+p.slice(3)+'"/>').join('')+'<Relationship Id="rId'+(paths.length+1)+'" Type="'+rel+'/styles" Target="styles.xml"/></Relationships>';
+ const styles=head+'<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF33294A"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+ return zip([['[Content_Types].xml',types],['_rels/.rels',head+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],['xl/workbook.xml',workbook],['xl/_rels/workbook.xml.rels',wbRels],['xl/styles.xml',styles],...sheets.map((s,i)=>[paths[i],sheetXml(s.rows)])]);
+}
+export function analyticsWorkbook(x,styleRows){
+ const r=x.retention,f=x.referral,period=x.days===0?'Всё время':x.days+' дн.';
+ return createXlsx([
+ {name:'Сводка',rows:[['Показатель','Значение'],['Период (МСК)',period],['Дата формирования UTC',new Date(x.generatedAt).toISOString()],['Выручка Stars (без тестов)',x.trend.reduce((s,d)=>s+d.stars,0)],['Выручка ₽ (без тестов)',x.trend.reduce((s,d)=>s+d.rubMinor,0)/100],['Покупатели',r.buyers],['Повторные покупатели',r.repeatBuyers],['Повторные покупатели, %',r.repeatPurchaseRate],['Создатели (доставленный PNG)',r.active],['Создавали в разные дни',r.returning],['D7: доступная когорта',r.eligible],['D7: вернулись',r.returned],['D7, %',r.d7Rate],['Первая учтённая доставка UTC',r.firstRecordedAt===null?'Нет данных':new Date(r.firstRecordedAt).toISOString()],['Реферальные регистрации',f.invited],['Реферальные покупатели',f.buyers],['Реферальная конверсия, %',f.conversion],['Реферальные бонусы за период',f.bonuses],['Примечание','Брутто, без комиссий и возвратов. Расходы API не включены.'],['Удержание','По зарегистрированным доставкам, не всей истории посещений.']]},
+ {name:'Динамика',rows:[['Дата / месяц МСК','Stars','Рубли','Покупки','Генерации'],...x.trend.map(d=>[d.date,d.stars,d.rubMinor/100,d.purchases,d.credits])]},
+ {name:'Рефералы',rows:[['ID пригласившего','Приглашено за период','Купили без тестов','Бонусы за период'],...f.leaders.map(d=>[String(d.referrer_id),d.invited,d.buyers,d.bonuses])]},
+ {name:'Генерации',rows:[['Стиль','Терминальные ответы','Готовые ответы','Доставки','Токены модели','Отчётов модели','Токены изображения','Отчётов изображения'],...styleRows.map(d=>[d.style,d.terminal,d.completed,d.delivered,d.base_reported?d.base_tokens:null,d.base_reported,d.image_reported?d.image_tokens:null,d.image_reported])]}
+ ]);
+}

@@ -205,7 +205,7 @@ function loadAdvancedAnalytics(seq){
  analyticsData=null;$('export-report').disabled=true;
  for(const id of ['trend-charts','retention','referral-metrics','referral-leaders'])$(id).replaceChildren();
  $('analytics-status').textContent='Загрузка аналитики…';
- rpc('adminAnalytics',{days:Number($('sales-period').value)},(e,x)=>{
+ rpc('adminInsights',{action:'analytics',days:Number($('sales-period').value)},(e,x)=>{
   if(seq!==insightsSeq||!data)return;
   if(e||!x){$('analytics-status').textContent='Аналитика временно недоступна.';return;}
   try{renderAdvanced(x);analyticsData=x;$('export-report').disabled=exportSending;$('analytics-status').textContent='Отчёт готов к экспорту.';}catch{$('analytics-status').textContent='Не удалось отобразить аналитику.';}
@@ -215,7 +215,7 @@ $('export-report').onclick=()=>{
  if(!analyticsData||!data||exportSending)return;
  const days=analyticsData.days,requestId=randomId();
  exportSending=true;$('export-report').disabled=true;$('analytics-status').textContent='Формируем XLSX…';
- rpc('adminExport',{days,requestId,confirmed:true},(e,x)=>{
+ rpc('adminInsights',{action:'export',days,requestId,confirmed:true},(e,x)=>{
   exportSending=false;$('export-report').disabled=!analyticsData;
   $('analytics-status').textContent=e||!x?'Отправка не подтверждена. Проверь личный чат с ботом.':x.duplicate?'Отчёт уже запрошен. Проверь чат.':'Отчёт отправлен в личный чат.';
  });

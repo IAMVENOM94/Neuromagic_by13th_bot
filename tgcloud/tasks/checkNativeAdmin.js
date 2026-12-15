@@ -5,7 +5,7 @@ import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
 import {readMetrics} from '../lib/generationMetrics.js';
-import {readAnalytics,exportAnalytics,checkReport} from '../lib/nativeAdminAnalytics.js';
+import {readAnalytics,exportAnalytics,checkReport} from '../lib/nativeAdminOps.js';
 import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdminDirectory.js';
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';

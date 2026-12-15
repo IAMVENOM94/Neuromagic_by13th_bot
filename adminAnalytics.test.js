@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,reportWindow,normalizeTrend,ratio,dayIndex} from './tgcloud/lib/adminAnalyticsModel.js';
-import {analyticsWorkbook,createXlsx} from './tgcloud/lib/reportXlsx.js';
+import {TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,reportWindow,normalizeTrend,ratio,dayIndex} from './tgcloud/lib/adminOpsModel.js';
+import {analyticsWorkbook,createXlsx} from './tgcloud/lib/adminOpsModel.js';
 test('trends and referral cohort exclude test or uncredited purchases and keep currencies separate',()=>{
  const d=new DatabaseSync(':memory:');
  d.exec("CREATE TABLE payment_orders(id,user_id,package_id,stars,credits,status); CREATE TABLE payment_receipts(order_id,charge_id,user_id,currency,stars,credits,status); CREATE TABLE external_orders(id,user_id,package_id,amount_minor,credits,status,currency,provider); CREATE TABLE external_receipts(order_id,provider_payment_id,amount_minor,currency,provider,status); CREATE TABLE wallet_events(id,user_id,delta,kind,source,reference,created_at); CREATE TABLE referral_users(user_id,referrer_id,created_at); CREATE TABLE generation_metrics(id,created_at,delivered)");
