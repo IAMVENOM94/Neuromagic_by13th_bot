@@ -95,7 +95,7 @@ export default async function(s){
   stage='SAVE_RESPONSE';
   const acceptedAt=Date.now();
   await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started:acceptedAt,recipe,budgetDay:budget.day,...(providerFileId?{providerFileId}:{})},{ttl:86400});
-  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
+  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta,...(refinement?{responseId:data.id}:{})},{ttl:86400});}catch{}
   // Exactly the previous JSON response/polling sequence.
   stage='CHECK_RESPONSE';await checkResponse(id,mid,data,s.style,acceptedAt,recipe,budget.day);
  }catch(e){if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
