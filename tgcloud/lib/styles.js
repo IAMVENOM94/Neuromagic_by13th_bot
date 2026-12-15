@@ -427,7 +427,7 @@ export const EDITORIAL_RETOUCH_RULE=[
 ].join(' ');
 // A follow-up edits the delivered canvas, not the original style recipe.
 export function isRefinement(s){
- return s?.style==='custom'&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
+ return s?.style==='custom'&&s.refinement!==false&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
 }
 export function buildRefinementPrompt(details){
  const edits=normalizeDetails(details);
