@@ -1,10 +1,14 @@
 import { fetch, kv, cache, tasks } from 'sdk';
+import {pollRecoveryAllowed,shouldRetryRead} from '../lib/pollRecovery.js';
 import {activeJob} from '../lib/resetModel.js';
 import {studioAccess} from '../lib/economy.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function({id,mid}){
  const rec=await kv.get(responseKey(id,mid));
- if(!rec||!await activeJob({cache,kv},id,mid))return;
+ if(!pollRecoveryAllowed(rec)||!await activeJob({cache,kv},id,mid))return;
+ const lock='poll:worker:'+id+':'+mid,token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(lock,token,{ttl:120}))return;
+ try{
  const cfg=await kv.get('private:config');
  if(!cfg?.openaiKey||!await studioAccess(id))return fail(id,mid,'CONFIG');
  let stage='POLL_FETCH';
@@ -16,5 +20,11 @@ export default async function({id,mid}){
   if(!r.ok)throw await apiError(r);
   stage='POLL_PARSE';const data=await r.json();stage='POLL_CHECK';
   await checkResponse(id,mid,data,rec.style,rec.started,rec.recipe,rec.budgetDay);
- }catch(e){await fail(id,mid,httpCode(e,stage));}
+ }catch(e){
+  if(shouldRetryRead(stage,rec.started,Date.now())&&await activeJob({cache,kv},id,mid)){
+   try{await mark(id,mid,'Повторная проверка OpenAI',httpCode(e,stage));await tasks.enqueue('pollGeneration',{id,mid},{delay:30});return;}catch{}
+  }
+  await fail(id,mid,httpCode(e,stage));
+ }
+ }finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }

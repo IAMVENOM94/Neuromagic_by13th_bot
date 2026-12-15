@@ -36,3 +36,14 @@ test('custom request never applies an author style or intensity defaults; identi
  assert.doesNotMatch(p,/Spectacular full transformation|enchanted night forest|TRANSFORMATION INTENSITY/);assert.match(p,/IDENTITY LOCK/);assert.match(p,/BODY LOCK/);assert.match(p,/HAIR LOCK/);
  assert.match(buildPrompt('magic','','wolf','high'),/Spectacular full transformation/);
 });
+
+import {refinementDraft,RETOUCH_BRIEF} from './tgcloud/lib/photoFlow.js';
+test('retouch uses custom edit, explicit confirmation and original photo; refinement uses delivered PNG',()=>{
+ const d=selectPhotoMode(newPhotoDraft(file),'retouch');
+ assert.equal(d.step,'confirm');assert.equal(d.style,'custom');assert.deepEqual(d.details,[RETOUCH_BRIEF]);
+ assert.equal(newPhotoDraft(file,waitingDraft('retouch','1')).step,'confirm');
+ assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_retouch'));
+ const e=refinementDraft({fileId:'delivered-png'},'123');
+ assert.equal(e.fileId,'delivered-png');assert.equal(e.mime,'image/png');assert.equal(e.step,'details');assert.equal(e.style,'custom');assert.deepEqual(e.details,[]);
+ assert.throws(()=>refinementDraft({},'123'));
+});

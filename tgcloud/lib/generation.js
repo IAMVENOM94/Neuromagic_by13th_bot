@@ -55,7 +55,10 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
   if(!await activeJob({cache,kv},id,mid))return;
   let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
-  try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
+  try{await recordDelivered(id,mid,delivered,style,recipe);
+   const msg=delivered?.message_id??delivered?.result?.message_id;
+   if(Number.isSafeInteger(msg))try{await api.editMessageReplyMarkup({chat_id:id,message_id:msg,reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeat.reply_markup?.inline_keyboard||[])]}});}catch{}
+  }catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
   if(await activeJob({cache,kv},id,mid)){
    await mark(id,mid,'Готово');
    // Only the tracked status panel is disposable, and only after PNG delivery.

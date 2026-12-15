@@ -10,7 +10,7 @@ import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,sh
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES} from '../lib/photoFlow.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
@@ -78,7 +78,7 @@ export default async function(q){
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
  if(q.data==='create'){await ack();return photoMenu(id,screenId);}
- if(q.data==='photo_ready'||q.data==='photo_custom'){
+ if(['photo_ready','photo_custom','photo_retouch'].includes(q.data)){
   if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
   const mode=q.data.slice(6),previous=await state(id);
   await ack();
@@ -90,6 +90,13 @@ export default async function(q){
  }
  if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
  const [op,mid,value]=String(q.data||'').split(':');
+ if(op==='edit'){
+  if(await state(id))return ack('Сначала заверши или отмени текущий выбор');
+  const work=(await account(id)).history.find(w=>w.mid===mid);
+  if(!work?.fileId)return ack('Работа не найдена в твоей истории. Отправь готовый PNG заново.');
+  let draft;try{draft=refinementDraft(work,q.id);}catch{return ack('Не удалось открыть работу');}
+  await ack();return askDetails(id,draft,true);
+ }
  if(op==='r'){
   const recipe=await kv.get('recipe:'+id+':'+mid);
   if(!recipe||!Object.hasOwn(styles,recipe.style))return ack('Исходник больше недоступен. Пришли фото заново.');
