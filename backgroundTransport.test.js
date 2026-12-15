@@ -100,3 +100,15 @@ test('direct edit never retries a failed POST',async()=>{
  await assert.rejects(submitDirectEdit(async()=>{calls++;throw Error('network');},'test',{prepared:prepareBackground({})}));
  assert.equal(calls,1);
 });
+
+import {PROMPT_RELAY_INSTRUCTIONS} from './tgcloud/lib/backgroundTransport.js';
+test('background relay keeps exact original user text and explicitly requests verbatim forwarding',()=>{
+ const prompt='Журнальная ретушь лиц.\nУсиль макияж.\nЧастотное разложение.';
+ const p=makePayload({imageModel:'gpt-image-2.6-sunburst',size:'1008x1792',prompt,fileId:'file-test'});
+ assert.equal(p.input[0].content[0].text,prompt);
+ assert.equal(p.instructions,PROMPT_RELAY_INSTRUCTIONS);
+ assert.match(p.instructions,/verbatim/);
+ assert.match(p.instructions,/Do not paraphrase/);
+ assert.equal(p.background,true);
+ assert.equal(p.tools[0].model,'gpt-image-2.6-sunburst');
+});
