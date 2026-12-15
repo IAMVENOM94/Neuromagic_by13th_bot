@@ -102,3 +102,18 @@ test('refinement forwards only user text and the selected finished image',()=>{
  assert.equal(buildRefinementPrompt(['Журнальная ретушь лиц','Без ретуши']),'Журнальная ретушь лиц\nБез ретуши');
  assert.throws(()=>buildRefinementPrompt([]),/EMPTY_REFINEMENT/);
 });
+
+import {readFileSync as readSource} from 'node:fs';
+test('normal result refinement routes directly without administrator flag or Responses fallback',()=>{
+ const draft=refinementDraft({fileId:'delivered-png'},'321');
+ assert.equal(draft.refinement,true);
+ assert.equal(isRefinement(draft),true);
+ assert.equal(isRefinement({...draft,messageId:'r321'}),true);
+ assert.equal(isRefinement(selectPhotoMode(clearPhotoMode(draft),'custom')),false);
+ assert.equal(isRefinement(selectPhotoMode(newPhotoDraft(file),'custom')),false);
+ const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
+ assert.match(worker,/const direct=isRefinement\(s\);/);
+ assert.doesNotMatch(worker,/direct&&\s*!await isAdmin|s\.directEdit===true/);
+ assert.match(worker,/direct\?await submitDirectEdit\(/);
+ assert.match(worker,/refinement\?buildRefinementPrompt\(s\.details\)/);
+});
