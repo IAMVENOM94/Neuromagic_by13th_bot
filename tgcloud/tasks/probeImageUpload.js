@@ -1,5 +1,7 @@
 import {fetch,kv,FormData,InputFile} from 'sdk';
 import {diagnosticCode} from '../lib/generationDiagnostics.js';
+import {uploadVisionFile,deleteVisionFile} from '../lib/visionFile.js';
+import {prepareBackground,makePayload} from '../lib/backgroundTransport.js';
 // A real, valid synthetic PNG with no personal data. Uncompressed DEFLATE
 // produces a file comparable to the failing 2.6 MB photo.
 function syntheticPng(){
@@ -18,17 +20,12 @@ function syntheticPng(){
 export default async function(){
  const cfg=await kv.get('private:config',{consistent:true});
  if(!cfg?.openaiKey)return {configured:false,paidGeneration:false};
- const bytes=syntheticPng(),form=new FormData();
- form.append('purpose','vision');
- form.append('expires_after[anchor]','created_at');form.append('expires_after[seconds]','3600');
- form.append('file',new InputFile(bytes,'transport-probe.png',{type:'image/png'}));
+ const bytes=syntheticPng();
  let fileId;
  try{
-  const r=await fetch('https://api.openai.com/v1/files',{method:'POST',headers:{Authorization:'Bearer '+cfg.openaiKey},body:form});
-  if(!r.ok)return {uploadStatus:r.status,bytes:bytes.length,paidGeneration:false};
-  const data=await r.json();if(!/^file-[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return {uploadStatus:r.status,idValid:false,paidGeneration:false};
-  fileId=data.id;
-  const deletion=await fetch('https://api.openai.com/v1/files/'+encodeURIComponent(fileId),{method:'DELETE',headers:{Authorization:'Bearer '+cfg.openaiKey}});
-  return {uploadStatus:r.status,bytes:bytes.length,acceptedBytes:data.bytes,expirationSet:Number.isFinite(data.expires_at),deleted:deletion.ok,paidGeneration:false};
- }catch(e){return {code:diagnosticCode(e,'SUBMIT'),bytes:bytes.length,uploaded:!!fileId,paidGeneration:false};}
+  fileId=await uploadVisionFile({fetch,FormData,InputFile},cfg.openaiKey,bytes,'image/png');
+  const prepared=prepareBackground(makePayload({imageModel:cfg.model||'gpt-image-2.6-sunburst',size:'1008x1792',prompt:'Synthetic transport probe only',fileId}));
+  const deleted=await deleteVisionFile(fetch,cfg.openaiKey,fileId);
+  return {visionUploadReady:true,bytes:bytes.length,smallRequest:prepared.bodyBytes<20000,requestBytes:prepared.bodyBytes,deleted,paidGeneration:false};
+ }catch(e){return {visionUploadReady:false,code:diagnosticCode(e,'FILE_UPLOAD'),bytes:bytes.length,paidGeneration:false};}
 }

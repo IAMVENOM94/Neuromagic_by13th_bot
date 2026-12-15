@@ -32,3 +32,9 @@ test('submit diagnostics distinguish known transport errors without exposing sen
  assert.match(errorHint('SUBMIT_TRANSPORT_ERROR'),/подтверждение отправки/);
  assert.doesNotMatch(errorHint('SUBMIT_NETWORK_ERROR'),/SECRET/);
 });
+
+test('file preparation errors are separated from ambiguous paid submission',()=>{
+ assert.equal(diagnosticCode(Error('HTTP_403'),'FILE_UPLOAD'),'FILE_UPLOAD_HTTP_403');
+ assert.equal(diagnosticCode(Error('FILE_UPLOAD_METADATA'),'FILE_UPLOAD'),'FILE_UPLOAD_FILE_UPLOAD_METADATA');
+ assert.match(errorHint('FILE_UPLOAD_HTTP_403'),/Платная генерация ещё не отправлена/);
+});

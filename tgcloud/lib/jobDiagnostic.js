@@ -28,7 +28,7 @@ export async function collectDiagnostic({cache,kv,account,busy},id,now=Date.now(
   'HTTP: '+(Number.isInteger(t?.httpStatus)?t.httpStatus:'нет данных'),
   'Входной файл: '+(Number.isSafeInteger(t?.inputBytes)&&t.inputBytes>0?t.inputBytes+' байт':'нет данных'),
   'Размер JSON: '+(Number.isSafeInteger(t?.bodyBytes)&&t.bodyBytes>0?t.bodyBytes+' байт':'нет данных'),
-  'Транспорт: '+safe(t?.transport,/^(json_string|json_bytes)$/),
+  'Транспорт: '+safe(t?.transport,/^(json_string|json_bytes|vision_file)$/),
   'Client request ID: '+safe(t?.clientRequestId,/^nm-[A-Za-z0-9_-]{1,100}$/),
   'Request ID: '+safe(t?.requestId,/^req_[A-Za-z0-9_-]{1,200}$/),
   'Блокировка: '+show(lock,v=>v?'активна':'нет'),

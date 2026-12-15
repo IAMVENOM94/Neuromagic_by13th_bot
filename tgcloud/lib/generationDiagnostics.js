@@ -1,7 +1,7 @@
 // Never persist provider messages, request bodies, photos, headers or keys.
 const known=new Set(['moderation_blocked','content_policy_violation','safety_violation','content_filter','invalid_image','invalid_image_format','invalid_image_url','image_too_large','image_too_small','unsupported_image','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_api_key','server_error','image_generation_user_error','image_generation_failed']);
-const codes=['STREAM_API_ERROR','STREAM_EMPTY','STREAM_INVALID_CHUNK','STREAM_EVENT_TOO_LARGE','FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED','BODY_ENCODING'];
-const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT_PREPARE','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
+const codes=['STREAM_API_ERROR','STREAM_EMPTY','STREAM_INVALID_CHUNK','STREAM_EVENT_TOO_LARGE','FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED','BODY_ENCODING','FILE_UPLOAD_ID','FILE_UPLOAD_METADATA'];
+const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','FILE_UPLOAD','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT_PREPARE','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
 export function providerCode(data){
  const c=data?.error?.code||data?.error?.type||data?.incomplete_details?.reason||data?.code;
  return typeof c==='string'&&known.has(c)?c.toUpperCase():null;
@@ -48,6 +48,7 @@ export function diagnosticCode(e,stage='CHECK_RESPONSE'){
 }
 export function errorHint(code){
  if(/MODERATION_BLOCKED|CONTENT_POLICY_VIOLATION|SAFETY_VIOLATION|CONTENT_FILTER|OPENAI_REFUSAL/.test(code))return 'Запрос отклонён проверкой безопасности. Обработка этого запроса остановлена.';
+ if(code.startsWith('FILE_UPLOAD_'))return 'Не удалось подготовить изображение через OpenAI Files. Платная генерация ещё не отправлена; попытка возвращается при успешном учёте сбоя.';
  if(code==='SUBMIT_PAYLOAD_LIMIT')return 'Сервис отклонил размер передаваемых данных. Запрос мог не дойти до OpenAI; новый запуск автоматически не выполняется.';
  if(code==='SUBMIT_TRANSPORT_ERROR'||code==='SUBMIT_NETWORK_ERROR'||code==='SUBMIT_TYPE_ERROR'||code==='SUBMIT_ERROR')return 'Не удалось получить подтверждение отправки в OpenAI. Это ошибка транспорта, а не подтверждённый отказ модели. Повторный запуск автоматически не выполняется.';
  if(code==='SUBMIT_TIMEOUT')return 'Истекло ожидание подтверждения OpenAI. Результат отправки неизвестен; повторный запуск автоматически не выполняется.';

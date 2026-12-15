@@ -1,4 +1,5 @@
-import { api, fetch, kv, cache } from 'sdk';
+import { api, fetch, kv, cache, FormData, InputFile } from 'sdk';
+import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
@@ -13,7 +14,7 @@ export default async function(s){
  if(!await activeJob({cache,kv},id,mid))return;
  const workerKey='worker:'+id+':'+mid,workerToken=String(Date.now())+':'+String(Math.random());
  if(!await cache.add(workerKey,workerToken,{ttl:900}))return;
- let submitted=false,stage='CONFIG';
+ let submitted=false,stage='CONFIG',providerFileId=null,providerKey=null,postAttempted=false,terminal=false;
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
@@ -22,9 +23,16 @@ export default async function(s){
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
   const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
-  stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
-  const prepared=prepareBackground(makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)}));
-  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:prepared.transport};
+  stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst',prompt=buildPrompt(s.style,s.details,s.preset,s.intensity);
+  providerKey=cfg.openaiKey;
+  if(useVisionFile(bytes.length)){
+   if(!await activeJob({cache,kv},id,mid))return;
+   stage='FILE_UPLOAD';await mark(id,mid,'Подготовка изображения в OpenAI');
+   providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
+  }
+  stage='PROMPT';
+  const prepared=prepareBackground(makePayload({imageModel,size,prompt,mime:s.mime,...(providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
@@ -64,7 +72,7 @@ export default async function(s){
   submitted=true;
   stage='SUBMIT';
   let r;
-  try{r=await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId});}
+  try{postAttempted=true;r=await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId});}
   catch(e){
    const code=httpCode(e,'SUBMIT');
    try{await kv.set(traceKey,{clientRequestId,started,phase:'transport_failed',...transportMeta,code},{ttl:86400});}catch{}
@@ -78,14 +86,15 @@ export default async function(s){
   }
   stage='PARSE';
   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
-  const data=await r.json();
+  const data=await r.json();terminal=terminalResponse(data);
   if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
   // Persist the provider ID before optional diagnostics or Telegram updates.
   stage='SAVE_RESPONSE';
   const acceptedAt=Date.now();
-  await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started:acceptedAt,recipe,budgetDay:budget.day},{ttl:86400});
+  await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started:acceptedAt,recipe,budgetDay:budget.day,...(providerFileId?{providerFileId}:{})},{ttl:86400});
   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
   // Exactly the previous JSON response/polling sequence.
   stage='CHECK_RESPONSE';await checkResponse(id,mid,data,s.style,acceptedAt,recipe,budget.day);
  }catch(e){if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
+ finally{if(providerFileId&&(!postAttempted||terminal))await deleteVisionFile(fetch,providerKey,providerFileId);}
 }

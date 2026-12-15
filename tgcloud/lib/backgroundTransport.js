@@ -1,7 +1,8 @@
 // Transport from the known-good v0.2 release. One POST, one JSON response.
 // No stream negotiation and no retry of an ambiguous submission.
-export function makePayload({imageModel,size,prompt,mime,base64}){
- return {model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:'data:'+mime+';base64,'+base64,detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
+export function makePayload({imageModel,size,prompt,mime,base64,fileId}){
+ const image=fileId?{type:'input_image',file_id:fileId,detail:'high'}:{type:'input_image',image_url:'data:'+mime+';base64,'+base64,detail:'high'};
+ return {model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:prompt},image]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
 }
 // Large strings can hit the runtime's message transport limits. The SDK
 // streams Uint8Array request bodies. Keep the existing JSON API and single POST.

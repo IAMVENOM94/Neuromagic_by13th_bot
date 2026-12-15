@@ -1,4 +1,5 @@
 import { fetch, kv, cache, tasks } from 'sdk';
+import {deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {pollRecoveryAllowed,shouldRetryRead} from '../lib/pollRecovery.js';
 import {activeJob} from '../lib/resetModel.js';
 import {studioAccess} from '../lib/economy.js';
@@ -19,7 +20,7 @@ export default async function({id,mid}){
   }
   if(!r.ok)throw await apiError(r);
   stage='POLL_PARSE';const data=await r.json();stage='POLL_CHECK';
-  await checkResponse(id,mid,data,rec.style,rec.started,rec.recipe,rec.budgetDay);
+  try{await checkResponse(id,mid,data,rec.style,rec.started,rec.recipe,rec.budgetDay);}finally{if(terminalResponse(data))await deleteVisionFile(fetch,cfg.openaiKey,rec.providerFileId);}
  }catch(e){
   if(shouldRetryRead(stage,rec.started,Date.now(),httpCode(e,stage))&&await activeJob({cache,kv},id,mid)){
    try{await mark(id,mid,'Повторная проверка OpenAI',httpCode(e,stage));await tasks.enqueue('pollGeneration',{id,mid},{delay:30});return;}catch{}

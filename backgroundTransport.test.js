@@ -46,3 +46,38 @@ test('runtime without native TextEncoder encodes Russian, emoji and replacement 
   for(const s of ['text','Русский текст ✨ 🐺','\ud800',JSON.stringify({input:'abc🧡'})])assert.deepEqual(Buffer.from(encodeJsonUtf8(s)),Buffer.from(s,'utf8'));
  }finally{globalThis.TextEncoder=old;}
 });
+
+import {uploadVisionFile,deleteVisionFile,useVisionFile,FILE_UPLOAD_THRESHOLD,terminalResponse} from './tgcloud/lib/visionFile.js';
+test('large images use temporary Files API with exact bytes before a small single generation POST',async()=>{
+ class Form{constructor(){this.entries=[];}append(k,v){this.entries.push([k,v]);}}
+ class File{constructor(bytes,name,options){Object.assign(this,{bytes,name,options});}}
+ const bytes=Uint8Array.from({length:2700000},(_,i)=>i&255);
+ let uploads=0,submissions=0,deletions=0;
+ const mock=async(url,o)=>{
+  if(url.endsWith('/v1/files')){
+   uploads++;assert.equal(o.method,'POST');assert.equal(o.headers['Content-Type'],undefined);
+   const fields=new Map(o.body.entries);assert.equal(fields.get('purpose'),'vision');assert.equal(fields.get('expires_after[seconds]'),'3600');
+   assert.strictEqual(fields.get('file').bytes,bytes);assert.equal(fields.get('file').options.type,'image/png');
+   return {ok:true,json:async()=>({id:'file-test123',bytes:bytes.length,expires_at:Math.floor(Date.now()/1000)+3600})};
+  }
+  if(url.endsWith('/v1/responses')){
+   submissions++;const p=JSON.parse(o.body);assert.deepEqual(p.input[0].content[1],{type:'input_image',file_id:'file-test123',detail:'high'});assert.equal(p.background,true);assert.ok(o.body.length<20000);
+   return {ok:true};
+  }
+  deletions++;assert.equal(url,'https://api.openai.com/v1/files/file-test123');assert.equal(o.method,'DELETE');return {ok:true};
+ };
+ assert.equal(useVisionFile(FILE_UPLOAD_THRESHOLD-1),false);assert.equal(useVisionFile(bytes.length),true);
+ const fileId=await uploadVisionFile({fetch:mock,FormData:Form,InputFile:File},'test',bytes,'image/png');
+ const payload=makePayload({imageModel:'gpt-image-2.6-sunburst',size:'1008x1792',prompt:'Профессиональная ретушь ✨',fileId});
+ assert.ok((await submitBackground(mock,'test',payload)).ok);
+ assert.equal(terminalResponse({status:'queued'}),false);assert.equal(terminalResponse({status:'completed'}),true);
+ assert.equal(await deleteVisionFile(mock,'test',fileId),true);assert.deepEqual([uploads,submissions,deletions],[1,1,1]);
+});
+test('failed file preparation cannot send generation POST and bad metadata triggers deletion',async()=>{
+ class Form{append(){}}
+ class File{}
+ let calls=[];
+ const fetch=async(url,o)=>{calls.push(url);return url.endsWith('/v1/files')?{ok:true,json:async()=>({id:'file-bad',bytes:2})}:{ok:true};};
+ await assert.rejects(uploadVisionFile({fetch,FormData:Form,InputFile:File},'test',Uint8Array.of(1,2),'image/png'),/FILE_UPLOAD_METADATA/);
+ assert.deepEqual(calls,['https://api.openai.com/v1/files','https://api.openai.com/v1/files/file-bad']);
+});
