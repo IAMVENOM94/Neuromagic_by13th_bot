@@ -1,6 +1,7 @@
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction} from './nativeAdminData.js';
+import {autoReviewAdminView,saveAutoReviewSettings} from './qualityAuto.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
@@ -301,13 +302,20 @@ export async function qualityCommand(id,text){
 }
 export async function adminQuality(input,ctx){
  const access=await requireStaff(ctx,'quality'),admin=access.id;
+ if(input?.action==='quality_auto_save'){
+  await requireAdmin(ctx);
+  try{const view=await saveAutoReviewSettings(input);await auditAction(admin,'quality_auto_settings',view.settings.mode);return view;}
+  catch{throw labError('QUALITY_AUTO_SETTINGS','Настройки не подтверждены. Обнови данные и проверь лимит.');}
+ }
  if(input?.action==='quality_list'){
   const filter=input.filter??'open',page=input.page??0;
   if(!['open','closed','all'].includes(filter)||!Number.isSafeInteger(page)||page<0||page>10000)throw labError('QUALITY_INVALID');
   const p={':filter':filter},[count,stats,styles]=await Promise.all([db.get(QUALITY_COUNT_SQL,p),db.get(QUALITY_STATS_SQL),db.all(QUALITY_STYLE_SQL)]);
   const pages=Math.max(1,Math.ceil(count.n/20)),actual=Math.min(page,pages-1);
   const rows=await db.all(QUALITY_LIST_SQL,{...p,':offset':actual*20});
-  return {page:actual,pages,count:count.n,stats,styles,rows};
+  let automatic=null;
+  if(access.role==='owner')try{automatic=await autoReviewAdminView();}catch{}
+  return {page:actual,pages,count:count.n,stats,styles,rows,automatic};
  }
  if(input?.action!=='quality_resolve'||input.confirmed!==true||typeof input.id!=='string'||!/^[1-9]\d{0,15}:[A-Za-z0-9_-]{1,48}$/.test(input.id)||!['close','compensate'].includes(input.decision))throw labError('QUALITY_INVALID');
  await requireStaff(ctx,input.decision==='compensate'?'quality_compensate':'quality_close');
