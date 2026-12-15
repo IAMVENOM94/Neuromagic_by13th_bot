@@ -3,6 +3,37 @@
 export function makePayload({imageModel,size,prompt,mime,base64}){
  return {model:'gpt-5.4-mini',background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:prompt},{type:'input_image',image_url:'data:'+mime+';base64,'+base64,detail:'high'}]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png'}],tool_choice:{type:'image_generation'}};
 }
-export function submitBackground(fetch,key,payload){
- return fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+// Large strings can hit the runtime's message transport limits. The SDK
+// streams Uint8Array request bodies. Keep the existing JSON API and single POST.
+export const STREAM_BODY_THRESHOLD=512*1024;
+function utf8Size(s){
+ let n=0;
+ for(const c of s){const p=c.codePointAt(0);n+=p<128?1:p<2048?2:p<65536?3:4;}
+ return n;
+}
+export function encodeJsonUtf8(s){
+ if(typeof TextEncoder==='function')return new TextEncoder().encode(s);
+ const out=new Uint8Array(utf8Size(s));let i=0;
+ for(const c of s){
+  let p=c.codePointAt(0);
+  if(p>=0xd800&&p<=0xdfff)p=0xfffd;
+  if(p<128)out[i++]=p;
+  else if(p<2048){out[i++]=0xc0|(p>>6);out[i++]=0x80|(p&63);}
+  else if(p<65536){out[i++]=0xe0|(p>>12);out[i++]=0x80|((p>>6)&63);out[i++]=0x80|(p&63);}
+  else{out[i++]=0xf0|(p>>18);out[i++]=0x80|((p>>12)&63);out[i++]=0x80|((p>>6)&63);out[i++]=0x80|(p&63);}
+ }
+ return out;
+}
+export function prepareBackground(payload){
+ const json=JSON.stringify(payload),bodyBytes=utf8Size(json);
+ if(bodyBytes<STREAM_BODY_THRESHOLD)return {body:json,bodyBytes,transport:'json_string'};
+ const body=encodeJsonUtf8(json);
+ if(body.length!==bodyBytes)throw Error('BODY_ENCODING');
+ return {body,bodyBytes,transport:'json_bytes'};
+}
+export function submitBackground(fetch,key,payload,{prepared,clientRequestId}={}){
+ const request=prepared||prepareBackground(payload);
+ const headers={Authorization:'Bearer '+key,'Content-Type':'application/json'};
+ if(typeof clientRequestId==='string'&&/^nm-[A-Za-z0-9_-]{1,100}$/.test(clientRequestId))headers['X-Client-Request-Id']=clientRequestId;
+ return fetch('https://api.openai.com/v1/responses',{method:'POST',headers,body:request.body});
 }

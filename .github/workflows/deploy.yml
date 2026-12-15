@@ -61,6 +61,9 @@ jobs:
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
           npx --no-install tgcloud run tasks/checkNativeAdmin
+          if [ "$(git log -1 --format=%s)" = "Stream large JSON submissions and diagnose transport failures" ]; then
+            npx --no-install tgcloud run tasks/checkSubmitTransport
+          fi
           if [ "$(git log -1 --format=%s)" = "Maintenance: release stale admin job 221 without resubmission" ]; then
             npx --no-install tgcloud run tasks/restartStaleAdminJob
           fi

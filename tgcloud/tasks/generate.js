@@ -1,6 +1,6 @@
 import { api, fetch, kv, cache } from 'sdk';
 import {activeJob} from '../lib/resetModel.js';
-import {makePayload,submitBackground} from '../lib/backgroundTransport.js';
+import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
 import { buildPrompt, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
@@ -23,7 +23,8 @@ export default async function(s){
   const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const imageModel=cfg.model||'gpt-image-2.6-sunburst';
-  const payload=makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)});
+  const prepared=prepareBackground(makePayload({imageModel,size,prompt:buildPrompt(s.style,s.details,s.preset,s.intensity),mime:s.mime,base64:encodeBase64(bytes)}));
+  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:prepared.transport};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
@@ -56,25 +57,34 @@ export default async function(s){
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
   const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept};
-  await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers'},{ttl:86400});
-  stage='SUBMIT';await mark(id,mid,'Отправка запроса OpenAI');
+  stage='SUBMIT_PREPARE';
+  await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
+  await mark(id,mid,'Отправка запроса OpenAI');
   if(!await activeJob({cache,kv},id,mid))return;
   submitted=true;
-  const r=await submitBackground(fetch,cfg.openaiKey,payload);
+  stage='SUBMIT';
+  let r;
+  try{r=await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId});}
+  catch(e){
+   const code=httpCode(e,'SUBMIT');
+   try{await kv.set(traceKey,{clientRequestId,started,phase:'transport_failed',...transportMeta,code},{ttl:86400});}catch{}
+   throw e;
+  }
   const header=r.headers?.get('x-request-id');
   const requestId=typeof header==='string'&&/^req_[A-Za-z0-9_-]{1,200}$/.test(header)?header:'';
   if(!r.ok){
-   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status},{ttl:86400});}catch{}
+   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
    throw await apiError(r);
   }
   stage='PARSE';
+  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'headers_received',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
   const data=await r.json();
   if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
   // Persist the provider ID before optional diagnostics or Telegram updates.
   stage='SAVE_RESPONSE';
   const acceptedAt=Date.now();
   await kv.set(responseKey(id,mid),{responseId:data.id,style:s.style,started:acceptedAt,recipe,budgetDay:budget.day},{ttl:86400});
-  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status},{ttl:86400});}catch{}
+  try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
   // Exactly the previous JSON response/polling sequence.
   stage='CHECK_RESPONSE';await checkResponse(id,mid,data,s.style,acceptedAt,recipe,budget.day);
  }catch(e){if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}

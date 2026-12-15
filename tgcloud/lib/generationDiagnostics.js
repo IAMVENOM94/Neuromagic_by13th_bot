@@ -1,7 +1,7 @@
 // Never persist provider messages, request bodies, photos, headers or keys.
 const known=new Set(['moderation_blocked','content_policy_violation','safety_violation','content_filter','invalid_image','invalid_image_format','invalid_image_url','image_too_large','image_too_small','unsupported_image','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_api_key','server_error','image_generation_user_error','image_generation_failed']);
-const codes=['STREAM_API_ERROR','STREAM_EMPTY','STREAM_INVALID_CHUNK','STREAM_EVENT_TOO_LARGE','FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED'];
-const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
+const codes=['STREAM_API_ERROR','STREAM_EMPTY','STREAM_INVALID_CHUNK','STREAM_EVENT_TOO_LARGE','FILE_TOO_LARGE','FILE_EMPTY','FILE_ID_INVALID','FILE_STREAM_FAILED','FILE_TRANSFER_FAILED','FILE_TIMEOUT','CONFIG','INVALID_INPUT','INVALID_PNG','MISSING_RESPONSE_ID','ACCOUNT_BUSY','ECONOMY_BUSY','PAID_BALANCE_EMPTY','PAID_DEBIT_UNKNOWN','CLAIM_REJECTED','BODY_ENCODING'];
+const stages=new Set(['CONFIG','DOWNLOAD','INPUT','PROMPT','BUDGET','ACCOUNT','PAID_DEBIT','CLAIM','SUBMIT_PREPARE','SUBMIT','PARSE','SAVE_RESPONSE','CHECK_RESPONSE','POLL_FETCH','POLL_PARSE','POLL_CHECK','PNG_DECODE','PNG_DELIVERY','POLL_ENQUEUE']);
 export function providerCode(data){
  const c=data?.error?.code||data?.error?.type||data?.incomplete_details?.reason||data?.code;
  return typeof c==='string'&&known.has(c)?c.toUpperCase():null;
@@ -36,11 +36,21 @@ export function diagnosticCode(e,stage='CHECK_RESPONSE'){
  if(Number.isInteger(status)&&status>=100&&status<=599)return phase+'_HTTP_'+status+(c?'_'+c:'');
  if(c)return phase+'_OPENAI_'+c;
  if(e?.name==='AbortError'||e?.name==='TimeoutError')return phase+'_TIMEOUT';
+ if(phase==='SUBMIT'){
+  const m=typeof e==='string'?e:raw;
+  if(/(?:payload|body|message|request|frame).{0,80}(?:too large|too big|size limit|exceed|maximum)|(?:too large|too big).{0,80}(?:payload|body|message|request)/i.test(m))return 'SUBMIT_PAYLOAD_LIMIT';
+  if(/timeout|timed out|deadline exceeded/i.test(m))return 'SUBMIT_TIMEOUT';
+  if(/network|connection|socket|fetch failed|dns|econnreset|econnrefused|enotfound/i.test(m))return 'SUBMIT_NETWORK_ERROR';
+  if(e?.name!=='TypeError')return 'SUBMIT_TRANSPORT_ERROR';
+ }
  if(e?.name==='TypeError')return phase+'_TYPE_ERROR';
  return phase+'_ERROR';
 }
 export function errorHint(code){
  if(/MODERATION_BLOCKED|CONTENT_POLICY_VIOLATION|SAFETY_VIOLATION|CONTENT_FILTER|OPENAI_REFUSAL/.test(code))return 'Запрос отклонён проверкой безопасности. Обработка этого запроса остановлена.';
+ if(code==='SUBMIT_PAYLOAD_LIMIT')return 'Сервис отклонил размер передаваемых данных. Запрос мог не дойти до OpenAI; новый запуск автоматически не выполняется.';
+ if(code==='SUBMIT_TRANSPORT_ERROR'||code==='SUBMIT_NETWORK_ERROR'||code==='SUBMIT_TYPE_ERROR'||code==='SUBMIT_ERROR')return 'Не удалось получить подтверждение отправки в OpenAI. Это ошибка транспорта, а не подтверждённый отказ модели. Повторный запуск автоматически не выполняется.';
+ if(code==='SUBMIT_TIMEOUT')return 'Истекло ожидание подтверждения OpenAI. Результат отправки неизвестен; повторный запуск автоматически не выполняется.';
  if(code==='OPENAI_TEXT_ONLY')return 'Модель вернула текст вместо изображения. Причина отказа в формате ответа не подтверждена. Проверь описание задачи и правила обработки. Обратись в поддержку, если генерация списалась.';
  if(code==='OPENAI_IMAGE_TOOL_FAILED')return 'Инструмент генерации не завершил создание изображения. Обратись в поддержку для проверки попытки.';
  if(code==='OPENAI_IMAGE_RESULT_EMPTY'||code==='OPENAI_NO_IMAGE'||code==='OPENAI_COMPLETED')return 'OpenAI завершил запрос без готового изображения. Точная причина пока не подтверждена. Обратись в поддержку для проверки попытки.';

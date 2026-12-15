@@ -26,3 +26,9 @@ test('completed without an image is diagnosed without exposing private output or
  assert.equal(imageResult({output:{}}),undefined);
  assert.match(errorHint('OPENAI_NO_IMAGE'),/без готового изображения/);
 });
+
+test('submit diagnostics distinguish known transport errors without exposing sensitive text',()=>{
+ for(const [e,code] of [[Error('request body too large private'), 'SUBMIT_PAYLOAD_LIMIT'],[Error('socket disconnected SECRET'),'SUBMIT_NETWORK_ERROR'],[Error('deadline exceeded'),'SUBMIT_TIMEOUT'],[Error('PRIVATE'),'SUBMIT_TRANSPORT_ERROR']])assert.equal(diagnosticCode(e,'SUBMIT'),code);
+ assert.match(errorHint('SUBMIT_TRANSPORT_ERROR'),/подтверждение отправки/);
+ assert.doesNotMatch(errorHint('SUBMIT_NETWORK_ERROR'),/SECRET/);
+});
