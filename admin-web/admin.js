@@ -27,11 +27,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();if(document.querySelector('[data-tab="lab"][aria-pressed="true"]'))loadLab();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy)return;
- settingsSeq++;settingsData=null;
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy)return;
+ labSeq++;labData=null;invalidateLabPreview();settingsSeq++;settingsData=null;
  closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -357,12 +357,117 @@ $('settings-model-reset').onclick=()=>confirmSetting('Вернуть исход�
 $('settings-style-save').onclick=()=>confirmSetting('Сохранить творческое дополнение выбранного стиля?',{section:'style',style:$('settings-style').value,extra:$('settings-style-extra').value});
 $('settings-style-reset').onclick=()=>confirmSetting('Удалить творческое дополнение?',{section:'style',style:$('settings-style').value,extra:''});
 
+
+let labData=null,labPreview=null,labInput=null,labBusy=false,labSeq=0;
+function labSelect(id,items,preferred){
+ const e=$(id);e.replaceChildren();for(const item of items){const o=el('option',item.name);o.value=item.id;e.append(o);}
+ if(items.some(x=>x.id===preferred))e.value=preferred;
+}
+function invalidateLabPreview(){
+ labPreview=null;labInput=null;$('lab-prepare').disabled=true;$('lab-preview-info').textContent='Параметры изменились. Создай новый предпросмотр.';$('lab-prompt-a').textContent='';$('lab-prompt-b').textContent='';
+}
+function labStyleChanged(){
+ const style=labData?.styles.find(x=>x.id===$('lab-style').value);if(!style)return;
+ labSelect('lab-preset',style.presets.length?style.presets:[{id:'',name:'Без пресета'}],'auto');
+ $('lab-extra').value=style.extra;invalidateLabPreview();
+}
+function renderLabState(x){
+ const first=!labData;labData=x;
+ $('lab-source').textContent=x.source?'Исходник: сообщение '+x.source.messageId+' · '+new Date(x.source.at).toLocaleTimeString('ru-RU'):'Исходник не выбран. Пришли фото с подписью /lab_photo.';
+ $('lab-budget').textContent=(x.paused?'⏸ Студия на паузе. ':'')+'Осталось тестовых запусков сегодня: '+x.remaining;
+ if(first){
+  labSelect('lab-style',x.styles,'magic');labSelect('lab-intensity',x.intensities,'medium');
+  $('lab-model-a').value=x.activeModel;$('lab-model-b').value=x.activeModel;labStyleChanged();
+ }
+ renderLabSession(x.session);
+ $('lab-prepare').disabled=!(labPreview&&x.source&&(!x.session||x.session.canPrepare)&&labPreview.version===x.version);
+}
+function loadLab(){
+ if(!data||labBusy)return;
+ const seq=++labSeq;$('lab-status').textContent='Загружаем лабораторию…';
+ rpc('adminInsights',{action:'lab_state'},(e,x)=>{
+  if(seq!==labSeq||!data)return;
+  if(e||!x){$('lab-status').textContent='Лаборатория недоступна.';return;}
+  renderLabState(x);$('lab-status').textContent='Данные обновлены.';
+ });
+}
+function labForm(){
+ return {style:$('lab-style').value,preset:$('lab-preset').value,intensity:$('lab-intensity').value,details:$('lab-details').value,extra:$('lab-extra').value,compareStyle:$('lab-compare-style').checked,modelA:$('lab-model-a').value.trim(),modelB:$('lab-model-b').value.trim()};
+}
+function showLabPreview(p){
+ $('lab-preview-info').textContent=p.size+' · '+p.quality+' · '+(p.samePrompt?'Одинаковый промпт для A/B':'Разные творческие дополнения')+' · версия '+p.version;
+ $('lab-prompt-a').textContent=p.promptA;$('lab-prompt-b').textContent=p.promptB;
+}
+function labRequest(action,params,done){
+ if(labBusy||!data)return;
+ labBusy=true;$('lab-status').textContent='Выполняется…';
+ rpc('adminInsights',{action,...params},(e,x)=>{
+  labBusy=false;
+  if(e||!x){$('lab-status').textContent='Операция не подтверждена. Обнови статус перед повтором.';return;}
+  done(x);
+ });
+}
+$('lab-refresh').onclick=loadLab;
+$('lab-style').onchange=labStyleChanged;
+for(const id of ['lab-preset','lab-intensity','lab-details','lab-extra','lab-compare-style','lab-model-a','lab-model-b'])$(id).addEventListener('input',invalidateLabPreview);
+$('lab-preview').onclick=()=>{
+ const form=labForm();
+ if(![form.modelA,form.modelB].every(x=>/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(x))){$('lab-status').textContent='Укажи корректные ID моделей.';return;}
+ labRequest('lab_preview',form,x=>{
+  if(JSON.stringify(form)!==JSON.stringify(labForm())){invalidateLabPreview();return;}
+  labPreview=x;labInput=form;showLabPreview(x);
+  $('lab-prepare').disabled=!(labData?.source&&(!labData.session||labData.session.canPrepare)&&x.version===labData.version);
+  $('lab-status').textContent='Предпросмотр готов. Платных запросов не было.';
+ });
+};
+for(const slot of ['a','b'])$('lab-check-'+slot).onclick=()=>{
+ const model=$('lab-model-'+slot).value.trim();
+ labRequest('lab_model_check',{model},x=>{
+  $('lab-model-status').textContent=x.model+': '+(x.available?'доступна в каталоге; совместимость image tool не проверена':x.unconfirmed?'доступ не подтверждён':'недоступна или проверка отклонена (HTTP '+x.httpStatus+')');
+  $('lab-status').textContent='Проверка каталога завершена без генерации.';
+ });
+};
+$('lab-prepare').onclick=()=>{
+ if(!labPreview||!labInput||!labData?.source)return;
+ labRequest('lab_prepare',{...labInput,session:randomId(),sourceMessage:labData.source.messageId,expectedVersion:labPreview.version},x=>{
+  labData.session=x;renderLabSession(x);$('lab-prepare').disabled=true;$('lab-status').textContent='Эксперимент зафиксирован. Ни одна генерация не запущена.';
+ });
+};
+const labLabels={new:'Не запущен',queued:'Задача принята',preparing:'Подготовка исходника',submitting:'Отправка OpenAI',submitted:'Ожидание OpenAI',delivering:'Отправка PNG',delivered:'PNG отправлен',failed:'Ошибка',uncertain:'Отправка не подтверждена',delivery_unknown:'Доставка не подтверждена',poll_paused:'Нужна проверка статуса',expired:'Срок проверки истёк'};
+function confirmLabRun(session,slot){
+ const r=session.runs[slot];if(labBusy||r.status!=='new')return;
+ const model=slot==='a'?session.preview.modelA:session.preview.modelB;
+ const start=()=>labRequest('lab_start',{session:session.id,slot,confirmed:true},x=>{session.runs[slot]=x;renderLabSession(session);$('lab-status').textContent='Запуск зарегистрирован. PNG придёт в личный чат; обнови статус позже.';loadLab();});
+ const warning='Запустить один платный тест '+slot.toUpperCase()+' · '+model+'? Оплата OpenAI по тарифу API. Пользовательский баланс и настройки не меняются.';
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(warning.slice(0,240),ok=>{if(ok)start();});else if(window.confirm(warning))start();
+}
+function renderLabSession(s){
+ const host=$('lab-results');host.replaceChildren();
+ $('lab-session').textContent=s?'Эксперимент '+s.id.slice(0,8)+' · исходник '+s.sourceMessage+(s.preview.samePrompt?' · одинаковый промпт':' · сравнение промптов'):'Эксперимент ещё не создан.';
+ if(!s)return;
+ for(const slot of ['a','b']){
+  const r=s.runs[slot],model=slot==='a'?s.preview.modelA:s.preview.modelB,card=el('section','','ops-line');
+  card.append(el('strong',slot.toUpperCase()+' · '+model),el('p',labLabels[r.status]||r.status,'detail'));
+  if(r.code)card.append(el('p','Код: '+r.code,'detail'));
+  if(Number.isFinite(r.elapsedMs))card.append(el('p','До ответа: '+Math.round(r.elapsedMs/1000)+' сек. · Токены модели: '+(r.baseTokens>=0?number(r.baseTokens):'нет отчёта')+' · изображения: '+(r.imageTokens>=0?number(r.imageTokens):'нет отчёта'),'detail'));
+  if(r.status==='new'&&s.canStart){
+   const b=el('button','Запустить '+slot.toUpperCase());b.type='button';b.disabled=labData?.paused||labData?.remaining<1;b.onclick=()=>confirmLabRun(s,slot);card.append(b);
+  }else if(['submitted','poll_paused'].includes(r.status)){
+   const b=el('button','Проверить ответ OpenAI','secondary');b.type='button';b.onclick=()=>labRequest('lab_poll',{session:s.id,slot},()=>{loadLab();});card.append(b);
+  }
+  host.append(card);
+ }
+ if(s.runs.a.status==='delivered'&&s.runs.b.status==='delivered')host.append(el('p','Оба PNG доставлены. Сравни их в личном чате по меткам A/B.','detail'));
+ const inspect=el('button','Показать зафиксированные промпты','secondary');inspect.type='button';inspect.onclick=()=>showLabPreview(s.preview);host.append(inspect);
+}
+
 function selectTab(name){
- if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy)return;
+ if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy||labBusy)return;
  for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
  if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
  if(name==='settings'&&data)loadSettings();
+ if(name==='lab'&&data)loadLab();
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){

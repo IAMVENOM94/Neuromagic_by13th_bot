@@ -1,4 +1,5 @@
 import { cache, kv } from 'sdk';
+import {receiveLabPhoto} from '../lib/nativeAdminOps.js';
 import {redeemPromo,newsPreference} from '../lib/campaigns.js';
 import {groupPromo,publishPromo} from '../lib/promo.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
@@ -43,6 +44,7 @@ async function handleMessage(m) {
  if (m.chat.type !== 'private' || !m.from) return;
  const id=m.chat.id;
  if(m.successful_payment)return recordReceipt(m);
+ if(m.caption?.trim()==='/lab_photo')return receiveLabPhoto(m);
  if(await bannerInput(m))return;
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
  if(m.text==='/news_on'||m.text==='/news_off')return newsPreference(id,m.text==='/news_on');

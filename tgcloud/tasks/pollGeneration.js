@@ -1,10 +1,12 @@
 import { fetch, kv, cache, tasks } from 'sdk';
+import {pollLabWorker} from '../lib/nativeAdminOps.js';
 import {deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {pollRecoveryAllowed,shouldRetryRead} from '../lib/pollRecovery.js';
 import {activeJob} from '../lib/resetModel.js';
 import {studioAccess} from '../lib/economy.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
-export default async function({id,mid}){
+export default async function({id,mid,lab}){
+ if(lab)return pollLabWorker(lab);
  const rec=await kv.get(responseKey(id,mid));
  if(!pollRecoveryAllowed(rec)||!await activeJob({cache,kv},id,mid))return;
  const lock='poll:worker:'+id+':'+mid,token=String(Date.now())+':'+Math.random();

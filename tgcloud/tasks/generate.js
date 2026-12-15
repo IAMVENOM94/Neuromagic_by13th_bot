@@ -1,4 +1,5 @@
 import { api, fetch, kv, cache, FormData, InputFile } from 'sdk';
+import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
@@ -11,6 +12,7 @@ import {effectiveImageModel} from '../lib/economyModel.js';
 import {debitPaid} from '../lib/wallet.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
 export default async function(s){
+ if(s?.lab)return runLabWorker(s.lab);
  const id=s.id,mid=String(s.messageId);
  if(!await activeJob({cache,kv},id,mid))return;
  const workerKey='worker:'+id+':'+mid,workerToken=String(Date.now())+':'+String(Math.random());

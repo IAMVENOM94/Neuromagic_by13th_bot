@@ -438,3 +438,40 @@ export function presetKeyboard(style,mid){
  rows.push([{text:'✏️ Свой вариант',callback_data:'e:'+mid}],[{text:'⬅️ К стилям',callback_data:'v:'+mid}]);
  return {inline_keyboard:rows};
 }
+
+
+// The lab uses the exact production prompt builder. Experiments never mutate
+// the published creative defaults, even when testing a draft.
+export const LAB_SLOTS=Object.freeze(['a','b']);
+export const LAB_DAILY_LIMIT=6;
+export const LAB_START_WINDOW=30*60*1000;
+export const LAB_POLL_WINDOW=50*60*1000;
+export const LAB_ACTIVE_STATES=Object.freeze(['queued','preparing','submitting','submitted','delivering','poll_paused']);
+export const labId=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+export function labPreviewSpec(input,settings,activeModel){
+ const model=x=>typeof x==='string'&&/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(x);
+ if(!input||!Object.hasOwn(styles,input.style)||!Object.hasOwn(intensities,input.intensity)||typeof input.preset!=='string'||(input.preset!==''&&!getPreset(input.style,input.preset))||typeof input.details!=='string'||input.details.length>1000||typeof input.extra!=='string'||input.extra.length>600||typeof input.compareStyle!=='boolean'||!model(input.modelA)||!model(input.modelB))throw Error('LAB_INVALID');
+ const saved=input.style==='custom'?'':settings.styleExtras[input.style]||'',draft=input.style==='custom'?'':input.extra.trim();
+ const a=buildPrompt(input.style,input.details,input.preset,input.intensity,input.compareStyle?saved:draft);
+ const b=buildPrompt(input.style,input.details,input.preset,input.intensity,draft);
+ return {version:settings.version,style:input.style,preset:input.preset,intensity:input.intensity,modelA:input.modelA,modelB:input.modelB,activeModel,compareStyle:input.compareStyle,promptA:a,promptB:b,size,quality:'high',samePrompt:a===b};
+}
+export function labRunAllowed(session,slot,record,now=Date.now()){
+ return !!session&&labId(session.id)&&LAB_SLOTS.includes(slot)&&!record&&Number.isSafeInteger(session.createdAt)&&now>=session.createdAt&&now-session.createdAt<LAB_START_WINDOW;
+}
+export function labRunActive(record,now=Date.now()){
+ return !!record&&LAB_ACTIVE_STATES.includes(record.status)&&Number.isSafeInteger(record.createdAt)&&now-record.createdAt<LAB_POLL_WINDOW;
+}
+export function labPhotoSpec(m,now=Date.now()){
+ if(m?.chat?.type!=='private'||m.from?.id!==m.chat.id||m.caption?.trim()!=='/lab_photo')return null;
+ const photo=m.photo?.[m.photo.length-1],doc=m.document;
+ const file=photo||(doc&&['image/jpeg','image/png','image/webp'].includes(doc.mime_type)?doc:null);
+ if(!file||typeof file.file_id!=='string'||!file.file_id.length||file.file_id.length>1024||!Number.isSafeInteger(m.message_id)||m.message_id<=0||(file.file_size||0)>10*1024*1024)return null;
+ return {messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':file.mime_type,at:now};
+}
+export function labPublicRun(r,now=Date.now()){
+ if(!r)return {status:'new'};
+ let status=r.status;
+ if(LAB_ACTIVE_STATES.includes(status)&&!labRunActive(r,now))status='expired';
+ return {status,model:r.model,createdAt:r.createdAt,updatedAt:r.updatedAt,...(Number.isSafeInteger(r.elapsedMs)?{elapsedMs:r.elapsedMs}:{}),...(Number.isSafeInteger(r.baseTokens)?{baseTokens:r.baseTokens}:{}),...(Number.isSafeInteger(r.imageTokens)?{imageTokens:r.imageTokens}:{}),...(typeof r.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(r.code)?{code:r.code}:{}),...(Number.isSafeInteger(r.messageId)?{messageId:r.messageId}:{})};
+}

@@ -12,6 +12,7 @@ on:
       - 'adminDirectory.test.js'
       - 'adminAnalytics.test.js'
       - 'studioSettings.test.js'
+      - 'lab.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'

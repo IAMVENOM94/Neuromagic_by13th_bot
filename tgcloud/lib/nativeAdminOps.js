@@ -1,4 +1,4 @@
-import {db,kv,api,cache,InputFile,EndpointError} from 'sdk';
+import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin} from './nativeAdminModel.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
@@ -55,4 +55,199 @@ export async function updateStudioSettings(input,ctx){
  const admin=await requireAdmin(ctx);
  try{return await saveStudioSettings(admin,input);}
  catch(e){const code=['SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'SETTINGS_UNKNOWN';throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Модель недоступна для текущего ключа OpenAI.':'Настройка не подтверждена. Обнови данные перед повтором.',{code});}
+}
+
+
+// Admin-only laboratory, consolidated into existing modules to respect
+// Serverless module quota. No production wallet, history, archive or metrics.
+import {adminIds,dayKey} from './accountModel.js';
+import {studioSettings,economyPolicy,reserveBudget,settleBudget} from './economy.js';
+import {effectiveImageModel,extractUsage,IMAGE_MODEL_ID} from './economyModel.js';
+import {styles,presetList,intensities,labPreviewSpec,labPhotoSpec,labRunAllowed,labRunActive,labPublicRun,labId,LAB_SLOTS,LAB_DAILY_LIMIT,LAB_START_WINDOW,LAB_POLL_WINDOW} from './styles.js';
+import {downloadSource} from './downloadSource.js';
+import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from './visionFile.js';
+import {encodeBase64,decodeBase64} from './base64.js';
+import {makePayload,prepareBackground,submitBackground} from './backgroundTransport.js';
+import {diagnosticCode,imageResult,responseCode,providerCode} from './generationDiagnostics.js';
+const labSourceKey=id=>'lab:source:'+id;
+const labSessionKey=id=>'lab:session:'+id;
+const labRunKey=(id,s,slot)=>'lab:run:'+id+':'+s+':'+slot;
+const labDailyKey=id=>'lab:daily:'+id+':'+dayKey();
+const labRead=k=>kv.get(k,{consistent:true});
+const labError=(code,message='Операция лаборатории не подтверждена. Обнови данные.')=>new EndpointError(message,{code});
+const labResponseId=x=>typeof x==='string'&&/^resp_[A-Za-z0-9_-]{1,200}$/.test(x);
+async function labLock(key,fn,ttl=30){
+ const token=String(Date.now())+':'+String(Math.random());
+ if(!await cache.add(key,token,{ttl}))throw labError('LAB_BUSY','Лаборатория занята. Обнови статус.');
+ try{return await fn();}finally{try{if(String(await cache.get(key))===token)await cache.delete(key);}catch{}}
+}
+async function labSave(id,s,slot,r,patch){
+ const next={...r,...patch,updatedAt:Date.now()};
+ await kv.set(labRunKey(id,s,slot),next,{ttl:7200});return next;
+}
+async function labCurrent(id){
+ const s=await labRead(labSessionKey(id));
+ if(!s||!labId(s.id))return null;
+ const [a,b]=await Promise.all(LAB_SLOTS.map(slot=>labRead(labRunKey(id,s.id,slot))));
+ return {id:s.id,createdAt:s.createdAt,sourceMessage:s.source.messageId,preview:s.preview,runs:{a:labPublicRun(a),b:labPublicRun(b)},canPrepare:!labRunActive(a)&&!labRunActive(b),canStart:Date.now()-s.createdAt<LAB_START_WINDOW};
+}
+async function labState(id){
+ const [cfg,settings,source,session,daily,p]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy()]);
+ return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,styles:Object.entries(styles).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',presets:presetList(id).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
+}
+export async function receiveLabPhoto(m){
+ const id=m.chat?.id;
+ if(!adminIds(await labRead('private:config')).includes(id)){await api.sendMessage({chat_id:id,text:'Лаборатория доступна только администраторам.'});return true;}
+ const source=labPhotoSpec(m);
+ if(!source){await api.sendMessage({chat_id:id,text:'Пришли JPG, PNG или WebP до 10 МБ с подписью /lab_photo.'});return true;}
+ await kv.set(labSourceKey(id),source,{ttl:3600});
+ await api.sendMessage({chat_id:id,text:'🧪 Исходник лаборатории принят на 1 час. Не добавлен в обычную историю и архив. Открой /admin_web → Лаборатория. Используй собственное фото или фото с разрешением на обработку.'});
+ return true;
+}
+async function previewLab(input){
+ const [settings,cfg]=await Promise.all([studioSettings(),labRead('private:config')]);
+ try{return labPreviewSpec(input,settings,effectiveImageModel(settings,cfg?.model));}
+ catch{throw labError('LAB_INVALID','Проверь модели, стиль и параметры промпта.');}
+}
+export async function adminLab(input,ctx){
+ const id=await requireAdmin(ctx),action=input?.action;
+ if(action==='lab_state')return labState(id);
+ if(action==='lab_preview')return previewLab(input);
+ if(action==='lab_model_check'){
+  if(typeof input.model!=='string'||!IMAGE_MODEL_ID.test(input.model))throw labError('LAB_INVALID','Некорректный ID модели.');
+  const cfg=await labRead('private:config');
+  if(!cfg?.openaiKey)throw labError('CONFIG');
+  try{const r=await fetch('https://api.openai.com/v1/models/'+encodeURIComponent(input.model),{method:'GET',headers:{Authorization:'Bearer '+cfg.openaiKey}});return {model:input.model,available:r.ok&&(await r.json())?.id===input.model,httpStatus:r.status};}
+  catch{return {model:input.model,available:false,unconfirmed:true};}
+ }
+ if(action==='lab_prepare')return labLock('lab:adminlock:'+id,async()=>{
+  if(!labId(input.session)||!Number.isSafeInteger(input.sourceMessage))throw labError('LAB_INVALID');
+  const current=await labCurrent(id);
+  if(current?.id===input.session)return current;
+  if(current&&!current.canPrepare)throw labError('LAB_ACTIVE','Сначала дождись результата или проверь текущие тесты.');
+  const source=await labRead(labSourceKey(id));
+  if(!source||source.messageId!==input.sourceMessage||Date.now()-source.at>=3600000)throw labError('LAB_SOURCE','Исходник изменился или истёк. Отправь фото с подписью /lab_photo.');
+  const preview=await previewLab(input);
+  if(preview.version!==input.expectedVersion)throw labError('LAB_STALE','Опубликованные настройки изменились. Обнови предпросмотр.');
+  const s={id:input.session,source,preview,createdAt:Date.now()};
+  await kv.set(labSessionKey(id),s,{ttl:7200});
+  return labCurrent(id);
+ });
+ if(action==='lab_start')return labLock('lab:adminlock:'+id,async()=>{
+  if(input.confirmed!==true||!labId(input.session)||!LAB_SLOTS.includes(input.slot))throw labError('LAB_INVALID');
+  const s=await labRead(labSessionKey(id)),slot=input.slot;
+  if(s?.id!==input.session)throw labError('LAB_STALE');
+  const key=labRunKey(id,s.id,slot),old=await labRead(key);
+  if(old)return labPublicRun(old);
+  if(!labRunAllowed(s,slot,old)||Date.now()-s.source.at>=3600000)throw labError('LAB_EXPIRED','Срок эксперимента истёк.');
+  const p=await economyPolicy();
+  if(p.paused||p.cap===0)throw labError('LAB_PAUSED','Студия на аварийной паузе.');
+  const daily=await labRead(labDailyKey(id)),n=Number.isSafeInteger(daily)?daily:0;
+  if(n>=LAB_DAILY_LIMIT)throw labError('LAB_LIMIT','Лимит лаборатории: 6 тестовых запусков в день.');
+  await kv.set(labDailyKey(id),n+1,{ttl:172800});
+  const now=Date.now(),r={status:'queued',model:slot==='a'?s.preview.modelA:s.preview.modelB,createdAt:now,updatedAt:now};
+  await kv.set(key,r,{ttl:7200});
+  // Persist the one-use claim before enqueue. A lost acknowledgement must
+  // not create a second paid request. The worker itself claims queued once.
+  try{await tasks.enqueue('generate',{lab:{id,session:s.id,slot}});}catch{}
+  return labPublicRun(r);
+ });
+ if(action==='lab_poll'){
+  if(!labId(input.session)||!LAB_SLOTS.includes(input.slot))throw labError('LAB_INVALID');
+  const s=await labRead(labSessionKey(id)),r=await labRead(labRunKey(id,input.session,input.slot));
+  if(s?.id!==input.session||!r||!['submitted','poll_paused'].includes(r.status)||!labResponseId(r.responseId)||Date.now()-r.createdAt>=LAB_POLL_WINDOW)throw labError('LAB_NOT_POLLABLE','Нет сохранённого ответа для повторной проверки.');
+  try{await tasks.enqueue('pollGeneration',{lab:{id,session:s.id,slot:input.slot}});}catch{}
+  return labPublicRun(r);
+ }
+ throw labError('LAB_INVALID');
+}
+function validLabTask(x){return Number.isSafeInteger(x?.id)&&x.id>0&&labId(x.session)&&LAB_SLOTS.includes(x.slot);}
+async function labTaskContext(x){
+ if(!validLabTask(x))return null;
+ const cfg=await labRead('private:config');
+ if(!cfg?.openaiKey||!adminIds(cfg).includes(x.id))return null;
+ const s=await labRead(labSessionKey(x.id)),r=await labRead(labRunKey(x.id,x.session,x.slot));
+ if(s?.id!==x.session||!r)return null;
+ return {cfg,s,r};
+}
+const labBudgetId=(session,slot)=>'lab-'+session+'-'+slot;
+async function labApiCode(r,stage){
+ let body;try{body=await r.json();}catch{}
+ const code=providerCode(body),status=Number.isInteger(r.status)&&r.status>=100&&r.status<=599?r.status:500;
+ return diagnosticCode(Error('HTTP_'+status+(code?'_'+code:'')),stage);
+}
+async function labFinish(x,cfg,r,data){
+ const {id,session,slot}=x;
+ if(!terminalResponse(data))return r;
+ const u=extractUsage(data),stats={elapsedMs:Math.max(0,Date.now()-(r.submittedAt||r.createdAt)),baseTokens:Number.isSafeInteger(u.base?.total)?u.base.total:-1,imageTokens:Number.isSafeInteger(u.image?.total)?u.image.total:-1};
+ if(r.budgetDay)try{await settleBudget(id,labBudgetId(session,slot),r.budgetDay,data);}catch{}
+ const image=imageResult(data);
+ try{
+  if(data.status!=='completed'||!image)return await labSave(id,session,slot,r,{status:'failed',code:responseCode(data),...stats});
+  let bytes;
+  try{bytes=decodeBase64(image.result);if(bytes.length<8||bytes[0]!==137||bytes[1]!==80||bytes[2]!==78||bytes[3]!==71)throw Error('INVALID_PNG');}
+  catch(e){return await labSave(id,session,slot,r,{status:'failed',code:diagnosticCode(e,'PNG_DECODE'),...stats});}
+  // Persist delivery claim before sending. Never automatically resend an
+  // ambiguous Telegram delivery. The destination is the verified admin only.
+  r=await labSave(id,session,slot,r,{status:'delivering',...stats});
+  try{
+   if(!adminIds(await labRead('private:config')).includes(id))throw Error('ADMIN_DENIED');
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'lab-'+slot.toUpperCase()+'-'+session.slice(0,8)+'.png',{type:'image/png'}),caption:'🧪 Лаборатория '+slot.toUpperCase()+' · '+session.slice(0,8)+'\n'+r.model+'\nВремя до получения ответа: '+Math.round(stats.elapsedMs/1000)+' сек. · PNG · 9:16\nТест не меняет опубликованные настройки.'});
+   if(sent===false||sent?.ok===false)throw Error('DELIVERY_FAILED');
+   const messageId=sent?.message_id??sent?.result?.message_id;
+   return await labSave(id,session,slot,r,{status:'delivered',...(Number.isSafeInteger(messageId)?{messageId}:{})});
+  }catch{return await labSave(id,session,slot,r,{status:'delivery_unknown',code:'LAB_DELIVERY_UNKNOWN'});}
+ }finally{if(r.providerFileId)await deleteVisionFile(fetch,cfg.openaiKey,r.providerFileId);}
+}
+export async function runLabWorker(x){
+ if(!validLabTask(x))return;
+ return labLock('lab:worker:'+x.id+':'+x.session+':'+x.slot,async()=>{
+  const context=await labTaskContext(x);
+  if(!context||context.r.status!=='queued')return;
+  const {id,session,slot}=x,{cfg,s}=context;
+  let r=context.r,fileId='',postAttempted=false,stage='CONFIG';
+  // If an old queued task is delivered late, it never submits a request.
+  if(Date.now()-s.createdAt>=LAB_START_WINDOW||Date.now()-s.source.at>=3600000)return labSave(id,session,slot,r,{status:'failed',code:'LAB_EXPIRED'});
+  try{
+   r=await labSave(id,session,slot,r,{status:'preparing'});
+   const p=await economyPolicy();if(p.paused||p.cap===0)return labSave(id,session,slot,r,{status:'failed',code:'LAB_PAUSED'});
+   stage='DOWNLOAD';const bytes=await downloadSource(api,s.source.fileId);
+   if(useVisionFile(bytes.length)){
+    stage='FILE_UPLOAD';fileId=await uploadVisionFile({fetch,FormData,InputFile},cfg.openaiKey,bytes,s.source.mime);
+   }
+   stage='PROMPT';const prepared=prepareBackground(makePayload({imageModel:r.model,size:s.preview.size,prompt:slot==='a'?s.preview.promptA:s.preview.promptB,mime:s.source.mime,...(fileId?{fileId}:{base64:encodeBase64(bytes)})}));
+   if(!adminIds(await labRead('private:config')).includes(id))return labSave(id,session,slot,r,{status:'failed',code:'LAB_ADMIN_DENIED'});
+   const budget=await reserveBudget(id,labBudgetId(session,slot));
+   if(!budget.ok)return labSave(id,session,slot,r,{status:'failed',code:'LAB_BUDGET_DENIED'});
+   r=await labSave(id,session,slot,r,{status:'submitting',submittedAt:Date.now(),budgetDay:budget.day||'',...(fileId?{providerFileId:fileId}:{})});
+   stage='SUBMIT';postAttempted=true;
+   const response=await submitBackground(fetch,cfg.openaiKey,null,{prepared,clientRequestId:'nm-lab-'+session+'-'+slot});
+   if(!response.ok)return await labSave(id,session,slot,r,{status:'uncertain',code:await labApiCode(response,'SUBMIT')});
+   stage='PARSE';const data=await response.json();
+   if(!labResponseId(data?.id))return await labSave(id,session,slot,r,{status:'uncertain',code:'MISSING_RESPONSE_ID'});
+   r=await labSave(id,session,slot,r,{status:'submitted',responseId:data.id});
+   if(terminalResponse(data))return await labFinish(x,cfg,r,data);
+   try{await tasks.enqueue('pollGeneration',{lab:x},{delay:15});}catch{}
+  }catch(e){try{await labSave(id,session,slot,r,{status:postAttempted?'uncertain':'failed',code:diagnosticCode(e,stage)});}catch{}}
+  finally{if(fileId&&!postAttempted)await deleteVisionFile(fetch,cfg.openaiKey,fileId);}
+ },900).catch(()=>{});
+}
+export async function pollLabWorker(x){
+ if(!validLabTask(x))return;
+ return labLock('lab:worker:'+x.id+':'+x.session+':'+x.slot,async()=>{
+  const context=await labTaskContext(x);
+  if(!context||!['submitted','poll_paused'].includes(context.r.status)||!labResponseId(context.r.responseId))return;
+  const {id,session,slot}=x,{cfg,r}=context;
+  if(Date.now()-r.createdAt>=LAB_POLL_WINDOW)return labSave(id,session,slot,r,{status:'expired',code:'LAB_POLL_LIMIT'});
+  let data;
+  try{
+   const response=await fetch('https://api.openai.com/v1/responses/'+encodeURIComponent(r.responseId),{headers:{Authorization:'Bearer '+cfg.openaiKey}});
+   if(!response.ok){await labSave(id,session,slot,r,{status:'poll_paused',code:await labApiCode(response,'POLL_FETCH')});return;}
+   data=await response.json();
+  }catch(e){await labSave(id,session,slot,r,{status:'poll_paused',code:diagnosticCode(e,'POLL_FETCH')});return;}
+  if(terminalResponse(data))return labFinish(x,cfg,r,data);
+  if(Date.now()-(r.submittedAt||r.createdAt)>=540000||r.status==='poll_paused')return labSave(id,session,slot,r,{status:'poll_paused',code:'LAB_POLL_LIMIT'});
+  await labSave(id,session,slot,r,{status:'submitted'});
+  try{await tasks.enqueue('pollGeneration',{lab:x},{delay:15});}catch{}
+ },120).catch(()=>{});
 }
