@@ -48,14 +48,13 @@ test('retouch uses custom edit, explicit confirmation and original photo; refine
  assert.throws(()=>refinementDraft({},'123'));
 });
 
-test('professional retouch uses the explicit editorial rule regardless of entry point',()=>{
+test('professional retouch uses only its explicit mode brief without keyword injection',()=>{
  for(const draft of [selectPhotoMode(newPhotoDraft(file),'retouch'),newPhotoDraft(file,waitingDraft('retouch','1'))]){
   assert.ok(RETOUCH_BRIEF.length<=500);
   const p=buildPrompt(draft.style,draft.details);
-  assert.match(p,/EXPLICIT EDITORIAL FACE RETOUCH/);
-  assert.match(p,/each visible face independently/);
+  assert.ok(p.includes(RETOUCH_BRIEF));
+  assert.doesNotMatch(p,/EXPLICIT EDITORIAL FACE RETOUCH|FINAL RETOUCH CHECK/);
   assert.match(p,/IDENTITY LOCK/);
-  assert.match(p,/preserve the existing scene/);
   assert.equal(draft.step,'confirm');
  }
 });
