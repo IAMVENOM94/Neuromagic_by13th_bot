@@ -99,8 +99,8 @@ async function handleMessage(m) {
   if(await busy(id)||await state(id))return say(id,'Сначала заверши или отмени текущую обработку или выбор.');
   const work=(await account(id)).history.find(w=>w.fileId);
   if(!work)return say(id,'В истории нет готового результата.');
-  const draft={...refinementDraft(work,'direct'+m.message_id),directEdit:true};
-  return askDetails(id,draft,true,'\n\n🧪 Тест Images API: редактируется последняя готовая работа. Текст передаётся напрямую. Подтверждение запускает один запрос за счёт бюджета API, без автоматического повтора.');
+  const draft=refinementDraft(work,'direct'+m.message_id);
+  return askDetails(id,draft,true,'\n\n✏️ Редактируется последняя готовая работа через фоновый Responses API. Подтверждение запускает один запрос за счёт бюджета API, без автоматического повтора.');
  }
  if (m.text === '/diagnose_edit') {
   if(!await isAdmin(id))return say(id,'Нет доступа.');
