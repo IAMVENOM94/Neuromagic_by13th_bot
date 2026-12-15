@@ -36,3 +36,9 @@ test('old completed refinement without response id never starts another request'
  const deps={cache:{get:async()=> 'edit42'},kv:{get:async k=>k.startsWith('recipe:')?{style:'custom',details:['Ретушь']}:null},fetch:async()=>{throw Error('must not fetch')}};
  assert.match((await collectEditDiagnostic(deps,123)).join('\n'),/ID ответа не сохранился/);
 });
+
+test('direct edit diagnostic reports actual endpoint without fetching a Responses ID',async()=>{
+ const deps={cache:{get:async()=> 'edit42'},kv:{get:async k=>k.startsWith('trace:')?{directEdit:true,imageModel:'gpt-image-2.6-sunburst',directStatus:'completed',httpStatus:200,requestId:'req_42'}:k.startsWith('recipe:')?{details:['Журнальная ретушь','Усиль макияж']}:null},fetch:async()=>{throw Error('must not fetch')}};
+ const result=(await collectEditDiagnostic(deps,123)).join('\n');
+ assert.match(result,/\/v1\/images\/edits/);assert.match(result,/gpt-image-2.6-sunburst/);assert.match(result,/completed/);assert.match(result,/Журнальная ретушь/);
+});
