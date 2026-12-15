@@ -6,7 +6,8 @@ export const REVIEW_KEYS=['face','anatomy','makeup','request','artifacts'];
 const values=['ok','issue','uncertain','not_applicable'];
 export const REVIEW_LABELS={face:'черты лица',anatomy:'анатомия и руки',makeup:'макияж и образ',request:'выполнение запроса',artifacts:'визуальные артефакты'};
 export function reviewSettings(raw){
- if(!raw||!['off','admins','all'].includes(raw.mode)||!Number.isSafeInteger(raw.limit)||raw.limit<1||raw.limit>100||!Number.isSafeInteger(raw.version)||raw.version<0)return {...REVIEW_DEFAULT};
+ if(raw==null)return {...REVIEW_DEFAULT};
+ if(!['off','admins','all'].includes(raw.mode)||!Number.isSafeInteger(raw.limit)||raw.limit<1||raw.limit>100||!Number.isSafeInteger(raw.version)||raw.version<0)return {...REVIEW_DEFAULT,mode:'off'};
  return {mode:raw.mode,limit:raw.limit,version:raw.version};
 }
 export function reviewEnabled(raw,admin,paused=false){
