@@ -59,3 +59,51 @@ export function summarize(raw,day){
  }
  return s;
 }
+
+
+// Private runtime settings. Package IDs and credit counts are immutable so
+// reconciliation of previously issued orders does not depend on new prices.
+export const STUDIO_SETTINGS_KEY='private:studio-settings:v1';
+export const STYLE_SETTING_IDS=Object.freeze(['magic','art1','winter','fairy','cinema','dark','mafia']);
+export const DEFAULT_IMAGE_MODEL='gpt-image-2.6-sunburst';
+export const IMAGE_MODEL_ID=/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+const priceOk=(n,max)=>Number.isSafeInteger(n)&&n>=1&&n<=max;
+export function defaultStudioSettings(){
+ return {version:0,tariffVersion:0,updatedAt:0,updatedBy:0,model:'',tariffs:PACKAGES.map(p=>({id:p.id,stars:p.draftStars,rub:p.draftRub,starsEnabled:true,rubEnabled:true})),styleExtras:{}};
+}
+function validTariff(p){return p&&PACKAGES.some(x=>x.id===p.id)&&priceOk(p.stars,100000)&&priceOk(p.rub,100000)&&typeof p.starsEnabled==='boolean'&&typeof p.rubEnabled==='boolean';}
+function validExtra(s){return typeof s==='string'&&s.length<=600&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s);}
+export function normalizeStudioSettings(raw){
+ if(raw==null)return defaultStudioSettings();
+ if(!Number.isSafeInteger(raw.version)||raw.version<0||!Number.isSafeInteger(raw.tariffVersion)||raw.tariffVersion<0||raw.tariffVersion>raw.version||!Number.isSafeInteger(raw.updatedAt)||raw.updatedAt<0||!Number.isSafeInteger(raw.updatedBy)||raw.updatedBy<0||typeof raw.model!=='string'||(raw.model!==''&&!IMAGE_MODEL_ID.test(raw.model))||!Array.isArray(raw.tariffs)||raw.tariffs.length!==PACKAGES.length||!raw.tariffs.every(validTariff)||new Set(raw.tariffs.map(p=>p.id)).size!==PACKAGES.length||!raw.styleExtras||typeof raw.styleExtras!=='object'||Array.isArray(raw.styleExtras)||Object.entries(raw.styleExtras).some(([k,v])=>!STYLE_SETTING_IDS.includes(k)||!validExtra(v)))throw Error('SETTINGS_INVALID');
+ return {version:raw.version,tariffVersion:raw.tariffVersion,updatedAt:raw.updatedAt,updatedBy:raw.updatedBy,model:raw.model,tariffs:PACKAGES.map(p=>{const t=raw.tariffs.find(t=>t.id===p.id);return {id:t.id,stars:t.stars,rub:t.rub,starsEnabled:t.starsEnabled,rubEnabled:t.rubEnabled};}),styleExtras:Object.fromEntries(Object.entries(raw.styleExtras))};
+}
+export function effectivePackages(settings,channel,enabledOnly=true){
+ if(!['stars','rub'].includes(channel))throw Error('SETTINGS_INVALID');
+ const s=normalizeStudioSettings(settings);
+ return PACKAGES.map(p=>{const t=s.tariffs.find(x=>x.id===p.id);return {...p,stars:t.stars,draftStars:t.stars,draftRub:t.rub,enabled:channel==='stars'?t.starsEnabled:t.rubEnabled};}).filter(p=>!enabledOnly||p.enabled);
+}
+export function selectNewPackage(settings,selection,channel){
+ const s=normalizeStudioSettings(settings),m=/^([a-z]+)(?::(\d{1,12}))?$/.exec(String(selection||''));
+ if(!m||Number(m[2]??0)!==s.tariffVersion)return null;
+ return effectivePackages(s,channel).find(p=>p.id===m[1])||null;
+}
+export function effectiveImageModel(settings,configured){return normalizeStudioSettings(settings).model||configured||DEFAULT_IMAGE_MODEL;}
+export function patchStudioSettings(raw,input,admin,now=Date.now()){
+ const s=normalizeStudioSettings(raw);
+ if(input?.confirmed!==true||!Number.isSafeInteger(admin)||admin<=0||!Number.isSafeInteger(input?.expectedVersion)||input.expectedVersion!==s.version)throw Error('SETTINGS_STALE');
+ if(input.section==='tariff'){
+  const t=input.tariff;
+  if(!validTariff(t))throw Error('SETTINGS_INVALID');
+  s.tariffs=s.tariffs.map(p=>p.id===t.id?{id:t.id,stars:t.stars,rub:t.rub,starsEnabled:t.starsEnabled,rubEnabled:t.rubEnabled}:p);
+  s.tariffVersion++;
+ }else if(input.section==='model'){
+  if(typeof input.model!=='string'||(input.model!==''&&!IMAGE_MODEL_ID.test(input.model)))throw Error('SETTINGS_INVALID');
+  s.model=input.model;
+ }else if(input.section==='style'){
+  if(!STYLE_SETTING_IDS.includes(input.style)||!validExtra(input.extra))throw Error('SETTINGS_INVALID');
+  if(input.extra.trim())s.styleExtras[input.style]=input.extra.trim();else delete s.styleExtras[input.style];
+ }else throw Error('SETTINGS_INVALID');
+ s.version++;s.updatedAt=now;s.updatedBy=admin;
+ return normalizeStudioSettings(s);
+}

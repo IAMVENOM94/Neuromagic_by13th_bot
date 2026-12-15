@@ -1,4 +1,6 @@
-import {api,kv,cache,db} from 'sdk';
+import {api,kv,cache,db,fetch} from 'sdk';
+import {styles} from './styles.js';
+import {STUDIO_SETTINGS_KEY,STYLE_SETTING_IDS,normalizeStudioSettings,effectivePackages,effectiveImageModel,patchStudioSettings,IMAGE_MODEL_ID} from './economyModel.js';
 import {withEconomyLock} from './budgetContention.js';
 import {changePause,pauseView} from './adminOpsModel.js';
 import {launchSettings,hasStudioAccess,initialPublicLaunch} from './launchModel.js';
@@ -111,11 +113,41 @@ export async function showShop(id,mid){
  return screen(id,section('✦  ПОПОЛНЕНИЕ БАЛАНСА','Выбери удобный способ оплаты.\n\nВсе купленные генерации поступают на единый баланс.\n\n'+((await economyPolicy()).starsEnabled?'Оплата Telegram Stars доступна.':'Продажи пока приостановлены.')+'\n'+(config.rubEnabled?'ЮKassa: оплата в рублях.':'ЮKassa пока не настроена.')),paymentRows(config),mid);
 }
 export async function showStarsShop(id,mid){
- const policy=await economyPolicy(),trial=policy.starsEnabled&&policy.creditMode&&!policy.paused&&policy.starsTestEnabled&&await studioAccess(id);
- return screen(id,section('⭐  TELEGRAM STARS',(trial?'🧪 Тест оплаты — 1 генерация за 1 ⭐ (один раз на аккаунт).\n\n':'')+starsPackages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n')+'\n\n'+(policy.starsEnabled?'Выбери пакет. Если звёзд недостаточно, пополни баланс в Telegram: Настройки → Мои звёзды. Условия покупки: /terms.':'Продажи пока выключены.')),starsRows(trial),mid);
+ const [policy,s]=await Promise.all([economyPolicy(),studioSettings()]),trial=policy.starsEnabled&&policy.creditMode&&!policy.paused&&policy.starsTestEnabled&&await studioAccess(id);
+ const packages=effectivePackages(s,'stars');
+ return screen(id,section('⭐  TELEGRAM STARS',(trial?'🧪 Тест оплаты — 1 генерация за 1 ⭐ (один раз на аккаунт).\n\n':'')+ (packages.length?packages.map(p=>p.id.toUpperCase()+' · '+starsLabel(p)).join('\n'):'Нет доступных обычных пакетов.')+'\n\n'+(policy.starsEnabled?'Выбери пакет. Если звёзд недостаточно, пополни баланс в Telegram: Настройки → Мои звёзды. Условия покупки: /terms.':'Продажи пока выключены.')),starsRows(trial,packages),mid);
 }
 export async function showRubShop(id,mid){
- const c=await rubSettings(),p=await economyPolicy();
+ const [c,p,s]=await Promise.all([rubSettings(),economyPolicy(),studioSettings()]),packages=effectivePackages(s,'rub');
  const enabled=!!c?.enabled&&p.creditMode&&!p.paused&&await studioAccess(id);
- return screen(id,section('💳  ЮKASSA',RUB_PACKAGES.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n')+'\n\n'+(enabled?'Выбери пакет — бот выставит счёт в рублях. Доступные способы оплаты покажет ЮKassa. Условия: /terms.':'Оплата ЮKassa пока недоступна.')),rubRows(enabled),mid);
+ return screen(id,section('💳  ЮKASSA',(packages.length?packages.map(p=>p.id.toUpperCase()+' · '+packageLabel(p)).join('\n'):'Нет доступных пакетов.')+'\n\n'+(enabled?'Выбери пакет — бот выставит счёт в рублях. Доступные способы оплаты покажет ЮKassa. Условия: /terms.':'Оплата ЮKassa пока недоступна.')),rubRows(enabled,packages,s.tariffVersion),mid);
+}
+
+export async function studioSettings(){return normalizeStudioSettings(await kv.get(STUDIO_SETTINGS_KEY,{consistent:true}));}
+export async function studioSettingsView(){
+ const [s,cfg]=await Promise.all([studioSettings(),kv.get('private:config',{consistent:true})]);
+ return {version:s.version,tariffVersion:s.tariffVersion,updatedAt:s.updatedAt,updatedBy:s.updatedBy,model:s.model,effectiveModel:effectiveImageModel(s,cfg?.model),configuredModel:cfg?.model||'gpt-image-2.6-sunburst',baseModel:'gpt-5.4-mini',tariffs:s.tariffs.map(t=>({...t,credits:PACKAGES.find(p=>p.id===t.id).credits})),styles:STYLE_SETTING_IDS.map(id=>({id,name:styles[id].name,base:styles[id].prompt,extra:s.styleExtras[id]||''}))};
+}
+export async function saveStudioSettings(admin,input){
+ const cfg=await kv.get('private:config',{consistent:true});
+ if(!adminIds(cfg).includes(admin))throw Error('ADMIN_DENIED');
+ const before=await studioSettings();
+ const next=patchStudioSettings(before,input,admin);
+ // A read-only catalog lookup does not prove image tool compatibility, but
+ // rejects inaccessible model IDs without any paid generation.
+ if(input.section==='model'&&next.model&&next.model!==before.model&&next.model!==(cfg?.model||'gpt-image-2.6-sunburst')){
+  if(!cfg?.openaiKey||!IMAGE_MODEL_ID.test(next.model))throw Error('MODEL_UNAVAILABLE');
+  try{
+   const r=await fetch('https://api.openai.com/v1/models/'+encodeURIComponent(next.model),{method:'GET',headers:{Authorization:'Bearer '+cfg.openaiKey}});
+   if(!r.ok||(await r.json())?.id!==next.model)throw Error('MODEL_UNAVAILABLE');
+  }catch{throw Error('MODEL_UNAVAILABLE');}
+ }
+ // No external network request inside the short accounting mutex.
+ await serialized(async()=>{
+  if(!adminIds(await kv.get('private:config',{consistent:true})).includes(admin))throw Error('ADMIN_DENIED');
+  const current=await studioSettings();
+  const updated=patchStudioSettings(current,input,admin);
+  await kv.set(STUDIO_SETTINGS_KEY,updated);
+ });
+ return studioSettingsView();
 }

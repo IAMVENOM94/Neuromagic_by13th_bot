@@ -1,6 +1,7 @@
 import {api,db,kv} from 'sdk';
 import {adminIds} from './accountModel.js';
-import {economyPolicy,studioAccess} from './economy.js';
+import {economyPolicy,studioAccess,studioSettings} from './economy.js';
+import {selectNewPackage} from './economyModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {ADMIN_TEST_PACKAGE,purchasableRubPackage,CONFIG_KEY,rubConfig,rubOrder,rubInvoice,rubCheckout,rubReceipt,validStored,invoiceErrorCode,ISSUE_RUB_SQL,APPROVE_RUB_SQL,RECORD_RUB_SQL,SETTLE_RUB_SQL,MARK_RUB_PAID_SQL,MARK_RUB_RECEIPT_SQL} from './rubTelegramModel.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -12,14 +13,15 @@ export async function issueRubInvoice(id,packageId,requestId){
  let stage='config';
  try{
   const admin=adminIds(await kv.get('private:config',{consistent:true})).includes(id);
-  if(!purchasableRubPackage(packageId,admin))return send(id,'Этот тариф недоступен. Выбери актуальный пакет в /shop.');
+  const p=selectNewPackage(await studioSettings(),packageId,'rub');
+  if(!p||!purchasableRubPackage(p.id,admin))return send(id,'Тариф изменился или отключён. Выбери актуальный пакет в /shop.');
   const c=await rubSettings();
   if(!await canBuy(id,c))return send(id,'Оплата ЮKassa пока недоступна.');
-  const o=rubOrder(id,packageId,requestId,Date.now(),admin);
+  const o={...rubOrder(id,p.id,requestId,Date.now(),admin),amount_minor:p.draftRub*100};
   stage='order';
   await db.run(ISSUE_RUB_SQL,{':order':o.id,':uid':id,':package':o.package_id,':credits':o.credits,':amount':o.amount_minor,':now':o.created_at});
   const fresh=await orderById(o.id);
-  if(!validStored(fresh)||fresh.user_id!==id||fresh.package_id!==packageId||fresh.status!=='issued')return send(id,'Заказ уже обработан.');
+  if(!validStored(fresh)||fresh.user_id!==id||fresh.package_id!==p.id||fresh.status!=='issued')return send(id,'Заказ уже обработан.');
   stage='invoice';
   return await api.sendInvoice(rubInvoice(fresh,c,admin));
  }catch(e){const code=invoiceErrorCode(e);console.warn('YooKassa invoice failed',stage,code);return send(id,code==='RUB_AMOUNT_LIMIT'?'Telegram отклонил сумму счёта: она не соответствует текущим лимитам RUB. Выбери другой пакет.':code==='RUB_TEST_PRICE_CHANGED'?'Сумма тестового тарифа изменилась. Открой /shop и выбери новую кнопку.':'Не удалось подтвердить отправку счёта ЮKassa. Если деньги уже списаны, не оплачивай повторно. Код: '+stage+'/'+code+'. /paysupport');}

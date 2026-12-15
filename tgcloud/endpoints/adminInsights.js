@@ -1,2 +1,2 @@
-import {readAdminInsights,readAnalytics,exportAnalytics} from '../lib/nativeAdminOps.js';
-export default async function(input,ctx){if(input?.action==='analytics')return readAnalytics(input,ctx);if(input?.action==='export')return exportAnalytics(input,ctx);return readAdminInsights(input,ctx);}
+import {readAdminInsights,readAnalytics,exportAnalytics,readStudioSettings,updateStudioSettings} from '../lib/nativeAdminOps.js';
+export default async function(input,ctx){if(input?.action==='settings')return readStudioSettings(input,ctx);if(input?.action==='settings_save')return updateStudioSettings(input,ctx);if(input?.action==='analytics')return readAnalytics(input,ctx);if(input?.action==='export')return exportAnalytics(input,ctx);return readAdminInsights(input,ctx);}

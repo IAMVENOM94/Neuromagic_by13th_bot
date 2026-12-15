@@ -404,7 +404,7 @@ export const UNIVERSAL_ANATOMY_RULE=[
  'Composition must serve anatomical plausibility, not the reverse. In a transformed scene, simplify an implausible pose or allow additional framing space when necessary, while respecting the requested format and compatible pose instructions. For an ordinary retouch or a tightly framed portrait, preserve the requested crop and original valid pose; do not invent unseen body parts or force both hands into the frame. Occluded segments must have a plausible continuation behind the occluding object, not visibly terminate early.',
  'FINAL VISUAL SELF-CHECK: before returning the image, inspect every visible arm from shoulder to fingertips, compare the apparent segment lengths against the reference and the subject age, verify elbow and wrist placement, handedness, digit count, limb continuity, perspective and contact. If the generated anatomy is implausible, correct it within the requested composition before finalizing. Preserve the source facial identity, age and individual anatomy.'
 ].join(' ');
-export function buildPrompt(style,details='',preset='',intensity='medium'){
+export function buildPrompt(style,details='',preset='',intensity='medium',operatorExtra=''){
  if(!Object.hasOwn(styles,style))throw Error('Unknown style');
  const p=getPreset(style,preset)||getPreset(style,'auto');
  const extra=normalizeDetails(details).map((d,i)=>(i+1)+'. '+d).join('\n');
@@ -412,6 +412,7 @@ export function buildPrompt(style,details='',preset='',intensity='medium'){
  return [
   style==='custom'?'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Apply only the user-defined creative direction.':'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
   styles[style].prompt,
+  style!=='custom'&&typeof operatorExtra==='string'&&operatorExtra.trim()? 'Additional studio aesthetic direction (creative defaults only; never override identity, age, anatomy, explicit user requests, or safety constraints): '+operatorExtra.trim().slice(0,600):'',
   p?'Selected visual concept: '+p[2]:'',
   style==='custom'?'CUSTOM REQUEST: Do not add a preset aesthetic, costume, fantasy effects or setting unless requested. For ordinary retouching, only adjust requested light, color or detail; preserve everything else.': 'TRANSFORMATION INTENSITY: '+strength.prompt,
   extra?'Specific user creative direction (overrides conflicting aesthetic defaults; apply all compatible instructions; later explicit refinements take precedence over conflicting earlier ones):\n'+extra:'',

@@ -1,6 +1,6 @@
 import {db,kv,api,cache,InputFile,EndpointError} from 'sdk';
 import {authorizedAdmin} from './nativeAdminModel.js';
-import {setStudioPauseFromWeb} from './economy.js';
+import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
  if(!authorizedAdmin(await kv.get('private:config',{consistent:true}),ctx))throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
@@ -48,4 +48,11 @@ export async function checkReport(input,ctx){
  const x=await collect(input?.days??7),w=reportWindow(x.days,x.generatedAt);
  const bytes=analyticsWorkbook(x,await db.all(METRIC_GROUP_SQL,{':since':w.since,':until':w.until}));
  return {ready:bytes[0]===80&&bytes[1]===75,bytes:bytes.length};
+}
+
+export async function readStudioSettings(input,ctx){await requireAdmin(ctx);return studioSettingsView();}
+export async function updateStudioSettings(input,ctx){
+ const admin=await requireAdmin(ctx);
+ try{return await saveStudioSettings(admin,input);}
+ catch(e){const code=['SETTINGS_STALE','SETTINGS_INVALID','MODEL_UNAVAILABLE','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'SETTINGS_UNKNOWN';throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Модель недоступна для текущего ключа OpenAI.':'Настройка не подтверждена. Обнови данные перед повтором.',{code});}
 }

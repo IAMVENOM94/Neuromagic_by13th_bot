@@ -27,10 +27,11 @@ function render(){
  $('status').textContent=(data.paused?'Генерация приостановлена. ':'Генерация разрешена. ')+'Сводка: '+new Date(data.generatedAt).toLocaleTimeString('ru-RU');
  $('page').textContent=(data.page+1)+' / '+data.pages;
  $('prev').disabled=data.page===0;$('next').disabled=data.page+1>=data.pages;
- currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);
+ currentPage=data.page;$('dashboard').hidden=false;directory=null;renderUsers();renderControl();loadInsights();loadMarketing();loadDirectory(0,searchQuery);if(document.querySelector('[data-tab="settings"][aria-pressed="true"]'))loadSettings();
 }
 function load(page=currentPage){
- if(loading||giftSending||pendingGift||pauseSending||marketingBusy)return;
+ if(loading||giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy)return;
+ settingsSeq++;settingsData=null;
  closeGift();closeUserCard();directorySeq++;clearDashboard();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой панель кнопкой из Telegram. При необходимости обнови Telegram.';return;}
  loading=true;$('refresh').disabled=true;$('status').textContent='Загружаем данные…';
@@ -290,11 +291,78 @@ $('gift-close').addEventListener('click',()=>{
  pendingGift=null;$('gift-close').textContent='Закрыть';closeGift();
 });
 let directory=null,directorySeq=0,searchQuery='',directoryPage=0,cardTarget=null,cardSeq=0,cardUser=null;
+
+let settingsData=null,settingsSeq=0,settingsBusy=false;
+function settingsField(type,value,min,max){
+ const x=document.createElement('input');x.type=type;if(type==='checkbox')x.checked=value;else{x.value=String(value);x.min=String(min);x.max=String(max);x.step='1';x.inputMode='numeric';}return x;
+}
+function settingsLabel(text,input){const label=el('label',text);label.append(input);return label;}
+function renderStyleSettings(){
+ const s=settingsData?.styles.find(x=>x.id===$('settings-style').value);
+ $('settings-style-base').textContent=s?.base||'';$('settings-style-extra').value=s?.extra||'';
+}
+function renderSettings(x){
+ settingsData=x;
+ $('settings-revision').textContent='Версия '+x.version+(x.updatedAt?' · '+new Date(x.updatedAt).toLocaleString('ru-RU')+' · ID '+x.updatedBy:' · исходная конфигурация');
+ $('settings-tariffs').replaceChildren();
+ for(const t of x.tariffs){
+  const card=el('section','','ops-line');card.append(el('strong',t.id.toUpperCase()+' · '+t.credits+' генераций'));
+  const stars=settingsField('number',t.stars,1,100000),rub=settingsField('number',t.rub,1,100000),se=settingsField('checkbox',t.starsEnabled),re=settingsField('checkbox',t.rubEnabled);
+  card.append(settingsLabel('Цена Stars',stars),settingsLabel('Цена ₽',rub),settingsLabel('Доступен за Stars',se),settingsLabel('Доступен за рубли',re));
+  const btn=el('button','Сохранить тариф');btn.type='button';
+  btn.onclick=()=>{
+   const a=Number(stars.value),b=Number(rub.value);
+   if(!Number.isInteger(a)||a<1||a>100000||!Number.isInteger(b)||b<1||b>100000){$('settings-status').textContent='Цена должна быть целым числом от 1 до 100000.';return;}
+   confirmSetting('Сохранить '+t.id.toUpperCase()+': '+a+' Stars / '+b+' ₽? Только новые счета.',{section:'tariff',tariff:{id:t.id,stars:a,rub:b,starsEnabled:se.checked,rubEnabled:re.checked}});
+  };card.append(btn);$('settings-tariffs').append(card);
+ }
+ $('settings-model-current').textContent='Активная модель изображения: '+x.effectiveModel+' · Responses: '+x.baseModel;
+ $('settings-model').value=x.model;
+ const selected=$('settings-style').value;$('settings-style').replaceChildren();
+ for(const s of x.styles){const o=el('option',s.name);o.value=s.id;$('settings-style').append(o);}
+ if(x.styles.some(s=>s.id===selected))$('settings-style').value=selected;
+ renderStyleSettings();$('settings-status').textContent='Настройки загружены.';
+}
+function loadSettings(){
+ if(!data||settingsBusy)return;
+ const seq=++settingsSeq;settingsData=null;$('settings-status').textContent='Загрузка настроек…';$('settings-tariffs').replaceChildren();
+ rpc('adminInsights',{action:'settings'},(e,x)=>{
+  if(seq!==settingsSeq||!data)return;
+  if(e||!x){$('settings-status').textContent='Настройки недоступны.';return;}
+  renderSettings(x);
+ });
+}
+function confirmSetting(message,change){
+ if(!data||!settingsData||settingsBusy)return;
+ const expectedVersion=settingsData.version;
+ const send=()=>{
+  if(settingsBusy||!data||settingsData?.version!==expectedVersion)return;
+  settingsBusy=true;$('settings-status').textContent='Сохраняем…';
+  rpc('adminInsights',{action:'settings_save',confirmed:true,expectedVersion,...change},(e,x)=>{
+   settingsBusy=false;
+   if(e||!x){settingsData=null;$('settings-status').textContent=e?.parameters?.code==='MODEL_UNAVAILABLE'?'Модель недоступна. Настройка не сохранена.':'Результат не подтверждён. Загрузи настройки заново.';return;}
+   renderSettings(x);$('settings-status').textContent='Сохранено. Применяется к новым операциям.';
+  });
+ };
+ if(typeof tg?.showConfirm==='function')tg.showConfirm(message.slice(0,240),ok=>{if(ok)send();});else if(window.confirm(message))send();
+}
+$('settings-refresh').onclick=loadSettings;
+$('settings-style').onchange=renderStyleSettings;
+$('settings-model-save').onclick=()=>{
+ const model=$('settings-model').value.trim();
+ if(model&&!/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(model)){$('settings-status').textContent='Укажи ID модели gpt-image-…';return;}
+ confirmSetting('Изменить модель изображения на '+(model||'исходную')+'? Новые генерации будут использовать её.',{section:'model',model});
+};
+$('settings-model-reset').onclick=()=>confirmSetting('Вернуть исходную модель?',{section:'model',model:''});
+$('settings-style-save').onclick=()=>confirmSetting('Сохранить творческое дополнение выбранного стиля?',{section:'style',style:$('settings-style').value,extra:$('settings-style-extra').value});
+$('settings-style-reset').onclick=()=>confirmSetting('Удалить творческое дополнение?',{section:'style',style:$('settings-style').value,extra:''});
+
 function selectTab(name){
- if(giftSending||pendingGift||pauseSending||marketingBusy)return;
+ if(giftSending||pendingGift||pauseSending||marketingBusy||settingsBusy)return;
  for(const b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===name));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==name;
  if(name==='members'&&data&&!directory)loadDirectory(0,searchQuery);
+ if(name==='settings'&&data)loadSettings();
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){

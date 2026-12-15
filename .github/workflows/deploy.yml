@@ -11,6 +11,7 @@ on:
       - 'campaigns.test.js'
       - 'adminDirectory.test.js'
       - 'adminAnalytics.test.js'
+      - 'studioSettings.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'

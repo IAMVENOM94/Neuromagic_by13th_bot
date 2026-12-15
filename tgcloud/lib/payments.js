@@ -5,7 +5,8 @@ import {previewRows} from './shopModel.js';
 import {homeRow} from './uiModel.js';
 import {PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {adminIds} from './accountModel.js';
-import {economyPolicy} from './economy.js';
+import {economyPolicy,studioSettings} from './economy.js';
+import {effectivePackages,selectNewPackage} from './economyModel.js';
 import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {checkoutRub,recordRub} from './rubTelegram.js';
@@ -18,13 +19,15 @@ const getReceipt=id=>db.get(sql`SELECT * FROM payment_receipts WHERE charge_id=$
 const getCredit=id=>db.get(sql`SELECT * FROM wallet_events WHERE id=${'purchase:stars:'+id}`);
 export async function showInvoicePreview(id,packageId){
  if(!adminIds(await kv.get('private:config')).includes(id))return send(id,CHECKOUT_DENIAL);
- const p=packageDefinition(packageId);
+ const s=await studioSettings(),p=effectivePackages(s,'stars',false).find(p=>p.id===packageId);
  if(!p)return send(id,'Пакет не найден.');
  const spec=invoiceSpec({id:'nm_preview',user_id:id,package_id:p.id,credits:p.credits,stars:p.draftStars});
  return send(id,'🧪 Предпросмотр счёта (НЕ ОПЛАТА)\n\n'+spec.title+'\n'+spec.description+'\nЦена: '+spec.prices[0].amount+' ⭐\nВалюта: '+spec.currency+'\n\nСчёт не отправлен, Stars не списываются, баланс не меняется.');
 }
 export async function issueInvoice(id,packageId,requestId){
- const cfg=await kv.get('private:config'),p=packageDefinition(packageId),policy=await economyPolicy();
+ const [cfg,policy,s]=await Promise.all([kv.get('private:config'),economyPolicy(),studioSettings()]);
+ const p=packageId===STARS_TEST_PACKAGE.id?STARS_TEST_PACKAGE:selectNewPackage(s,packageId,'stars');
+ if(!p)return send(id,'Тариф изменился или отключён. Открой /shop и выбери актуальный пакет.');
  if(!canBuyStars(cfg,policy,id)||!p||!Number.isSafeInteger(p.stars)||p.stars<=0)return send(id,'Покупка сейчас недоступна.');
  const trial=p.id===STARS_TEST_PACKAGE.id;
  if(trial&&!policy.starsTestEnabled)return send(id,'Тестовый тариф завершён. Обычные пакеты доступны в /shop.');

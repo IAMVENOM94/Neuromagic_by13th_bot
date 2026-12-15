@@ -5,7 +5,8 @@ import {ARCHIVE_NOTICE} from './archiveModel.js';
 import {markArchiveNotice} from './archive.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
-import {economyPolicy} from './economy.js';
+import {economyPolicy,studioSettings} from './economy.js';
+import {effectivePackages} from './economyModel.js';
 import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText,tryWelcome} from './accounts.js';
@@ -36,16 +37,16 @@ export function publicAbout(id,mid){
  return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nПервые 5 генераций — в подарок один раз на аккаунт. Одна генерация — один портрет. Физической доставки нет. Можно использовать все доступные генерации без суточного лимита.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления пользователя. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
 }
 export async function showPackage(id,key,mid){
- const p=packageDefinition(key);
+ const s=await studioSettings(),p=effectivePackages(s,'stars').find(p=>p.id===key);
  if(!p)return screen(id,'Этот пакет пока не доступен за Stars.',publicRows(),mid);
  const [policy,access,admin]=await Promise.all([economyPolicy(),allowed(id),isAdmin(id)]);
  const enabled=policy.starsEnabled&&policy.creditMode&&!policy.paused&&access;
  const text=section('✦  '+p.id.toUpperCase(),starsLabel(p)+'\n\n• Все доступные стили\n• Индивидуальные детали\n• Оригинал PNG · 9:16\n• Без суточного лимита\n\nКупленные генерации не сгорают.\n\n'+(enabled?'Оплата Telegram Stars. Если не хватает звёзд, нажми «Купить звёзды в Telegram». Затем вернись сюда и оплати пакет. Также можно пополнить баланс через Настройки → Мои звёзды или @PremiumBot. После оплаты генерации автоматически поступят на баланс. Условия: /terms.'+(admin?'\n\n👑 Для администратора обработка бесплатна. Это настоящая покупка; начисленные кредиты сохранятся, но при админской генерации не расходуются.':''):'Покупка сейчас недоступна.'));
- try{return await screen(id,text,packageRows(p,enabled),mid);}
+ try{return await screen(id,text,packageRows(p,enabled,false,s.tariffVersion),mid);}
  catch(e){
   // Keep the existing payment callback usable if a transport rejects tg: URLs.
   if(!enabled||!/BUTTON_URL_INVALID|wrong http url|invalid.*url|unsupported.*url/i.test(String(e?.message||e)))throw e;
-  return screen(id,text,packageRows(p,enabled,true),mid);
+  return screen(id,text,packageRows(p,enabled,true,s.tariffVersion),mid);
  }
 }
 
