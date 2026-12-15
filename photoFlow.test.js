@@ -81,3 +81,22 @@ test('refining delivered work applies arbitrary edits without preset keywords',(
  assert.match(p,/latest explicit instruction wins/);
  assert.doesNotMatch(buildPrompt('magic','Убери фонарь','wolf'),/FREE-FORM EDIT EXECUTION/);
 });
+
+import {isRefinement,buildRefinementPrompt} from './tgcloud/lib/styles.js';
+test('delivered results use a focused edit prompt with optional editorial finishing',()=>{
+ const d=refinementDraft({fileId:'delivered-png'},'321');
+ assert.equal(isRefinement(d),true);
+ assert.equal(isRefinement({style:'custom',messageId:123}),false);
+ assert.equal(isRefinement({style:'custom',messageId:'r321',refinement:true}),true);
+ assert.equal(isRefinement({style:'magic',messageId:'edit321'}),false);
+ for(const brief of ['Журнальная ретушь лиц','Убери фонарь','Исправь руку','Измени цвет плаща']){
+  const p=buildRefinementPrompt([brief]);
+  assert.ok(p.endsWith('1. '+brief));
+  assert.match(p,/current canvas/);
+  assert.match(p,/Apply every compatible requested edit visibly/);
+  assert.equal(p.includes('EDITORIAL FACE RETOUCH'),brief==='Журнальная ретушь лиц');
+  assert.doesNotMatch(p,/TRANSFORMATION INTENSITY|UNIVERSAL ANATOMY AND AGE PROPORTIONS/);
+ }
+ assert.doesNotMatch(buildRefinementPrompt(['Журнальная ретушь лиц','Без ретуши']),/EDITORIAL FACE RETOUCH/);
+ assert.throws(()=>buildRefinementPrompt([]),/EMPTY_REFINEMENT/);
+});
