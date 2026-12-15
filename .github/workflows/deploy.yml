@@ -61,6 +61,9 @@ jobs:
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
           npx --no-install tgcloud run tasks/checkNativeAdmin
+          if [ "$(git log -1 --format=%s)" = "Probe large multipart image upload without generation" ]; then
+            npx --no-install tgcloud run tasks/probeImageUpload
+          fi
           if [ "$(git log -1 --format=%s)" = "Stream large JSON submissions and diagnose transport failures" ]; then
             npx --no-install tgcloud run tasks/checkSubmitTransport
           fi
