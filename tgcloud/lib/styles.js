@@ -432,14 +432,8 @@ export function isRefinement(s){
 export function buildRefinementPrompt(details){
  const edits=normalizeDetails(details);
  if(!edits.length)throw Error('EMPTY_REFINEMENT');
- const brief=edits.map((d,i)=>(i+1)+'. '+d).join('\n');
- return [
-  'Edit the supplied finished image directly. It is the current canvas, not an inspiration for a new portrait. Apply every compatible requested edit visibly and completely. Interpret the meaning of free-form requests; no preset or keyword is necessary. Later instructions override earlier conflicting ones.',
-  'Preserve all unrequested content and recognizable facial identity, age and individual features. Correct requested visual defects rather than preserving them. Explicit edits to hair, makeup, pose, clothing, objects, background, composition and lighting are allowed. Keep anatomy plausible, treatment age-appropriate and output vertical 9:16. No unrelated changes.',
-  editorialRetouchRequested(edits)?'EDITORIAL FACE RETOUCH: visibly finish the requested faces at magazine quality. Even patchy skin tone, reduce distracting temporary blemishes, harsh under-eye shadows and redness, soften uneven highlights using natural dodge and burn, and refine skin texture without blur. Preserve each individual face, geometry, expression, age, distinctive marks and fine pores. Apply to all visible faces unless a subset is specified; keep all other elements untouched unless requested. This is a visible skin edit, not an unchanged face or general scene enhancement. Respect any narrower user instructions. Children receive only minimal age-appropriate correction.':'',
-  'Check each requested change against the input before finishing. Do not silently substitute a generic enhancement.',
-  'USER EDITS:\n'+brief
- ].filter(Boolean).join('\n\n');
+ // Direct editing: no studio prefix, preset, keyword rules or prompt rewriting.
+ return edits.join('\n');
 }
 export function buildPrompt(style,details='',preset='',intensity='medium',operatorExtra=''){
  if(!Object.hasOwn(styles,style))throw Error('Unknown style');
