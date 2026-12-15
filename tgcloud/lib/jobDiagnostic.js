@@ -44,6 +44,11 @@ export async function collectEditDiagnostic({cache,kv,fetch},id){
  if(!/^[A-Za-z0-9_-]{1,100}$/.test(String(mid||'')))return ['Нет последней задачи.'];
  const [trace,rec,saved]=await Promise.all([kv.get('trace:'+id+':'+mid),kv.get('response:'+id+':'+mid),kv.get('recipe:'+id+':'+mid)]);
  const recipe=saved||rec?.recipe;
+ if(trace?.directEdit===true){
+  const input=Array.isArray(recipe?.details)?recipe.details.join('\n'):'';
+  const lines=['🔧 Доработка · '+mid,'API: /v1/images/edits (прямое редактирование)','Модель: '+safe(trace.imageModel,/^[A-Za-z0-9._-]{1,100}$/),'Статус: '+(trace.directStatus||trace.phase||'неизвестен'),'HTTP: '+(Number.isInteger(trace.httpStatus)?trace.httpStatus:'нет данных'),'Request ID: '+safe(trace.requestId,/^req_[A-Za-z0-9_-]{1,200}$/),'Промежуточная текстовая модель не используется.'];
+  return [lines.join('\n'),...(input?['Текст отправленного рецепта:\n'+input.slice(0,3500)]:[])];
+ }
  // Read only the caller's last job, never accept an arbitrary response ID.
  if(recipe?.style!=='custom'||!(recipe.refinement===true||String(mid).startsWith('edit')))return ['Последняя задача не является доработкой результата либо рецепт недоступен.'];
  const input=Array.isArray(recipe.details)?recipe.details.join('\n'):String(recipe.details||'');
