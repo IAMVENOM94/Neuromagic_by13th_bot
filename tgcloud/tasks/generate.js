@@ -6,7 +6,7 @@ import {makePayload,prepareBackground,submitBackground,makeDirectEditPayload,sub
 import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
-import { account, claimGeneration, releaseGeneration, isAdmin } from '../lib/accounts.js';
+import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
 import { reserveBudget,economyPolicy,studioAccess,studioSettings } from '../lib/economy.js';
 import {effectiveImageModel} from '../lib/economyModel.js';
 import {debitPaid} from '../lib/wallet.js';
@@ -21,8 +21,7 @@ export default async function(s){
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
-  const direct=s.directEdit===true&&isRefinement(s);
-  if(direct&&!await isAdmin(id))return preflightFail('CONFIG');
+  const direct=isRefinement(s);
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
@@ -72,7 +71,7 @@ export default async function(s){
   const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(direct?{directEdit:true}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
-  await mark(id,mid,direct?'Прямое редактирование OpenAI (тест)':'Отправка запроса OpenAI');
+  await mark(id,mid,direct?'Прямое редактирование OpenAI':'Отправка запроса OpenAI');
   if(!await activeJob({cache,kv},id,mid))return;
   submitted=true;
   stage='SUBMIT';
@@ -94,8 +93,9 @@ export default async function(s){
   const data=await r.json();
   if(direct){
    terminal=true;
-   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta},{ttl:86400});}catch{}
-   stage='CHECK_RESPONSE';await checkResponse(id,mid,normalizeDirectEditResult(data),s.style,Date.now(),recipe,budget.day);return;
+   const result=normalizeDirectEditResult(data);
+   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta,imageModel:typeof data?.model==='string'?data.model:imageModel,directStatus:result.output.length?'completed':'no_image'},{ttl:86400});}catch{}
+   stage='CHECK_RESPONSE';await checkResponse(id,mid,result,s.style,Date.now(),recipe,budget.day);return;
   }
   terminal=terminalResponse(data);
   if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||''))return fail(id,mid,'MISSING_RESPONSE_ID');
