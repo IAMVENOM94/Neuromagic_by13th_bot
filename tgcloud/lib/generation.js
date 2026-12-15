@@ -1,5 +1,6 @@
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
+import {qualityReviewGate} from './qualityAuto.js';
 import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows} from './resetModel.js';
@@ -45,9 +46,12 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  }
  const image=imageResult(data);
  if(status==='completed'&&image){
-  await mark(id,mid,'Отправка PNG в Telegram');
   let bytes;
   try{bytes=decodeBase64(image.result);if(bytes.length<8 || bytes[0]!==137 || bytes[1]!==80 || bytes[2]!==78 || bytes[3]!==71)throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'));}
+  const review=await qualityReviewGate(id,mid,recipe);
+  if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
+  if(!await activeJob({cache,kv},id,mid))return;
+  await mark(id,mid,'Отправка PNG в Telegram');
   let repeat={};
   if(recipe?.fileId&&Object.hasOwn(styles,recipe.style)){
    try{
@@ -59,7 +63,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   try{await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});}catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe);
    const msg=delivered?.message_id??delivered?.result?.message_id;
