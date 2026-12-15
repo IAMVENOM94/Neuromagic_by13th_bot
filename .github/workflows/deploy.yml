@@ -14,6 +14,7 @@ on:
       - 'studioSettings.test.js'
       - 'lab.test.js'
       - 'quality.test.js'
+      - 'qualityAuto.test.js'
       - 'notifications.test.js'
       - 'staff.test.js'
       - 'settingsBackup.test.js'
@@ -98,7 +99,11 @@ jobs:
         run: |
           test -n "$TGCLOUD_TOKEN"
           host="https://app9066784995.tgcloud.ai"
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/" | grep -q 'Панель администратора'
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/" -o /tmp/nm-admin.html
+          grep -q 'Панель администратора' /tmp/nm-admin.html
+          grep -q 'id="quality-auto-panel"' /tmp/nm-admin.html
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js" -o /tmp/nm-admin.js
+          grep -q 'quality_auto_save' /tmp/nm-admin.js
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
           for endpoint in adminInsights adminPause adminCampaigns adminPromo adminCampaignCreate adminCampaignSend adminMetrics adminDirectory adminUserCard; do
