@@ -1,0 +1,57 @@
+name: Read-only bot health
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bot-health.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - name: Read runtime health without changing bot state
+        shell: bash
+        run: |
+          test -n "$TGCLOUD_TOKEN"
+          npx --no-install tgcloud fetch
+          trap 'rm -f tgcloud/tasks/runtimeHealthProbe.js' EXIT
+          cat > tgcloud/tasks/runtimeHealthProbe.js <<'PROBE'
+          import {api,db,kv,cache} from 'sdk';
+          import {adminIds} from '../lib/accountModel.js';
+          import {policy} from '../lib/economyModel.js';
+          import {configuredUsers,userDirectoryQueries} from '../lib/adminUsersModel.js';
+          const stages=new Set(['Запуск обработки','В очереди','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Проверка допуска','Проверка лимита студии','Проверка настроек и бюджета','Ожидание учёта генерации','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Ошибка постановки в очередь','Проверка приостановлена','Генерация сброшена']);
+          const age=t=>Number.isFinite(t)?Math.max(0,Math.floor((Date.now()-t)/1000)):null;
+          const safe=fn=>Promise.resolve().then(fn).then(value=>({ok:true,value})).catch(()=>({ok:false}));
+          export default async function(){
+            const [cfg,raw,telegram]=await Promise.all([kv.get('private:config',{consistent:true}),kv.get('economy:policy:v1',{consistent:true}),safe(()=>api.getMe())]);
+            const p=policy(raw),admins=adminIds(cfg),q=userDirectoryQueries(configuredUsers(cfg,p));
+            const total=await db.get(q.count);
+            const rows=await db.all(q.page,{':limit':100,':offset':0});
+            const ids=[...new Set([...admins,...rows.map(r=>r.user_id)])];
+            const active=[],adminLast=[];
+            for(const uid of ids){
+              try{
+                const lock=await cache.get('busy:'+uid),last=await cache.get('lastjob:'+uid),mid=lock??last;
+                if(mid==null)continue;
+                if(lock==null&&!admins.includes(uid))continue;
+                const [j,a,rec,trace]=await Promise.all([cache.get('job:'+uid+':'+mid),kv.get('account:v1:'+uid,{consistent:true}),kv.get('response:'+uid+':'+mid,{consistent:true}),kv.get('trace:'+uid+':'+mid,{consistent:true})]);
+                const status=a?.jobs?.find(x=>x.mid===String(mid))?.status;
+                const info={stage:stages.has(j?.stage)?j.stage:'unknown',ageSeconds:age(j?.updated),code:typeof j?.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(j.code)?j.code:null,accountStatus:['reserved','submitted','done','preflight_failed'].includes(status)?status:'unknown',responseSaved:typeof rec?.responseId==='string'&&rec.responseId.startsWith('resp_'),networkPhase:['awaiting_headers','headers_received','response_saved'].includes(trace?.phase)?trace.phase:'unknown',httpStatus:Number.isInteger(trace?.httpStatus)?trace.httpStatus:null,locked:lock!=null,admin:admins.includes(uid)};
+                if(lock!=null)active.push(info);
+                if(admins.includes(uid))adminLast.push(info);
+              }catch{if(admins.includes(uid))adminLast.push({readFailed:true});}
+            }
+            return {telegramApiReachable:telegram.ok,aiConfigured:!!cfg?.openaiKey,paused:p.paused,creditMode:p.creditMode,budgetEnabled:p.budgetCents>0,knownUsers:total.n,inspected:ids.length,active,adminLast};
+          }
+          PROBE
+          npx --no-install tgcloud run tasks/runtimeHealthProbe
