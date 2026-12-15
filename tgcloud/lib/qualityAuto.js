@@ -31,7 +31,7 @@ export async function qualityReviewGate(id,mid,recipe){
   let row=await getReview(id,mid);
   if(!row){
    const rec=await kv.get('response:'+key(id,mid),{consistent:true});
-   if(!validResponse(rec?.responseId))return {wait:false,caption:''};
+   if(!validResponse(rec?.responseId)||!Number.isFinite(rec.started)||Date.now()-rec.started>=450000)return {wait:false,caption:''};
    const p=await policyAllows(id);
    if(!p.allowed||!await activeJob({cache,kv},id,mid))return {wait:false,caption:''};
    const now=Date.now();
@@ -50,7 +50,8 @@ export async function qualityReviewGate(id,mid,recipe){
    if(row.status==='queued')await finishRow(id,mid,{status:'timeout'});
    return {wait:false,caption:reviewCaption({status:'timeout'})};
   }
-  try{await tasks.enqueue('pollGeneration',{id,mid},{delay:15});}
+  const delay=Math.min(15,Math.max(1,Math.ceil((REVIEW_WAIT_MS-(Date.now()-row.created_at))/1000)));
+  try{await tasks.enqueue('pollGeneration',{id,mid},{delay});}
   catch{return {wait:false,caption:reviewCaption({status:'failed'})};}
   return {wait:true,caption:''};
  }catch{return {wait:false,caption:''};}
@@ -129,7 +130,9 @@ export async function runQualityReview({id,mid,poll=false}={}){
   if(data.status!=='completed'||!image||image.result.length>14*1024*1024)throw Error('REVIEW_RESULT_MISSING');
   const result=decodeBase64(image.result);
   if(result.length<8||result.length>10*1024*1024||result[0]!==137||result[1]!==80||result[2]!==78||result[3]!==71)throw Error('REVIEW_RESULT_INVALID');
+  if(Date.now()-row.created_at>=REVIEW_WAIT_MS||!await activeJob({cache,kv},id,mid))throw Error('REVIEW_EXPIRED');
   files.push(await uploadVisionFile({fetch,FormData,InputFile},cfg.openaiKey,original,recipe.mime));
+  if(Date.now()-row.created_at>=REVIEW_WAIT_MS||!await activeJob({cache,kv},id,mid))throw Error('REVIEW_EXPIRED');
   files.push(await uploadVisionFile({fetch,FormData,InputFile},cfg.openaiKey,result,'image/png'));
   // Respect both the separate review count and the existing global API budget.
   if(Date.now()-row.created_at>=REVIEW_WAIT_MS||!await activeJob({cache,kv},id,mid)||!(await policyAllows(id)).allowed)throw Error('REVIEW_EXPIRED');
