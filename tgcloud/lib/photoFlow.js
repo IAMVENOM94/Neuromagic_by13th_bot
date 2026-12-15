@@ -31,7 +31,7 @@ export function newPhotoDraft({messageId,fileId,mime},previous){
 }
 export function clearPhotoMode(source){
  const s={...source,step:'mode',details:[],intensity:'medium'};
- delete s.mode;delete s.style;delete s.preset;delete s.customConcept;return s;
+ delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.directEdit;delete s.refinement;return s;
 }
 export function photoScreen(s){
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
