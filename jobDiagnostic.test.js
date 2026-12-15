@@ -23,3 +23,16 @@ test('diagnostic exposes only safe transport size and phase',async()=>{
  const s=await collectDiagnostic(deps,123,1000);
  assert.match(s,/transport_failed/);assert.match(s,/3470000 байт/);assert.match(s,/json_bytes/);assert.doesNotMatch(s,/PRIVATE/);
 });
+
+import {collectEditDiagnostic} from './tgcloud/lib/jobDiagnostic.js';
+test('refinement diagnostic reads existing own response and reveals no API key',async()=>{
+ const calls=[];
+ const deps={cache:{get:async k=>k==='lastjob:123'?'edit42':null},kv:{get:async k=>({'recipe:123:edit42':{style:'custom',refinement:true,details:['Журнальная ретушь','Усиль макияж']},'trace:123:edit42':{responseId:'resp_42'},'private:config':{openaiKey:'SECRET'}}[k])},fetch:async (url,options)=>{calls.push({url,method:options.method||'GET'});return {ok:true,json:async()=>({status:'completed',model:'gpt-test',output:[{type:'image_generation_call',revised_prompt:'Retouch both faces',result:'PRIVATE_IMAGE'}]})}}};
+ const result=(await collectEditDiagnostic(deps,123)).join('\n');
+ assert.match(result,/Журнальная ретушь/);assert.match(result,/Усиль макияж/);assert.match(result,/Retouch both faces/);assert.doesNotMatch(result,/SECRET|PRIVATE_IMAGE/);
+ assert.deepEqual(calls,[{url:'https://api.openai.com/v1/responses/resp_42',method:'GET'}]);
+});
+test('old completed refinement without response id never starts another request',async()=>{
+ const deps={cache:{get:async()=> 'edit42'},kv:{get:async k=>k.startsWith('recipe:')?{style:'custom',details:['Ретушь']}:null},fetch:async()=>{throw Error('must not fetch')}};
+ assert.match((await collectEditDiagnostic(deps,123)).join('\n'),/ID ответа не сохранился/);
+});
