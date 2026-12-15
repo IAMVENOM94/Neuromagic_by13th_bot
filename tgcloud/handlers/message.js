@@ -24,10 +24,10 @@ import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
-import {newPhotoDraft} from '../lib/photoFlow.js';
+import {newPhotoDraft,refinementDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, isRefinement } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, removePanel } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, removePanel, askDetails } from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private')return;
@@ -94,6 +94,14 @@ async function handleMessage(m) {
  if(/^\/(?:gift|credits_add)(?:\s|$)/.test(m.text||''))return grantCreditsCommand(id,m.text,m.message_id);
  if(/^\/credits_set(?:\s|$)/.test(m.text||''))return say(id,'Команда отключена. /economy — настройки для администратора.');
  if (m.text === '/reset') return resetPrompt(id);
+ if (m.text === '/direct_edit') {
+  if(!await isAdmin(id))return say(id,'Нет доступа.');
+  if(await busy(id)||await state(id))return say(id,'Сначала заверши или отмени текущую обработку или выбор.');
+  const work=(await account(id)).history.find(w=>w.fileId);
+  if(!work)return say(id,'В истории нет готового результата.');
+  const draft={...refinementDraft(work,'direct'+m.message_id),directEdit:true};
+  return askDetails(id,draft,true,'\n\n🧪 Тест Images API: редактируется последняя готовая работа. Текст передаётся напрямую. Подтверждение запускает один запрос за счёт бюджета API, без автоматического повтора.');
+ }
  if (m.text === '/diagnose_edit') {
   if(!await isAdmin(id))return say(id,'Нет доступа.');
   try{for(const part of await collectEditDiagnostic({cache,kv,fetch},id))await say(id,part);return;}
