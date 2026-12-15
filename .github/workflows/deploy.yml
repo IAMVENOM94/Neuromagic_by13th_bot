@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'tgcloud/**'
+      - 'admin-web/**'
+      - 'nativeAdmin.test.js'
       - 'tgcloud.jsonc'
       - 'package.json'
       - 'styles.test.js'
@@ -16,10 +18,6 @@ on:
         default: false
       configure_yookassa_telegram:
         description: 'Configure and enable direct YooKassa invoices from secrets'
-        type: boolean
-        default: false
-      configure_admin_miniapp:
-        description: 'Configure admin dashboard HTTPS bridge'
         type: boolean
         default: false
       configure_archive:
@@ -54,12 +52,14 @@ jobs:
             exit 0
           fi
           npx --no-install tgcloud fetch
-          npx --no-install tgcloud push schema.js handlers/ lib/ tasks/
+          npx --no-install tgcloud push schema.js handlers/ lib/ tasks/ endpoints/
+          npx --no-install tgcloud push admin-web/
           if [ "$(git log -1 --format=%s)" = "Maintenance: pause all new image generations at owner request" ]; then
             npx --no-install tgcloud run tasks/pauseStudio
           fi
           npx --no-install tgcloud migrate --safe
           npx --no-install tgcloud run tasks/checkPaymentSchema
+          npx --no-install tgcloud run tasks/checkNativeAdmin
           if [ "$(git log -1 --format=%s)" = "Maintenance: release stale admin job 221 without resubmission" ]; then
             npx --no-install tgcloud run tasks/restartStaleAdminJob
           fi
@@ -72,6 +72,14 @@ jobs:
             sleep "$delay"
           done
           npx --no-install tgcloud webhook sync
+      - name: Verify native Mini App hosting
+        run: |
+          test -n "$TGCLOUD_TOKEN"
+          host="https://app9066784995.tgcloud.ai"
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/" | grep -q 'Панель администратора'
+          code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
+          test "$code" = 401
+          echo 'Native HTTPS verified; anonymous endpoint rejected.'
       - name: Inspect background task queue
         if: always()
         run: |
@@ -115,14 +123,3 @@ jobs:
           npx --no-install tgcloud run tasks/setupYookassaTelegram > /dev/null 2>&1 || { echo "::error::YooKassa configuration failed"; exit 1; }
           echo "YooKassa Telegram live configuration saved."
 
-      - name: Configure admin dashboard bridge
-        if: github.event_name == 'workflow_dispatch' && inputs.configure_admin_miniapp
-        env:
-          ADMIN_MINIAPP_ORIGIN: ${{ vars.ADMIN_MINIAPP_ORIGIN }}
-          ADMIN_MINIAPP_SYNC_SECRET: ${{ secrets.ADMIN_MINIAPP_SYNC_SECRET }}
-        run: |
-          test -n "$TGCLOUD_TOKEN"
-          node scripts/prepare-admin-miniapp.mjs
-          trap 'rm -f tgcloud/tasks/setupAdminMiniApp.js' EXIT
-          npx --no-install tgcloud run tasks/setupAdminMiniApp > /dev/null 2>&1 || { echo "::error::Admin bridge configuration failed"; exit 1; }
-          echo "Admin dashboard bridge configured."
