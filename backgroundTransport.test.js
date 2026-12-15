@@ -81,3 +81,22 @@ test('failed file preparation cannot send generation POST and bad metadata trigg
  await assert.rejects(uploadVisionFile({fetch,FormData:Form,InputFile:File},'test',Uint8Array.of(1,2),'image/png'),/FILE_UPLOAD_METADATA/);
  assert.deepEqual(calls,['https://api.openai.com/v1/files','https://api.openai.com/v1/files/file-bad']);
 });
+
+import {makeDirectEditPayload,submitDirectEdit,normalizeDirectEditResult} from './tgcloud/lib/backgroundTransport.js';
+test('direct edit uses exactly the user text and uploaded file, no intermediate model',async()=>{
+ const prompt='Журнальная ретушь лиц.\nУсиль макияж.\nЧастотное разложение.';
+ const p=makeDirectEditPayload({imageModel:'gpt-image-2.6-sunburst',size:'1008x1792',prompt,fileId:'file-test123'});
+ assert.deepEqual(p,{model:'gpt-image-2.6-sunburst',images:[{file_id:'file-test123'}],prompt,size:'1008x1792',quality:'high',output_format:'png',n:1});
+ let calls=0;
+ const r=await submitDirectEdit(async(url,o)=>{calls++;assert.equal(url,'https://api.openai.com/v1/images/edits');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),p);return {ok:true};},'test',{prepared:prepareBackground(p),clientRequestId:'nm-direct-test'});
+ assert.ok(r.ok);assert.equal(calls,1);
+});
+test('direct image result reuses delivery shape and accounts only image tokens',()=>{
+ assert.deepEqual(normalizeDirectEditResult({data:[{b64_json:'AQID'}],usage:{total_tokens:50}}),{status:'completed',output:[{type:'image_generation_call',result:'AQID'}],tool_usage:{image_gen:{total_tokens:50}}});
+ assert.deepEqual(normalizeDirectEditResult({data:[]}),{status:'completed',output:[]});
+});
+test('direct edit never retries a failed POST',async()=>{
+ let calls=0;
+ await assert.rejects(submitDirectEdit(async()=>{calls++;throw Error('network');},'test',{prepared:prepareBackground({})}));
+ assert.equal(calls,1);
+});
