@@ -1,11 +1,21 @@
-import {activeJob,resetRows} from '../lib/resetModel.js';
+import {batchOverview,fail} from '../lib/generation.js';
+import {releaseGeneration} from '../lib/accounts.js';
+import {activeJob,resetRows,batchParent,isBatchParent} from '../lib/resetModel.js';
 import { cache, api, kv, tasks } from 'sdk';
 import {recoverStalePoll} from '../lib/pollRecovery.js';
-export default async function({id,mid}) {
+export default async function({id,mid,batchFinal}) {
  if(!await activeJob({cache,kv},id,mid))return;
+ if(batchFinal===true&&isBatchParent(mid)){
+  const overview=await batchOverview(id,mid);
+  for(const row of overview?.rows||[])if(!row.done&&await activeJob({cache,kv},id,row.mid)){
+   try{await releaseGeneration(id,row.mid);}catch{}
+   try{await fail(id,row.mid,'BATCH_WATCH_LIMIT');}catch{}
+  }
+  return;
+ }
  const j=await cache.get('job:'+id+':'+mid);
  if(!j || ['Готово','Ошибка','Ошибка постановки в очередь','Ошибка запуска','Проверка приостановлена'].includes(j.stage)) return;
- if(String(await cache.get('lastjob:'+id))!==String(mid)) return;
+ if(String(await cache.get('lastjob:'+id))!==(batchParent(mid)||String(mid))) return;
  const rec=await kv.get('response:'+id+':'+mid,{consistent:true});
  if(recoverStalePoll(j,rec,Date.now())&&!await cache.get('poll:worker:'+id+':'+mid)){
   if(await cache.add('poll:watchdog:'+id+':'+mid,'1',{ttl:90})){
