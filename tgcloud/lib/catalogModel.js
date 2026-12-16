@@ -1,3 +1,4 @@
+import {validManagedStyleId} from './styles.js';
 import {PACKAGES} from './economyModel.js';
 import {styleInfo,uiButton} from './uiModel.js';
 export const PUBLIC_CATALOG=true;
@@ -8,6 +9,6 @@ export function historicalRubPackage(id){return publicPackage(id)||(id==='single
 export function packageLabel(p){return p.credits+(p.credits===1?' генерация':' генераций')+' · '+String(p.draftRub).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' ₽';}
 export function publicAction(data){
  if(['shop','shop_stars','shop_rub','styles','about','support','public_menu','my_orders','purchases'].includes(data))return true;
- return typeof data==='string'&&((data.startsWith('package:')&&!!publicPackage(data.slice(8)))||(data.startsWith('style_info:')&&!!styleInfo(data.slice(11)))||(data.startsWith('request:')&&!!publicPackage(data.slice(8)))||/^cancel_request:rq_\d{1,32}$/.test(data));
+ return typeof data==='string'&&((data.startsWith('package:')&&!!publicPackage(data.slice(8)))||(data.startsWith('style_info:')&&(!!styleInfo(data.slice(11))||validManagedStyleId(data.slice(11))))||(data.startsWith('request:')&&!!publicPackage(data.slice(8)))||/^cancel_request:rq_\d{1,32}$/.test(data));
 }
 export function publicRows(){return [[uiButton('🎨 Коллекции образов','styles')],[uiButton('💎 Пополнить баланс','shop')],[uiButton('📜 История покупок','purchases')],[uiButton('ℹ️ О студии','about'),uiButton('🛟 Помощь','support')]];}
