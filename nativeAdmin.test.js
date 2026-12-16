@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=gallery2');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -70,7 +70,7 @@ test('gallery previews use owner-scoped bounded reads, never public Telegram URL
  const code=data.slice(data.indexOf('export async function readMemberPreview'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
  assert.match(code,/memberWork\(await kv.get\('account:v1:'\+id/);
- assert.match(code,/total>MEMBER_PREVIEW_LIMIT/);
+ assert.match(code,/total>limit/);assert.match(code,/telegramOriginalChunk\(work\.fileId,offset\)/);
  assert.doesNotMatch(code,/input\.fileId|api\.sendDocument|api\.telegram\.org/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.match(js,/action:'member_preview',mid:item.mid/);
@@ -92,4 +92,28 @@ test('catalog previews only expose explicitly selected owner works and managemen
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.match(js,/action:'member_catalog_choose'/);assert.match(js,/action:'member_catalog_preview'/);
  assert.match(js,/согласие изображённого человека/);
+});
+
+import {MEMBER_PREVIEW_CHUNK,MEMBER_ORIGINAL_LIMIT,previewChunk,validPreviewOffset,validArchivePreviewUrl} from './tgcloud/lib/nativeAdminModel.js';
+test('legacy images can be transferred in bounded authenticated chunks',()=>{
+ const first=new Uint8Array(MEMBER_PREVIEW_CHUNK);first.set([137,80,78,71,13,10,26,10]);
+ const total=MEMBER_PREVIEW_CHUNK+42;
+ assert.deepEqual(previewChunk(first,0,total),{offset:0,total,nextOffset:MEMBER_PREVIEW_CHUNK,mime:'image/png'});
+ assert.deepEqual(previewChunk(new Uint8Array(42),MEMBER_PREVIEW_CHUNK,total),{offset:MEMBER_PREVIEW_CHUNK,total,nextOffset:null,mime:null});
+ assert.equal(previewChunk(first,0,MEMBER_ORIGINAL_LIMIT+1),null);
+ assert.equal(previewChunk(first,1,total),null);
+ assert.equal(validPreviewOffset(-1),false);
+ assert.equal(validArchivePreviewUrl('https://downloader.disk.yandex.ru/preview/test?size=M'),true);
+ for(const url of ['https://evil.example/preview/test','https://downloader.disk.yandex.ru.evil.example/preview/test','https://downloader.disk.yandex.ru@evil.example/preview/test','http://downloader.disk.yandex.ru/preview/test'])assert.equal(validArchivePreviewUrl(url),false);
+});
+test('gallery layout has fixed image aspect and equally aligned actions, and never exposes archive authorization',()=>{
+ const css=readFileSync(new URL('./admin-web/admin.css',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ assert.match(css,/\.portrait-title\{[^}]*height:2\.7em/);
+ assert.match(css,/\.portrait-action\{[^}]*margin-top:auto!important/);
+ assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
+ assert.match(js,/action:'member_preview',mid:item.mid/);
+ assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=gallery2/);
+ assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
+ assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
