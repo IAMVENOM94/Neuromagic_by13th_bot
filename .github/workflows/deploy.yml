@@ -110,6 +110,10 @@ jobs:
           grep -q 'member_preview' /tmp/nm-admin.js
           grep -q 'member_catalog_choose' /tmp/nm-admin.js
           grep -q 'id="member-catalog"' /tmp/nm-admin.html
+          grep -q 'admin.js?v=gallery2' /tmp/nm-admin.html
+          grep -q 'loadPrivatePreview' /tmp/nm-admin.js
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=gallery2" -o /tmp/nm-admin.css
+          grep -q 'portrait-action' /tmp/nm-admin.css
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
