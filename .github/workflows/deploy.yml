@@ -107,6 +107,8 @@ jobs:
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js" -o /tmp/nm-admin.js
           grep -q 'quality_auto_save' /tmp/nm-admin.js
           grep -q 'member_profile' /tmp/nm-admin.js
+          grep -q 'member_preview' /tmp/nm-admin.js
+          grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
           for endpoint in adminInsights adminPause adminCampaigns adminPromo adminCampaignCreate adminCampaignSend adminMetrics adminDirectory adminUserCard; do
