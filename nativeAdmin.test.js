@@ -166,7 +166,7 @@ test('batch intake SQL limits concurrent album uploads, ignores duplicates and s
 test('member batch action opens native studio with legacy bot fallback',()=>{
  assert.equal(memberMenuAction('batch').callback,'photo_batch');
  const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
- assert.match(html,/id="member-batch"/);assert.match(js,/\$\('member-batch'\)\.onclick=\(\)=>\{if\(studioBusy\)return;studioBatch=!studioBatch/);
+ assert.match(html,/id="member-batch"/);assert.match(js,/\$\('member-batch'\)\.onclick=\(\)=>\{if\(studioBusy\)return;studioBatch=studioFiles\.length>1\|\|!studioBatch/);
 });
 
 test('registry mutation stays behind owner-only laboratory endpoint and catalog reads published names only',()=>{
@@ -310,4 +310,17 @@ test('favorites accept only retained owned works and are idempotent',()=>{
  assert.throws(()=>updateMemberFavorites(a,[],'other',true));assert.throws(()=>updateMemberFavorites(a,[],'root','true'));
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.ok(js.includes('member_favorite_set'));assert.ok(html.includes('id="member-gallery-search"'));assert.ok(html.includes('id="member-gallery-favorites"'));
+});
+
+test('native file picker appends each new selection and keeps earlier files on invalid combined limits',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ const match=js.match(/function studioMergeFiles\([^]*?\n\}/);assert.ok(match);
+ const merge=new Function(match[0]+';return studioMergeFiles;')();
+ const a={name:'a.jpg',type:'image/jpeg',size:100},b={name:'b.png',type:'image/png',size:120};
+ assert.deepEqual(merge([a],[b],1000,2000),[a,b]);assert.deepEqual(merge([],[a,b],1000,2000),[a,b]);
+ assert.equal(merge([a,b,a,b,a],[b],1000,2000),null);assert.equal(merge([a],[b],1000,200),null);assert.equal(merge([a],[{...b,type:'text/plain'}],1000,2000),null);
+ assert.match(js,/studioFiles=merged/);assert.match(js,/x.quote.count!==count/);assert.match(js,/expectedCount!==studioQuoteData.count/);
+ const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');const batch=worker.slice(worker.indexOf('export async function startBatch'),worker.indexOf('export async function fail'));
+ assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map(item=>queueArchive'));assert.match(batch,/Promise.all\(children.map/);
+ assert.match(worker,/PNG_DELIVERY_UNCONFIRMED/);
 });

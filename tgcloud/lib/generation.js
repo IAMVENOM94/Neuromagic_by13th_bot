@@ -65,7 +65,7 @@ export async function refreshBatchProgress(id,parent){
  }catch(e){if(all)try{await cache.delete(finalKey);}catch{}throw e;}
  const panelId=await cache.get(progressKey(id,parent));
  try{
-  if(panelId)await api.editMessageText({chat_id:id,message_id:panelId,text:overview.text+(all?'\n\nГотовые PNG в чате. Ошибки и неподтверждённые задачи не перезапускаются автоматически.':'\n\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:all?[]:resetRows()}});
+  if(panelId)await api.editMessageText({chat_id:id,message_id:panelId,text:overview.text+(all?(overview.success===overview.total?'\n\nВсе PNG готовы.':'\n\nПолучено '+overview.success+' из '+overview.total+' PNG. Не повторяй весь пакет: проверь отдельные задачи.'):'\n\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:all?[]:resetRows()}});
   else if(all)await api.sendMessage({chat_id:id,text:overview.text});
  }catch{}
 }
@@ -107,16 +107,22 @@ export async function startBatch(id,s,panelId){
  // Watchdogs never resubmit a paid POST. A last watchdog closes ambiguous
  // waiting states before the parent lock expires.
  try{await tasks.enqueue('watchGeneration',{id,mid:parent,batchFinal:true},{delay:720});}catch{}
- let unknown=0;
- for(let i=0;i<children.length;i++){
-  const mid=children[i],item=items[i];
-  if(!await activeJob({cache,kv},id,mid))continue;
-  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false,styleSpec:s.styleSpec,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
-  try{if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});}
-  catch{unknown++;try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}}
-  try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5});}catch{}
-  try{await queueArchive(id,item.mid,'original',item.mime,item.fileId);}catch{}
- }
+ // Schedule every child before optional archive work; a slow archive upload
+ // must never prevent a later photo from being dispatched.
+ const results=await Promise.all(children.map(async(mid,i)=>{
+  const item=items[i];
+  try{
+   if(!await activeJob({cache,kv},id,mid))return false;
+   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
+   if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});
+   return true;
+  }catch{try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}return false;}
+ }));
+ const unknown=results.filter(v=>!v).length;
+ // Every item gets its own watchdog. None of these ancillary calls can block
+ // dispatch of another paid generation. Never retry an ambiguous enqueue.
+ await Promise.allSettled(children.map((mid,i)=>tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5})));
+ await Promise.allSettled(items.map(item=>queueArchive(id,item.mid,'original',item.mime,item.fileId)));
  return {ok:true,count:children.length,unknown};
 }
 export async function fail(id,mid,code,evidence){
@@ -168,6 +174,8 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
   let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  const confirmedDocument=delivered?.document||delivered?.result?.document;
+  if(typeof confirmedDocument?.file_id!=='string'||!confirmedDocument.file_id)return fail(id,mid,'PNG_DELIVERY_UNCONFIRMED');
   try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe,previewFileId);
    const msg=delivered?.message_id??delivered?.result?.message_id;

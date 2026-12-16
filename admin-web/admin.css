@@ -161,3 +161,5 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 .wallet-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}.wallet-methods button{margin:0;min-height:44px}.wallet-methods button[aria-pressed=true]{background:#342a3d;border-color:#e4c489;color:var(--gold)}#wallet-rub-packages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}#wallet-rub-confirm{border:1px solid #9a7f59;border-radius:12px;padding:12px;margin:12px 0}
 
 .gallery-filters{display:grid;gap:6px;margin:12px 0}.gallery-filters[hidden]{display:none}.gallery-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.gallery-tabs button{margin:0;min-height:44px}.gallery-tabs button[aria-pressed=true],.portrait-favorite[aria-pressed=true]{border-color:#e4c489;color:var(--gold);background:#342a3d}.portrait-favorite{min-height:36px;font-size:12px!important;margin:0!important;padding:6px 4px!important}
+
+.studio-source-remove{width:100%;margin:3px 0 0!important;min-height:30px;font-size:11px!important;padding:4px!important}.studio-source-full{opacity:.5;pointer-events:none}

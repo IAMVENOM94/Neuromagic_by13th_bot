@@ -428,7 +428,7 @@ export async function memberStudio(input,ctx){
   const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
   const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
   const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
-  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,rows:batch.rows.map((v,i)=>({index:i+1,done:v.done,stage:v.stage,code:v.code}))}:null};
+  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,rows:batch.rows.map((v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code}))}:null};
  }
  if(action==='member_studio_prepare')return studioLocked(id,async()=>{
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
@@ -495,7 +495,7 @@ export async function memberStudio(input,ctx){
   const key=studioLaunchKey(id,input.session);
   if(!studioSessionId(input.session))throw studioError('Неверный сеанс.');
   const known=await kv.get(key,{consistent:true});
-  if(known)return {started:known.status==='started',unknown:known.status!=='started',mid:known.mid};
+  if(known)return {started:known.status==='started',unknown:known.status!=='started'||known.unknown===true,mid:known.mid,count:known.count??1};
   const draft=await studioDraft(id,input.session);
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
@@ -514,12 +514,12 @@ export async function memberStudio(input,ctx){
   if(multi)s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
-  await kv.set(key,{mid,status:'pending'},{ttl:86400});
+  await kv.set(key,{mid,status:'pending',count:draft.sources.length},{ttl:86400});
   let started=false,unknown=false;
   if(multi){
    const result=await startBatch(id,s,null);
    if(!result.ok){if(['no_credits','price_changed','busy','invalid_batch'].includes(result.reason)){await kv.delete(key);return {started:false,reason:result.reason};}return {started:false,unknown:true,mid};}
-   started=true;unknown=!!result.unknown;
+   started=true;unknown=!!result.unknown||result.count!==draft.sources.length;
   }else{
    const lock='busy:'+id;
    if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
@@ -540,9 +540,9 @@ export async function memberStudio(input,ctx){
    if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
    if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,draft.sources[0].mid,'original',s.mime,s.fileId);}catch{}
   }
-  if(started)await kv.set(key,{mid,status:'started'},{ttl:86400});
+  if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:86400});
   if(started||unknown){try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
-  return {started,unknown,mid};
+  return {started,unknown,mid,count:draft.sources.length};
  });
  throw studioError('Неизвестное действие.');
 }
