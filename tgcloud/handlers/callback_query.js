@@ -13,7 +13,7 @@ import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,sh
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft,batchDraft,validBatchId,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR} from '../lib/photoFlow.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft,batchDraft,validBatchId,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR,editorTool,selectEditorTool} from '../lib/photoFlow.js';
 import {showPhotoDraft,beginBatchIntake} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
@@ -125,7 +125,7 @@ export default async function(q){
   await panel(id,draft,'✦ '+definitions[choice.style].name+' · '+getPreset(choice.style,choice.preset,definitions)[1]+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
   await markArchiveNotice(id);return;
  }
- if(['photo_ready','photo_custom','photo_retouch'].includes(q.data)){
+ if(['photo_ready','photo_custom','photo_retouch','photo_editor'].includes(q.data)){
   if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
   const mode=q.data.slice(6),previous=await state(id);
   if(previous?.step==='batch_collect')return ack('Сначала нажми «Далее» или отмени сбор фотографий.');
@@ -157,9 +157,14 @@ export default async function(q){
  if(!s||String(s.messageId)!==mid||(s.panelId&&String(s.panelId)!==String(q.message.message_id)))return ack('Этот выбор устарел. Используй последнее меню.');
  if(!s.panelId)s.panelId=q.message.message_id;
  if(op==='m'&&s.fileId){
-  if(value==='back'&&['style','preset','intensity','details','confirm'].includes(s.step)){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
+  if(value==='back'&&['style','preset','intensity','details','confirm','editor_tool'].includes(s.step)){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
   if(s.step==='mode'&&validPhotoMode(value)){await ack();return showPhotoDraft(id,selectPhotoMode(s,value));}
   return ack('Этот выбор устарел');
+ }
+ if(op==='et'&&s.mode==='editor'&&s.fileId){
+  if(value==='back'&&['details','confirm'].includes(s.step)){await ack();return showPhotoDraft(id,selectPhotoMode(s,'editor'));}
+  if(s.step==='editor_tool'&&editorTool(value)){await ack();return showPhotoDraft(id,selectEditorTool(s,value));}
+  return ack('Этот инструмент недоступен.');
  }
  if(op==='v'&&['preset','details','confirm','intensity'].includes(s.step)){
   if(s.style==='custom'){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
@@ -206,6 +211,7 @@ export default async function(q){
  }
  if(op==='x'){await ack();try{await clearBatchIntake(id,s);}catch{}await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(definitions,s.style)){
+  if(s.mode==='editor'&&(!editorTool(s.editorTool)||s.style!=='custom'||s.refinement===true))return ack('Выбери инструмент заново.');
   if(!visibleStyle(s.style,definitions)||(s.preset&&!selectablePreset(s.style,s.preset,definitions)))return ack('Стиль или образ скрыт. Выбери другой стиль.');
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   const livePolicy=await economyPolicy();
