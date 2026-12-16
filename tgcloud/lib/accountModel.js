@@ -129,3 +129,17 @@ export const QUALITY_STYLE_SQL="SELECT style,count(*) AS ratings,avg(rating) AS 
 export const QUALITY_COMP_SQL="INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at) SELECT 'quality:comp:'||q.id,q.user_id,'quality_compensation',1,'support',q.id,:now FROM quality_cases q WHERE q.id=:id AND q.status='open' AND (:kind='free' OR (:kind='paid' AND EXISTS(SELECT 1 FROM wallet_events d WHERE d.id='debit:'||q.id AND d.user_id=q.user_id AND d.kind='generation' AND d.delta=-1) AND NOT EXISTS(SELECT 1 FROM wallet_events r WHERE r.id='restore:'||q.id))) ON CONFLICT(id) DO NOTHING";
 export const QUALITY_CLOSE_SQL="UPDATE quality_cases SET status='closed',admin_id=:admin,decision=:decision,updated_at=:now WHERE id=:id AND status='open' AND NOT EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||quality_cases.id)";
 export const QUALITY_MARK_COMP_SQL="UPDATE quality_cases SET status='closed',admin_id=:admin,decision='compensated',updated_at=:now WHERE id=:id AND status='open' AND EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||quality_cases.id)";
+
+// Reserve the complete batch in memory before persisting a single account update.
+export function reserveBatchAccount(raw,mids,now=Date.now(),creditMode=false,admin=false,paidAvailable=0){
+ const initial=normalizeAccount(raw);
+ if(!Array.isArray(mids)||mids.length<2||mids.length>5||new Set(mids).size!==mids.length||!mids.every(qualityMid))return {ok:false,reason:'invalid_batch',account:initial};
+ let a=initial,paid=paidAvailable;
+ for(const mid of mids){
+  const next=reserveAccount(a,mid,now,creditMode,admin,paid);
+  if(!next.ok)return {ok:false,reason:next.reason,account:initial};
+  a=next.account;
+  if(a.jobs.find(j=>j.mid===mid)?.paid)paid--;
+ }
+ return {ok:true,account:a};
+}
