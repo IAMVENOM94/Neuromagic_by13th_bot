@@ -9,14 +9,18 @@ import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
-import {qualityRows,normalizeAccount,reserveAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
+import {qualityRows,normalizeAccount,reserveAccount,reserveBatchAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id),{consistent:true}));}
 async function mutate(id,fn){
  const lock='account:mutex:'+id;
  // A short mutex serializes account changes (admin edits and generation bookkeeping).
  const token=String(Date.now())+':'+String(Math.random());
- if(!await cache.add(lock,token,{ttl:30}))throw Error('ACCOUNT_BUSY');
+ let acquired=false;
+ // Concurrent batch children may finish or claim together. Bounded retries
+ // wait only on the short accounting mutex, never on a paid provider request.
+ for(let attempt=0;attempt<12&&!acquired;attempt++)acquired=await cache.add(lock,token,{ttl:30});
+ if(!acquired)throw Error('ACCOUNT_BUSY');
  try{
   const current=await account(id);
   const next=fn(current);
@@ -52,6 +56,16 @@ export async function reserveGeneration(id,mid){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
  const available=p.creditMode&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available);return result.ok?result.account:welcome.ok?welcome.account:null;});
+ return result;
+}
+export async function reserveBatchGeneration(id,mids){
+ let result;const p=await economyPolicy(),admin=await isAdmin(id);
+ const available=p.creditMode&&!admin?await paidBalance(id):0;
+ await mutate(id,a=>{
+  const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};
+  result=reserveBatchAccount(welcome.account,mids,Date.now(),p.creditMode,admin,available);
+  return result.ok?result.account:welcome.ok?welcome.account:null;
+ });
  return result;
 }
 export async function claimGeneration(id,mid){
