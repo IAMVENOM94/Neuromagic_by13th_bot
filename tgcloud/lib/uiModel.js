@@ -1,3 +1,4 @@
+import {MEMBER_WEB_URL} from './nativeAdminModel.js';
 // Screen navigation is separate from portrait draft panels and payment actions.
 export function screenPayload(id,text,rows=[]){
  return {chat_id:id,text,reply_markup:{inline_keyboard:rows}};
@@ -38,7 +39,7 @@ export const STUDIO_SECTIONS=Object.freeze([
 export function serviceRows(){return STUDIO_SECTIONS.filter(s=>s.enabled).map(s=>[uiButton(s.title,s.action)]);}
 export function photoMenuRows(){return [[uiButton('🎨 Готовые стили','photo_ready')],[uiButton('✍️ Ваш запрос','photo_custom')],[uiButton('✨ Профессиональная ретушь','photo_retouch')],homeRow()];}
 export function memberRows(admin=false){
- const rows=[...serviceRows(),[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[uiButton('👤 Кабинет','profile'),uiButton('🖼 Мои работы','history')],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],[uiButton('🎁 Пригласить друзей','referral'),uiButton('ℹ️ О студии','about')]];
+ const rows=[...serviceRows(),[uiButton('🎨 Коллекции','styles'),uiButton('💎 Тарифы','shop')],[{text:'👤 Кабинет',web_app:{url:MEMBER_WEB_URL}},uiButton('🖼 Мои работы','history')],[uiButton('📜 История покупок','purchases'),uiButton('🛟 Помощь','support')],[uiButton('🎁 Пригласить друзей','referral'),uiButton('ℹ️ О студии','about')]];
  rows.push([uiButton('🔄 Полный сброс генерации','generation_reset')]);
  if(admin)rows.push([uiButton('⚙️ Управление студией','admin')]);
  return rows;
