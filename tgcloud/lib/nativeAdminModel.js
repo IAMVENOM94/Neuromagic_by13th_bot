@@ -118,4 +118,4 @@ export function studioQuote(price,exclusive,count,admin,creditMode,free,paid){
  const charged=!admin&&(creditMode||exclusive),total=charged?price*count:0,bonus=charged&&!exclusive?Math.min(free,total):0,wallet=total-bonus;
  return {price,exclusive,charged,count,total,free:bonus,paid:wallet,affordable:!charged||(Number.isSafeInteger(paid)&&paid>=wallet)};
 }
-export function sameStudioPrice(a,b){return !!a&&!!b&&['price','exclusive','charged','count','total'].every(k=>a[k]===b[k]);}
+export function sameStudioPrice(a,b){return !!a&&!!b&&['price','exclusive','charged','count','total','free','paid'].every(k=>a[k]===b[k]);}
