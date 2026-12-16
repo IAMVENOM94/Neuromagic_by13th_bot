@@ -53,10 +53,11 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  const paid=!admin?await paidBalance(id).catch(()=>null):0;
  const batch=batchItems(s.batchItems),count=batch?.length||1,{price,exclusive}=stylePrice(s.style,definitions),total=price*count;
  const free=exclusive?0:Math.min(a.testCredits,total),paidNeeded=total-free;
- s.priceQuote={price,exclusive,charged:!admin&&economy.creditMode};
- const costText=admin||!economy.creditMode?'без списания личных кредитов':total+' кр. (бесплатные/подарочные: '+free+', общий кошелёк: '+paidNeeded+')'+(exclusive?' · только общий кошелёк':'');
+ const charged=!admin&&(economy.creditMode||exclusive);
+ s.priceQuote={price,exclusive,charged};
+ const costText=!charged?'без списания личных кредитов':total+' кр. (бесплатные/подарочные: '+free+', общий кошелёк: '+paidNeeded+')'+(exclusive?' · только общий кошелёк':'');
  const rows=[
-  !admin&&economy.creditMode&&((exclusive?0:a.testCredits)+(paid??0)<total)?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:batch?'✨ Обработать '+count+' фото':'✨ Создать портрет',callback_data:'g:'+mid}],
+  charged&&((exclusive?0:a.testCredits)+(paid??0)<total)?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:batch?'✨ Обработать '+count+' фото':'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
@@ -64,7 +65,7 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  if(batch){
   return panel(id,s,'✦ ПАКЕТ · '+count+' ФОТО\n━━━━━━━━━━━━━━━━\n\nСтиль: '+styleName+'\nОбраз: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\nОбщие уточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\nСтоимость: '+costText+'\n'+(admin?'Доступ администратора':balanceLines(a,paid,false))+'\n\nКаждое фото обрабатывается отдельно. 9:16 · PNG. Запуск только после подтверждения.'+suffix,{inline_keyboard:rows},forceNew);
  }
- await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+(isRefinement(s)?'\n\n✏️ Свободное редактирование: исходный текст без шаблонов.':details.length?'\n\n✏️ Свободные уточнения сохранены в исходной формулировке.':'')+(isRefinement(s)?'\n\n':'\n\n🔒 Лицо, возраст и пропорции сохраняем. Макияж и укладка в авторских образах подстраиваются под стиль, если не попросишь сохранить их.\n')+'9:16 • высокое качество • PNG\n\n'+(admin?'Доступ: '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Аварийная пауза и бюджет API сохраняются.':'Суточного лимита нет. Генерации расходуются по балансу.'+(economy.creditMode?'\nСтоимость: '+costText:''))+suffix,{inline_keyboard:rows},forceNew);
+ await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+(isRefinement(s)?'\n\n✏️ Свободное редактирование: исходный текст без шаблонов.':details.length?'\n\n✏️ Свободные уточнения сохранены в исходной формулировке.':'')+(isRefinement(s)?'\n\n':'\n\n🔒 Лицо, возраст и пропорции сохраняем. Макияж и укладка в авторских образах подстраиваются под стиль, если не попросишь сохранить их.\n')+'9:16 • высокое качество • PNG\n\n'+(admin?'Доступ: '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Аварийная пауза и бюджет API сохраняются.':'Суточного лимита нет. Генерации расходуются по балансу.'+(charged?'\nСтоимость: '+costText:''))+suffix,{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false,suffix=''){
  s.step='details';
