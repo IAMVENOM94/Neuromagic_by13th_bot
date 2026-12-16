@@ -15,9 +15,9 @@ export async function readMetrics(input,ctx){
 
 // Quality review shares the existing module to stay within the Serverless module limit.
 import {adminIds,dayKey} from './accountModel.js';
-import {economyPolicy,reserveBudget,settleBudget} from './economy.js';
+import {economyPolicy,reserveBudget,settleBudget,publishedStyles} from './economy.js';
 import {activeJob} from './resetModel.js';
-import {styles,getPreset,normalizeDetails,normalizeIntensity,isRefinement} from './styles.js';
+import {styles,getPreset,normalizeDetails,normalizeIntensity,isRefinement,withStyleSnapshot} from './styles.js';
 import {prepareBackground,submitBackground,BASE_RESPONSE_MODEL} from './backgroundTransport.js';
 import {downloadSource} from './downloadSource.js';
 import {uploadVisionFile,deleteVisionFile,terminalResponse} from './visionFile.js';
@@ -41,7 +41,7 @@ async function policyAllows(id){
 // of a review failure, daily cap, or a failed auxiliary task submission.
 export async function qualityReviewGate(id,mid,recipe){
  mid=String(mid);
- if(!validReviewJob(id,mid)||!recipe?.fileId||!Object.hasOwn(styles,recipe.style))return {wait:false,caption:''};
+ if(!validReviewJob(id,mid)||!recipe?.fileId||!Object.hasOwn(withStyleSnapshot(await publishedStyles(),recipe.style,recipe.styleSpec),recipe.style))return {wait:false,caption:''};
  try{
   let row=await getReview(id,mid);
   if(!row){
@@ -83,10 +83,10 @@ export async function saveAutoReviewSettings(input){
  if(result.rowsAffected!==1)throw Error('REVIEW_SETTINGS_STALE');
  return autoReviewAdminView();
 }
-function reviewBrief(recipe){
+function reviewBrief(recipe,definitions=styles){
  const details=normalizeDetails(recipe.details).join('\n');
  if(isRefinement({...recipe,refinement:recipe.refinement===true}))return 'Edit the existing source canvas. User request:\n'+details;
- return 'Selected style: '+(styles[recipe.style]?.name||recipe.style)+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;
+ return 'Selected style: '+(definitions[recipe.style]?.name||recipe.style)+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset,definitions)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;
 }
 async function cleanup(cfg,rec){
  for(const f of rec.files||[])await deleteVisionFile(fetch,cfg.openaiKey,f);
@@ -137,7 +137,9 @@ export async function runQualityReview({id,mid,poll=false}={}){
   const allowed=await policyAllows(id);cfg=allowed.cfg;
   if(!allowed.allowed)throw Error('REVIEW_DISABLED');
   const rec=await kv.get('response:'+key(id,mid),{consistent:true}),recipe=rec?.recipe;
-  if(!validResponse(rec?.responseId)||!recipe?.fileId||!Object.hasOwn(styles,recipe.style))throw Error('REVIEW_SOURCE_MISSING');
+  if(!validResponse(rec?.responseId)||!recipe?.fileId)throw Error('REVIEW_SOURCE_MISSING');
+  const definitions=withStyleSnapshot(await publishedStyles(),recipe.style,recipe.styleSpec);
+  if(!Object.hasOwn(definitions,recipe.style))throw Error('REVIEW_SOURCE_MISSING');
   const original=await downloadSource(api,recipe.fileId);
   const gen=await fetch('https://api.openai.com/v1/responses/'+encodeURIComponent(rec.responseId),{headers:{Authorization:'Bearer '+cfg.openaiKey}});
   if(!gen.ok)throw Error('REVIEW_RESULT_MISSING');
@@ -151,7 +153,7 @@ export async function runQualityReview({id,mid,poll=false}={}){
   files.push(await uploadVisionFile({fetch,FormData,InputFile},cfg.openaiKey,result,'image/png'));
   // Respect both the separate review count and the existing global API budget.
   if(Date.now()-row.created_at>=REVIEW_WAIT_MS||!await activeJob({cache,kv},id,mid)||!(await policyAllows(id)).allowed)throw Error('REVIEW_EXPIRED');
-  const payload=makeReviewPayload({sourceId:files[0],resultId:files[1],brief:reviewBrief({...recipe,messageId:mid})});
+  const payload=makeReviewPayload({sourceId:files[0],resultId:files[1],brief:reviewBrief({...recipe,messageId:mid},definitions)});
   const prepared=prepareBackground(payload);
   const budget=await reserveBudget(id,'qa-'+mid);
   if(!budget.ok)throw Error('REVIEW_BUDGET');
