@@ -1,3 +1,4 @@
+import {METRIC_VARIANT_GROUP} from './generationMetricsModel.js';
 import {styleInfo} from './uiModel.js';
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
@@ -99,7 +100,7 @@ async function labState(id){
  const [cfg,settings,source,session,daily,p,registry]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy(),readStyleRegistry()]);
  const definitions=styleDefinitions(registry,true),published=styleDefinitions(registry);
  const owned=(await account(id)).history;
- const collection=await Promise.all(Object.entries(definitions).filter(([key])=>key!=='custom').map(async ([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,hidden:v.hidden===true,order:v.order??1000,price:v.price??1,exclusive:v.exclusive===true,variants:presetList(key,definitions).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[3]===true})),published:Object.hasOwn(published,key),publishedHidden:published[key]?.hidden===true,hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||'',coverAvailable:!!await catalogWork(key),coverChoices:owned.filter(w=>w.style===key&&qualityMid(w.mid)&&w.fileId).map(w=>({mid:w.mid,at:w.at}))})));
+ const collection=Object.entries(definitions).filter(([key])=>key!=='custom').map(([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,hidden:v.hidden===true,order:v.order??1000,price:v.price??1,exclusive:v.exclusive===true,variants:presetList(key,definitions).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[3]===true})),published:Object.hasOwn(published,key),publishedHidden:published[key]?.hidden===true,hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||'',coverChoices:owned.filter(w=>w.style===key&&qualityMid(w.mid)&&w.fileId).map(w=>({mid:w.mid,at:w.at}))}));
  return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,catalogVersion:registry.version,collection,styleNewLimit:STYLE_NEW_LIMIT,styles:Object.entries(definitions).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',hasDraft:!!registry.entries[id]?.draft,published:Object.hasOwn(published,id),presets:presetList(id,definitions).map(p=>({id:p[0],name:p[1]})),publishedPresets:presetList(id,published).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
 }
 export async function receiveLabPhoto(m){
@@ -119,8 +120,18 @@ async function previewLab(input){
 export async function adminLab(input,ctx){
  const id=await requireAdmin(ctx),action=input?.action;
  if(action==='lab_state')return labState(id);
+ if(action==='lab_style_stats'){
+  const days=input.days??30;if(![7,30,90].includes(days))throw labError('LAB_INVALID');
+  const now=Date.now(),rows=await db.all(METRIC_VARIANT_GROUP,{':since':now-days*86400000,':until':now});
+  return {days,rows};
+ }
+ if(action==='lab_style_cover_state'){
+  const definitions=styleDefinitions(await readStyleRegistry());
+  if(input.id==='custom'||!Object.hasOwn(definitions,input.id))throw labError('LAB_INVALID');
+  return {coverAvailable:!!await catalogWork(input.id)};
+ }
  if(action==='lab_style_cover'||action==='lab_style_cover_remove'){
-  await manageCatalogSample({action:action==='lab_style_cover'?'member_catalog_publish':'member_catalog_remove',style:input.id,mid:input.mid,confirmed:input.confirmed},ctx);
+  await manageCatalogSample({action:action==='lab_style_cover'?'member_catalog_publish':'member_catalog_remove',style:input.id,mid:input.mid,confirmed:input.confirmed},ctx,{returnCatalog:false});
   return labState(id);
  }
  if(['lab_style_save','lab_style_publish','lab_style_discard'].includes(action)){
