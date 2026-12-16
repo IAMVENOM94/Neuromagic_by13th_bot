@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=gallery2');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=styles1');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,36 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=gallery2/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=styles1/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
+});
+
+import {DatabaseSync} from 'node:sqlite';
+import {PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './tgcloud/lib/nativeAdminModel.js';
+test('personal style storage enforces ownership, create idempotency, revisions and per-account limit',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE personal_styles(user_id INTEGER,id TEXT,name TEXT,prompt TEXT,version INTEGER,updated_at INTEGER,UNIQUE(user_id,id))');
+ const create=db.prepare(PERSONAL_CREATE_SQL),update=db.prepare(PERSONAL_UPDATE_SQL),del=db.prepare(PERSONAL_DELETE_SQL),get=db.prepare(PERSONAL_GET_SQL),list=db.prepare(PERSONAL_LIST_SQL);
+ const row={uid:42,id:'a'.repeat(32),name:'Лунный портрет',prompt:'Лунный свет. Сохрани лицо.',now:1};
+ assert.equal(create.run(row).changes,1);assert.equal(create.run(row).changes,0);
+ assert.equal(get.get({uid:43,id:row.id}),undefined);
+ assert.equal(update.run({...row,uid:43,version:1}).changes,0);
+ assert.equal(update.run({...row,version:1,name:'Новый образ',now:2}).changes,1);
+ assert.equal(update.run({...row,version:1}).changes,0);
+ assert.equal(del.run({uid:43,id:row.id,version:2}).changes,0);
+ assert.equal(del.run({uid:42,id:row.id,version:1}).changes,0);
+ assert.equal(del.run({uid:42,id:row.id,version:2}).changes,1);
+ for(let i=0;i<20;i++)assert.equal(create.run({...row,id:i.toString(16).padStart(32,'0')}).changes,1);
+ assert.equal(create.run(row).changes,0);assert.equal(list.all({uid:42}).length,20);assert.equal(list.all({uid:43}).length,0);
+ assert.equal(create.run({...row,uid:43}).changes,1);db.close();
+});
+test('saved styles use verified account, free CRUD and existing confirmed generation',()=>{
+ const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function managePersonalStyle'));
+ assert.match(code,/const \{id\}=await requireMember\(ctx\)/);assert.match(code,/const params=\{':uid':id,':id':input.id\}/);
+ assert.doesNotMatch(code,/reserveGeneration|submitBackground|openaiKey/);
+ const callback=readFileSync(new URL('./tgcloud/handlers/callback_query.js',import.meta.url),'utf8');
+ assert.match(callback,/db.get\(PERSONAL_GET_SQL,\{':uid':id,':id':key\}\)/);
+ const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="personal-editor"/);
 });
