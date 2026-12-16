@@ -1,9 +1,11 @@
+import {studioSessionId,STUDIO_CHUNK_DELETE} from '../lib/nativeAdminModel.js';
 import {batchOverview,fail,refreshBatchProgress} from '../lib/generation.js';
 import {releaseGeneration} from '../lib/accounts.js';
 import {activeJob,resetRows,batchParent,isBatchParent} from '../lib/resetModel.js';
-import { cache, api, kv, tasks } from 'sdk';
+import { cache, api, kv, tasks, db } from 'sdk';
 import {recoverStalePoll} from '../lib/pollRecovery.js';
-export default async function({id,mid,batchFinal}) {
+export default async function({id,mid,batchFinal,studioCleanup,session}) {
+ if(studioCleanup===true){if(Number.isSafeInteger(id)&&id>0&&studioSessionId(session))await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':session});return;}
  if(!await activeJob({cache,kv},id,mid))return;
  if(batchFinal===true&&isBatchParent(mid)){
   const overview=await batchOverview(id,mid);
