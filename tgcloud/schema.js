@@ -1,4 +1,4 @@
-import {table,text,integer,index} from 'sdk/db';
+import {table,text,integer,index,uniqueIndex} from 'sdk/db';
 // Additive tables only. Existing portraits/accounts remain in KV.
 export const paymentOrders=table('payment_orders',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),
@@ -113,3 +113,9 @@ export const qualityAutoReviews=table('quality_auto_reviews',{
  createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),
  flags:text('flags').notNull(),baseTokens:integer('base_tokens').notNull()
 },t=>({dayIdx:index('quality_auto_day_idx').on(t.day),dateIdx:index('quality_auto_date_idx').on(t.createdAt)}));
+
+// A single table, no additional Serverless task or endpoint modules.
+export const personalStyles=table('personal_styles',{
+ userId:integer('user_id').notNull(),id:text('id').notNull(),name:text('name').notNull(),
+ prompt:text('prompt').notNull(),version:integer('version').notNull(),updatedAt:integer('updated_at').notNull()
+},t=>({key:uniqueIndex('personal_styles_owner_id').on(t.userId,t.id),owner:index('personal_styles_owner').on(t.userId)}));
