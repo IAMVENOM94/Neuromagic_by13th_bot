@@ -37,3 +37,71 @@ test('ownership, consumed credits and Telegram callback limits',()=>{
  assert.equal(compensationKind({status:'done',credit:true,admin:true}), '');
  assert.ok(qualityRows('a'.repeat(48)).flat().every(b=>Buffer.byteLength(b.callback_data)<=64));
 });
+
+import {AUTO_COMP_SQL,AUTO_COMP_CASE_SQL,AUTO_COMP_EVENT_SQL,AUTO_COMP_STATS_SQL,RESTORE_SQL} from './tgcloud/lib/walletSql.js';
+import {confirmedTechnicalFailure,confirmedInvalidPng} from './tgcloud/lib/generationDiagnostics.js';
+import {readFileSync} from 'node:fs';
+
+test('automatic compensation requires explicit terminal technical evidence, never policy or unknown network failure',()=>{
+ const failed={id:'resp_job',status:'failed',error:{code:'server_error'}};
+ assert.equal(confirmedTechnicalFailure(failed),'OPENAI_CONFIRMED_TECHNICAL_FAILURE');
+ assert.equal(confirmedTechnicalFailure({...failed,id:undefined}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,status:'in_progress'}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,error:{code:'content_policy_violation'}}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,error:{code:'invalid_image'}}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,error:undefined}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,output:[{type:'message',content:[{type:'refusal'}]}]}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,output:[{type:'image_generation_call',status:'failed',error:{code:'image_generation_user_error'}}]}),'');
+ assert.equal(confirmedTechnicalFailure({...failed,output:[{type:'image_generation_call',result:'AAAA'}]}),'');
+ assert.equal(confirmedTechnicalFailure({id:'resp_job',status:'completed',output:[{type:'image_generation_call',status:'failed',error:{code:'image_generation_failed'}}]}),'OPENAI_CONFIRMED_TECHNICAL_FAILURE');
+ assert.equal(confirmedTechnicalFailure({id:'resp_job',status:'completed',output:[{type:'image_generation_call',status:'completed'}]}),'');
+ const png={id:'resp_job',status:'completed',output:[{type:'image_generation_call',result:'AAAA'}]};
+ assert.equal(confirmedInvalidPng(png,Uint8Array.of(0,0,0)),'PNG_INVALID_SIGNATURE');
+ assert.equal(confirmedInvalidPng(png,Uint8Array.of(137,80,78,71,13,10,26,10)),'');
+ assert.equal(confirmedInvalidPng({...png,output:[{type:'image_generation_call',result:'bad!'}]}),'PNG_INVALID_ENCODING');
+ assert.equal(confirmedInvalidPng({...png,status:'in_progress'},Uint8Array.of(0)),'');
+ assert.equal(confirmedInvalidPng(png,undefined),'');
+});
+test('automatic and manual compensation share one credit; preflight restore and delivered jobs block a second grant',()=>{
+ const d=new DatabaseSync(':memory:');
+ d.exec("CREATE TABLE quality_cases(id TEXT PRIMARY KEY,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id,kind,delta,source,reference,created_at); CREATE TABLE generation_metrics(id TEXT PRIMARY KEY,style,status,delivered)");
+ const auto=d.prepare(AUTO_COMP_SQL),manual=d.prepare(QUALITY_COMP_SQL),caseSql=d.prepare(AUTO_COMP_CASE_SQL),restore=d.prepare(RESTORE_SQL);
+ const init=(mid,status='failed',delivered=0,paid=true)=>{
+  const job='42:'+mid;
+  d.prepare('INSERT INTO generation_metrics VALUES(?,?,?,?)').run(job,'magic',status,delivered);
+  if(paid)d.prepare('INSERT INTO wallet_events VALUES(?,?,?,?,?,?,?)').run('debit:'+job,42,'generation',-1,'paid',job,1);
+  return {job,uid:42,kind:paid?'paid':'free',reason:'OPENAI_CONFIRMED_TECHNICAL_FAILURE',now:2};
+ };
+ const a=init('auto');
+ assert.equal(auto.run(a).changes,1);assert.equal(auto.run(a).changes,0);
+ assert.equal(d.prepare(AUTO_COMP_EVENT_SQL).get({job:a.job,uid:42}).source,'automatic_technical');
+ caseSql.run({job:a.job,uid:42,mid:'auto',reason:a.reason,now:3});
+ assert.equal(d.prepare(QUALITY_CASE_SQL).get({id:a.job}).effective_status,'compensated');
+ assert.equal(manual.run({id:a.job,kind:'paid',now:4}).changes,0);
+ assert.equal(restore.run({id:'restore:'+a.job,debit:'debit:'+a.job,uid:42,now:4}).changes,0);
+ const b=init('restored');
+ assert.equal(restore.run({id:'restore:'+b.job,debit:'debit:'+b.job,uid:42,now:3}).changes,1);
+ assert.equal(auto.run(b).changes,0);
+ const c=init('delivered','completed',1);assert.equal(auto.run(c).changes,0);
+ const free=init('free','failed',0,false);assert.equal(auto.run(free).changes,1);assert.equal(auto.run(free).changes,0);
+ const noDebit=init('noDebit','failed',0,false);assert.equal(auto.run({...noDebit,kind:'paid'}).changes,0);
+ const ambiguous=init('ambiguous','failed');assert.equal(auto.run({...ambiguous,reason:'SUBMIT_TIMEOUT'}).changes,0);
+ const broken=init('broken','completed');assert.equal(auto.run({...broken,reason:'PNG_INVALID_SIGNATURE'}).changes,1);
+ const prior=init('manual');
+ d.prepare(QUALITY_REPORT_SQL).run({id:prior.job,uid:42,mid:'manual',style:'magic',reason:'technical',comment:'',now:1});
+ assert.equal(manual.run({id:prior.job,kind:'paid',now:2}).changes,1);
+ assert.equal(auto.run(prior).changes,0);
+ assert.equal(restore.run({id:'restore:'+prior.job,debit:'debit:'+prior.job,uid:42,now:3}).changes,0);
+ assert.equal(d.prepare(AUTO_COMP_STATS_SQL).get().credits,3);
+ d.close();
+});
+test('compensation runs only on verified generation evidence before unlock; no new image request',()=>{
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ assert.match(gen,/rec\?\.responseId===evidence\.responseId/);
+ assert.match(gen,/confirmedTechnicalFailure\(data\)/);
+ assert.match(gen,/confirmedInvalidPng\(data,bytes\)/);
+ assert.ok(gen.indexOf('await compensateTechnicalFailure')<gen.indexOf('await unlock(id,mid);'));
+ const wallet=readFileSync(new URL('./tgcloud/lib/wallet.js',import.meta.url),'utf8');
+ assert.match(wallet,/job\?\.status!==['"]submitted['"]/);
+ assert.match(wallet,/adminIds\(cfg\)\.includes\(id\)/);
+});
