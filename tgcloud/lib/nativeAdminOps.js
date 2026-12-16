@@ -99,7 +99,7 @@ async function labState(id){
  const [cfg,settings,source,session,daily,p,registry]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy(),readStyleRegistry()]);
  const definitions=styleDefinitions(registry,true),published=styleDefinitions(registry);
  const owned=(await account(id)).history;
- const collection=await Promise.all(Object.entries(definitions).filter(([key])=>key!=='custom').map(async ([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,hidden:v.hidden===true,order:v.order??1000,variants:presetList(key,definitions).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[3]===true})),published:Object.hasOwn(published,key),publishedHidden:published[key]?.hidden===true,hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||'',coverAvailable:!!await catalogWork(key),coverChoices:owned.filter(w=>w.style===key&&qualityMid(w.mid)&&w.fileId).map(w=>({mid:w.mid,at:w.at}))})));
+ const collection=await Promise.all(Object.entries(definitions).filter(([key])=>key!=='custom').map(async ([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,hidden:v.hidden===true,order:v.order??1000,price:v.price??1,exclusive:v.exclusive===true,variants:presetList(key,definitions).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[3]===true})),published:Object.hasOwn(published,key),publishedHidden:published[key]?.hidden===true,hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||'',coverAvailable:!!await catalogWork(key),coverChoices:owned.filter(w=>w.style===key&&qualityMid(w.mid)&&w.fileId).map(w=>({mid:w.mid,at:w.at}))})));
  return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,catalogVersion:registry.version,collection,styleNewLimit:STYLE_NEW_LIMIT,styles:Object.entries(definitions).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',hasDraft:!!registry.entries[id]?.draft,published:Object.hasOwn(published,id),presets:presetList(id,definitions).map(p=>({id:p[0],name:p[1]})),publishedPresets:presetList(id,published).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
 }
 export async function receiveLabPhoto(m){
@@ -268,7 +268,7 @@ export async function pollLabWorker(x){
 }
 
 
-import {QUALITY_REASONS,qualityMid,qualityOwnership,compensationKind,QUALITY_RATE_SQL,QUALITY_REPORT_SQL,QUALITY_CASE_SQL,QUALITY_LIST_SQL,QUALITY_COUNT_SQL,QUALITY_STATS_SQL,QUALITY_STYLE_SQL,QUALITY_COMP_SQL,QUALITY_CLOSE_SQL,QUALITY_MARK_COMP_SQL} from './accountModel.js';
+import {QUALITY_REASONS,qualityMid,qualityOwnership,compensationKind,generationCost,QUALITY_PRICED_COMP_SQL,QUALITY_RATE_SQL,QUALITY_REPORT_SQL,QUALITY_CASE_SQL,QUALITY_LIST_SQL,QUALITY_COUNT_SQL,QUALITY_STATS_SQL,QUALITY_STYLE_SQL,QUALITY_COMP_SQL,QUALITY_CLOSE_SQL,QUALITY_MARK_COMP_SQL} from './accountModel.js';
 import {account} from './accounts.js';
 const qualitySend=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 async function qualityContext(id,mid){
@@ -344,7 +344,8 @@ export async function adminQuality(input,ctx){
   if(adminIds(cfg).includes(row.user_id))throw labError('QUALITY_INELIGIBLE','Администратору компенсация не требуется.');
   const context=await qualityContext(row.user_id,row.mid),kind=compensationKind(context?.job);
   if(!kind)throw labError('QUALITY_INELIGIBLE','Нет подтверждения расхода кредита или попытка уже возвращена. Проверь историю.');
-  const result=await db.run(QUALITY_COMP_SQL,{':id':row.id,':kind':kind,':now':p[':now']});
+  const cost=generationCost(context.job);
+  const result=await db.run(QUALITY_PRICED_COMP_SQL,{':id':row.id,':kind':kind,':now':p[':now'],':cost':cost.total,':paid':cost.paid});
   changed=result.rowsAffected===1;
   if(!changed){
    const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
@@ -357,7 +358,7 @@ export async function adminQuality(input,ctx){
   const result=await db.run(QUALITY_CLOSE_SQL,{...p,':decision':'closed_without_compensation'});changed=result.rowsAffected===1;
  }
  const fresh=await db.get(QUALITY_CASE_SQL,{':id':row.id});
- if(changed)try{await qualitySend(row.user_id,fresh.effective_status==='compensated'?'🎁 По обращению '+row.mid+' начислена 1 компенсационная генерация. /wallet — баланс.':'Обращение '+row.mid+' рассмотрено и закрыто без компенсации. По вопросам обратись в поддержку.');}catch{}
+ if(changed)try{await qualitySend(row.user_id,fresh.effective_status==='compensated'?'🎁 По обращению '+row.mid+' возвращены кредиты: '+fresh.compensation_amount+'. /wallet — баланс.':'Обращение '+row.mid+' рассмотрено и закрыто без компенсации. По вопросам обратись в поддержку.');}catch{}
  if(changed)await auditAction(admin,input.decision==='compensate'?'quality_compensate':'quality_close',row.id);
  return {status:fresh.effective_status,duplicate:!changed};
 }
