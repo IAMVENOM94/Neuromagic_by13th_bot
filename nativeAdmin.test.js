@@ -67,7 +67,7 @@ test('gallery versions link only exact own source file and old works remain comp
 });
 test('gallery previews use owner-scoped bounded reads, never public Telegram URLs',()=>{
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
- const code=data.slice(data.indexOf('export async function readMemberPreview'));
+ const code=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('import {studioSessionId'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
  assert.match(code,/memberWork\(await kv.get\('account:v1:'\+id/);
  assert.match(code,/total>limit/);assert.match(code,/telegramOriginalChunk\(work\.fileId,offset\)/);
@@ -90,7 +90,7 @@ test('catalog previews only expose explicitly selected owner works and managemen
  assert.match(reader,/memberWork\(await kv.get\('account:v1:'\+item.owner/);
  assert.match(reader,/work\?\.style===style/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
- assert.match(js,/action:'member_catalog_choose'/);assert.match(js,/action:'member_catalog_preview'/);
+ assert.match(js,/choose.onclick=\(\)=>studioChooseCatalog\(style.id,select.value\)/);assert.match(js,/action:'member_catalog_preview'/);
  assert.match(js,/согласие изображённого человека/);
 });
 
@@ -138,7 +138,7 @@ test('personal style storage enforces ownership, create idempotency, revisions a
  assert.equal(create.run({...row,uid:43}).changes,1);db.close();
 });
 test('saved styles use verified account, free CRUD and existing confirmed generation',()=>{
- const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function managePersonalStyle'));
+ const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function managePersonalStyle'),source.indexOf('import {studioSessionId'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);assert.match(code,/const params=\{':uid':id,':id':input.id\}/);
  assert.doesNotMatch(code,/reserveGeneration|submitBackground|openaiKey/);
  const callback=readFileSync(new URL('./tgcloud/handlers/callback_query.js',import.meta.url),'utf8');
@@ -163,10 +163,10 @@ test('batch intake SQL limits concurrent album uploads, ignores duplicates and s
  assert.equal(d.prepare(BATCH_INPUT_PRUNE).run({before:101}).changes,1);
  d.close();
 });
-test('member batch action uses fixed bot handoff and published Mini App entry',()=>{
+test('member batch action opens native studio with legacy bot fallback',()=>{
  assert.equal(memberMenuAction('batch').callback,'photo_batch');
  const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
- assert.match(html,/id="member-batch"/);assert.match(js,/\['member-batch','batch'\]/);
+ assert.match(html,/id="member-batch"/);assert.match(js,/\$\('member-batch'\)\.onclick=\(\)=>\{if\(studioBusy\)return;studioBatch=!studioBatch/);
 });
 
 test('registry mutation stays behind owner-only laboratory endpoint and catalog reads published names only',()=>{
@@ -234,4 +234,14 @@ test('studio routes through verified user context, confirms quote before reserva
  for(const id of ['studio-file','studio-prepare','studio-start','studio-progress','studio-home'])assert.ok(html.includes('id="'+id+'"'));
  assert.match(js,/member_studio_prepare/);assert.match(js,/member_studio_start/);assert.match(js,/member_studio_chunk/);
  assert.doesNotMatch(js,/localStorage|sessionStorage/);
+});
+
+test('native portrait creation selects a tool locally without closing the app or sending a chat handoff',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="member-create"[^>]*data-studio-mode="ready"/);
+ const init=js.slice(js.indexOf('function initStudio(){'),js.indexOf('function renderMember(x){'));
+ assert.match(init,/b.onclick=\(\)=>studioModeSet\(b.dataset.studioMode\)/);
+ const member=js.slice(js.indexOf('function initMember(){'));
+ assert.doesNotMatch(member,/\['member-create','create'\]|\['member-editor','editor'\]|\['member-batch','batch'\]/);
+ assert.match(js,/studioChoosePersonal\(row.id\)/);assert.match(js,/studioUseWork\(w\)/);
 });
