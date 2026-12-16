@@ -99,6 +99,6 @@ export default async function(s){
   try{await kv.set(traceKey,{clientRequestId,requestId,started,phase:'response_saved',httpStatus:r.status,...transportMeta,responseId:data.id},{ttl:86400});}catch{}
   // Exactly the previous JSON response/polling sequence.
   stage='CHECK_RESPONSE';await checkResponse(id,mid,data,s.style,acceptedAt,recipe,budget.day);
- }catch(e){if(!submitted){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
+ }catch(e){if(!submitted||(stage==='CLAIM'&&e?.message==='ACCOUNT_BUSY')){await preflightFail(httpCode(e,stage));}else{await fail(id,mid,httpCode(e,stage));}}
  finally{if(providerFileId&&(!postAttempted||terminal))await deleteVisionFile(fetch,providerKey,providerFileId);}
 }
