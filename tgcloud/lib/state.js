@@ -41,7 +41,7 @@ export async function panel(id,s,text,keyboard,forceNew=false){
 export async function beginBatchIntake(id){
  if(await busy(id)||await state(id))return say(id,'Сначала заверши или отмени текущий выбор (/cancel).');
  const mid='batch_'+Date.now().toString(36)+Math.floor(Math.random()*1e10).toString(36);
- await db.run(BATCH_INPUT_PRUNE,{':uid':id,':before':Date.now()-7200000});
+ await db.run(BATCH_INPUT_PRUNE,{':before':Date.now()-7200000});
  return panel(id,{messageId:mid,step:'batch_collect',details:[],intensity:'medium'},'📚 ПАКЕТНАЯ ОБРАБОТКА\n\nОтправь от 2 до 5 фотографий по одной или альбомом. Каждая до 10 МБ. Затем нажми «Далее».\nОдин стиль и уточнения для всех. Каждое фото — отдельная генерация.\n\nДо подтверждения списаний нет.',{inline_keyboard:[[{text:'Далее · выбрать стиль',callback_data:'bn:'+mid}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]},true);
 }
 export async function clearBatchIntake(id,s){if(s?.step==='batch_collect'&&validBatchId(s.messageId))await db.run(BATCH_INPUT_CLEAR,{':uid':id,':batch':s.messageId});}
