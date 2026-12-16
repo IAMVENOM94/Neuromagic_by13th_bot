@@ -124,4 +124,4 @@ export const personalStyles=table('personal_styles',{
 export const batchInputs=table('batch_inputs',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),batchId:text('batch_id').notNull(),
  mid:text('mid').notNull(),fileId:text('file_id').notNull(),mime:text('mime').notNull(),createdAt:integer('created_at').notNull()
-},t=>({owner:index('batch_inputs_owner').on(t.userId,t.batchId)}));
+},t=>({owner:index('batch_inputs_owner').on(t.userId,t.batchId),dateIdx:index('batch_inputs_date').on(t.createdAt)}));
