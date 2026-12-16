@@ -39,7 +39,7 @@ export function staffChangeSpec(input,actor,owners,now=Date.now()){
 }
 
 // Shared native hosting, but an independent, user-scoped access path.
-export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=gallery2';
+export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=styles1';
 export function verifiedMemberId(ctx){
  const u=ctx?.initData?.user;
  return Number.isSafeInteger(u?.id)&&u.id>0&&u.is_bot!==true?u.id:null;
@@ -81,8 +81,8 @@ export function previewChunk(bytes,offset,total,mime){
 // with compare-and-swap revisions. Replays never create a second template.
 export const PERSONAL_LIST_SQL="SELECT id,name,prompt,version,updated_at FROM personal_styles WHERE user_id=:uid ORDER BY updated_at DESC,id LIMIT 20";
 export const PERSONAL_GET_SQL="SELECT id,name,prompt,version,updated_at FROM personal_styles WHERE user_id=:uid AND id=:id";
-export const PERSONAL_CREATE_SQL=`INSERT INTO personal_styles(user_id,id,name,prompt,version,updated_at)
-SELECT :uid,:id,:name,:prompt,1,:now WHERE (SELECT count(*) FROM personal_styles WHERE user_id=:uid)<20
-ON CONFLICT(user_id,id) DO NOTHING`;
+export const PERSONAL_CREATE_SQL=`INSERT INTO personal_styles(key,user_id,id,name,prompt,version,updated_at)
+SELECT :uid||':'||:id,:uid,:id,:name,:prompt,1,:now WHERE (SELECT count(*) FROM personal_styles WHERE user_id=:uid)<20
+ON CONFLICT(key) DO NOTHING`;
 export const PERSONAL_UPDATE_SQL="UPDATE personal_styles SET name=:name,prompt=:prompt,version=version+1,updated_at=:now WHERE user_id=:uid AND id=:id AND version=:version";
 export const PERSONAL_DELETE_SQL="DELETE FROM personal_styles WHERE user_id=:uid AND id=:id AND version=:version";
