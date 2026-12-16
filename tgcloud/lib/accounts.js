@@ -1,3 +1,4 @@
+import {MEMBER_WEB_URL} from './nativeAdminModel.js';
 import {api,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {registerReferral} from './referrals.js';
@@ -76,7 +77,7 @@ const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function showProfile(id,mid){
  const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
- const rows=[[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Остаток','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
+ const rows=[[{text:'📱 Открыть личный кабинет',web_app:{url:MEMBER_WEB_URL}}],[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Остаток','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
  rows.push([btn('🎁 Проверить бонус','welcome_bonus'),btn('🎁 Пригласить друзей','referral')]);
  if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
  if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
