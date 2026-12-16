@@ -256,7 +256,7 @@ import {nativeStarsOrderId,nativeStarsInvoiceSpec,validNativeInvoiceLink,nativeS
 test('native Stars orders use exact server prices and owner-scoped settlement',()=>{
  const id=nativeStarsOrderId(42,'a'.repeat(32)),o={id,user_id:42,package_id:'start',stars:120,credits:5,created_at:100,status:'issued'};
  const spec=nativeStarsInvoiceSpec(o);assert.equal(spec.currency,'XTR');assert.equal(spec.payload,id);assert.equal(spec.prices[0].amount,120);assert.equal(spec.chat_id,undefined);
- assert.equal(nativeStarsStatus(o,null,43,200),null);assert.equal(nativeStarsStatus({...o,status:'paid'},null,42,200).status,'pending');
+ assert.equal(nativeStarsStatus(o,null,43,200),null);assert.equal(nativeStarsStatus(o,null,42,99).status,'expired');assert.equal(nativeStarsStatus({...o,status:'paid'},null,42,200).status,'pending');
  const event={id:'purchase:stars:'+id,user_id:42,delta:5,kind:'purchase',source:'stars'};
  assert.equal(nativeStarsStatus(o,event,42,200).status,'credited');assert.equal(nativeStarsStatus(o,{...event,delta:4},42,200).status,'issued');
  assert.ok(validNativeInvoiceLink('https://t.me/$abc123'));assert.ok(!validNativeInvoiceLink('https://evil.example/$abc'));assert.throws(()=>nativeStarsOrderId(42,'invalid'));
