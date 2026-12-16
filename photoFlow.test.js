@@ -245,3 +245,13 @@ test('published managed collection appears in chat and catalog with the same sta
  assert.equal(acceptsFreeformDetails({...draft,step:'confirm'},live),true);
  assert.ok(styleKeyboard('edit'+'x'.repeat(40),live).inline_keyboard.flat().every(b=>b.callback_data.length<=64));
 });
+
+test('hidden collections and variants cannot start from stale catalog buttons',()=>{
+ const base=styleDefinitions(null),v=presetList('magic',base).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[0]==='wolf'}));
+ let reg=patchStyleRegistry(null,{action:'lab_style_save',id:'magic',expectedCatalogVersion:0,...base.magic,description:'test',variants:v});
+ reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:1,confirmed:true});
+ const live=styleDefinitions(reg);assert.equal(catalogChoice('magic','wolf',live),null);assert.ok(catalogChoice('magic','dragon',live));
+ reg=patchStyleRegistry(reg,{action:'lab_style_save',id:'magic',expectedCatalogVersion:2,...live.magic,hidden:true});
+ reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:3,confirmed:true});
+ assert.equal(catalogChoice('magic','dragon',styleDefinitions(reg)),null);
+});
