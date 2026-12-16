@@ -1023,7 +1023,8 @@ function renderMemberGallery(){
   if(!memberVersionFilter&&count>1){const versions=el('button','Версии · '+count,'version-chip');versions.type='button';versions.onclick=()=>{memberVersionFilter=root;renderMemberGallery();};version.append(versions);}
   else version.append(el('span',w.version?'Версия '+w.version:'Оригинал · PNG','detail'));
   body.append(version);
-  const b=el('button',memberVersionFilter?'Выбрать версию':'Получить PNG','secondary portrait-action');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},true);body.append(b);
+  const b=el('button',memberVersionFilter?'Выбрать версию':'Получить PNG','secondary portrait-action');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
+  const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);body.append(edit);
   card.append(body);$('member-works').append(card);
   if(memberGalleryObserver)memberGalleryObserver.observe(preview);else queue(preview,w.mid);
  }
@@ -1061,7 +1062,7 @@ function renderStyleCatalog(){
   const select=el('select','');select.setAttribute('aria-label','Выбери образ: '+style.title);
   for(const p of style.presets){const opt=el('option',p.name);opt.value=p.id;select.append(opt);}
   if(style.presets.some(p=>p.id==='auto'))select.value='auto';
-  const choose=el('button','Выбрать образ');choose.type='button';choose.onclick=()=>memberSend({action:'member_catalog_choose',style:style.id,preset:select.value},true);
+  const choose=el('button','Выбрать образ');choose.type='button';choose.onclick=()=>studioChooseCatalog(style.id,select.value);
   body.append(select,choose);
   if(memberData.catalogOwner){
    const details=el('details','','catalog-owner');details.append(el('summary','Управление примером'));
@@ -1124,7 +1125,7 @@ function renderPersonalStyles(){
   const card=el('article','','personal-card user'),head=el('div','','personal-heading');
   head.append(el('span','✦','personal-symbol'),el('h3',row.name));card.append(head);
   const prompt=el('p',row.prompt,'personal-prompt');card.append(prompt);
-  const choose=el('button','Применить стиль');choose.type='button';choose.onclick=()=>memberSend({action:'member_personal_choose',id:row.id},true);
+  const choose=el('button','Применить стиль');choose.type='button';choose.onclick=()=>studioChoosePersonal(row.id);
   const actions=el('div','','personal-actions');
   const edit=el('button','Изменить','secondary');edit.type='button';edit.onclick=()=>editPersonal(row);
   const remove=el('button','Удалить','secondary');remove.type='button';remove.onclick=()=>catalogConfirm('Удалить стиль «'+row.name+'»? Готовые работы останутся в галерее.',()=>personalMutation({action:'member_personal_delete',id:row.id,version:row.version,confirmed:true}));
@@ -1147,8 +1148,209 @@ function initPersonal(){
   personalMutation({action:'member_personal_create',id:personalDraftId,name,prompt});
  };
 }
+
+let studioMode='ready',studioFiles=[],studioWork=null,studioObjectUrls=[],studioSession=null,studioQuoteData=null,studioSealed=new Set(),studioBusy=false,studioBatch=false,studioTimer=null,studioPolling=false,studioLastActive=false,studioUncertain=false;
+const STUDIO_CHUNK=192*1024,STUDIO_FILE_MAX=10*1024*1024,STUDIO_TOTAL=20*1024*1024;
+const studioLabels={ready:'Авторские стили',editor:'Умный фоторедактор',retouch:'Профессиональная ретушь',custom:'Свой запрос',personal:'Мои стили'};
+const studioHints={ready:'Выбери коллекцию, образ и интенсивность. Пожелания необязательны.',editor:'Опиши конкретное изменение. Остальные детали сохраняем по возможности.',retouch:'Журнальная ретушь с сохранением черт лица. Можно добавить свои пожелания.',custom:'Опиши своими словами, что необходимо изменить.',personal:'Используй сохранённое описание. Дополнительные пожелания необязательны.'};
+const studioToolHints={bg:'Например: фон — уютная кофейня с вечерним светом.',clothes:'Например: тёмно-синий деловой костюм.',hair:'Например: мягкие локоны, сохранить цвет волос.',makeup:'Например: лёгкий дневной макияж.',remove:'Например: удалить стакан справа на столе.',add:'Например: добавить букет белых роз на столе слева.',light:'Например: убрать жёлтый оттенок, сделать мягкий дневной свет.'};
+function studioRpc(input,timeout=45000){
+ return new Promise((resolve,reject)=>{
+  let done=false;const finish=(e,x)=>{if(done)return;done=true;clearTimeout(timer);if(e||!x)reject(e||{message:'Нет ответа'});else resolve(x);};
+  const timer=setTimeout(()=>finish({type:'TIMEOUT',message:'Ответ не получен'}),timeout);
+  try{tg.Serverless.call('adminDashboard',input,finish);}catch(e){finish(e);}
+ });
+}
+function studioStatus(text){$('studio-status').textContent=text;}
+function studioInvalidate(){
+ studioSession=null;studioQuoteData=null;studioSealed=new Set();$('studio-quote').hidden=true;
+}
+function studioSelectOptions(select,items,preferred){
+ select.replaceChildren();for(const item of items){const option=el('option',item.name);option.value=item.id;select.append(option);}
+ if(items.some(x=>x.id===preferred))select.value=preferred;
+}
+function studioPreset(preferred){
+ const style=memberData?.catalog?.find(v=>v.id===$('studio-style').value);
+ studioSelectOptions($('studio-preset'),style?.presets||[],preferred||'auto');
+ $('studio-style-price').textContent=style?(style.price??1)+' кр. за фото'+(style.exclusive?' · только общий кошелёк':''):'Нет доступных коллекций.';
+}
+function studioPopulate(){
+ const style=$('studio-style').value,preset=$('studio-preset').value,personal=$('studio-personal-select').value;
+ studioSelectOptions($('studio-style'),(memberData?.catalog||[]).map(x=>({id:x.id,name:x.title})),style);studioPreset(preset);
+ studioSelectOptions($('studio-personal-select'),(memberData?.personalStyles||[]).map(x=>({id:x.id,name:x.name})),personal);
+ $('studio-personal-hint').textContent=memberData?.personalStyles?.length?'Промпт будет загружен из твоего сохранённого стиля.':'Создай личный стиль во вкладке «Стили».';
+}
+function studioSyncAvailability(){
+ $('studio-prepare').disabled=studioBusy||!memberData||memberData.paused||memberData.active||studioUncertain;
+ $('studio-start').disabled=studioBusy||!studioQuoteData?.affordable||memberData?.active||studioUncertain;
+}
+function studioSetBusy(value){
+ studioBusy=value;memberBusy=value;memberButtons(value);
+ for(const field of document.querySelectorAll('#studio-home input,#studio-home select,#studio-home textarea'))field.disabled=value;
+ studioSyncAvailability();
+}
+function studioModeSet(mode){
+ if(studioBusy||!Object.hasOwn(studioLabels,mode))return;
+ studioMode=mode;studioInvalidate();
+ for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
+ for(const name of ['ready','editor','personal'])$('studio-'+name).hidden=name!==mode;
+ $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
+ $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:'Например: мягкий свет, сохранить лицо и одежду.';
+}
+function studioChooseCatalog(id,preset){
+ if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
+ $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function studioChoosePersonal(id){
+ if(memberBusy)return;studioPopulate();memberTab('home');studioModeSet('personal');$('studio-personal-select').value=id;$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function studioRenderSources(){
+ for(const url of studioObjectUrls)URL.revokeObjectURL(url);studioObjectUrls=[];
+ const root=$('studio-photos');root.replaceChildren();
+ if(studioWork){
+  const card=el('div','','studio-source-card');const preview=el('div','','studio-source-preview');preview.append(el('span','✦'));
+  card.append(preview,el('small',studioWork.title));root.append(card);
+  const mid=studioWork.mid;loadPrivatePreview({action:'member_preview',mid},preview,()=>studioWork?.mid===mid&&preview.isConnected);
+  $('studio-source-info').textContent='Выбрана работа из твоей галереи.';
+ }else{
+  for(const file of studioFiles){
+   const url=URL.createObjectURL(file);studioObjectUrls.push(url);
+   const card=el('div','','studio-source-card'),preview=el('div','','studio-source-preview'),img=el('img','');img.alt='Выбранное фото';img.src=url;preview.append(img);card.append(preview,el('small',file.name));root.append(card);
+  }
+  $('studio-source-info').textContent=studioFiles.length?studioFiles.length+' фото · '+(studioFiles.reduce((sum,f)=>sum+f.size,0)/1048576).toFixed(1)+' МБ':'Одно фото или пакет до пяти снимков.';
+ }
+ $('studio-source-clear').hidden=!studioFiles.length&&!studioWork;
+ $('member-batch').setAttribute('aria-pressed',String(studioBatch));
+}
+function studioClearSource(){
+ studioWork=null;studioFiles=[];studioBatch=false;$('studio-file').value='';studioInvalidate();studioRenderSources();
+}
+function studioUseWork(work){
+ if(memberBusy)return;
+ studioClearSource();studioWork=work;studioModeSet('custom');studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ studioStatus('Выбрана готовая работа. Опиши, что нужно доработать.');
+}
+function studioDetails(){
+ return [$('studio-prompt').value,...Array.from($('studio-extras').querySelectorAll('textarea')).map(t=>t.value)].map(t=>t.trim()).filter(Boolean);
+}
+function studioQuoteRender(quote){
+ studioQuoteData=quote;$('studio-quote').hidden=false;
+ $('studio-quote-total').textContent=quote.total?quote.total+' кр. · '+quote.count+' фото':'Без списания личных кредитов · '+quote.count+' фото';
+ $('studio-quote-detail').textContent=(quote.charged?'Бесплатные/подарочные: '+quote.free+' · Общий кошелёк: '+quote.paid:'Доступ без списания личного баланса.')+(quote.exclusive?' · Эксклюзивная коллекция.':'')+(quote.affordable?'':' · Недостаточно кредитов.');
+ studioSyncAvailability();
+}
+async function studioPrepare(){
+ if(studioBusy||memberBusy||!memberData||memberData.active||studioUncertain)return;
+ const count=studioWork?1:studioFiles.length;
+ if(!count){studioStatus('Сначала выбери фотографию.');return;}
+ if(studioBatch&&count<2){studioStatus('Для пакета выбери минимум два фото.');return;}
+ const details=studioDetails();
+ if(['custom','editor'].includes(studioMode)&&!details.length){studioStatus('Опиши желаемые изменения.');return;}
+ if(['personal','retouch'].includes(studioMode)&&details.length>6){studioStatus('Для этого инструмента доступно до 6 дополнительных уточнений.');return;}
+ if(studioMode==='ready'&&(!$('studio-style').value||!$('studio-preset').value)){studioStatus('Выбери доступный стиль и образ.');return;}
+ if(studioMode==='personal'&&!$('studio-personal-select').value){studioStatus('Сначала сохрани личный стиль.');return;}
+ studioInvalidate();studioSetBusy(true);studioStatus('Проверяем актуальную стоимость…');
+ try{
+  const session=personalId(),sources=studioWork?[{kind:'history',mid:studioWork.mid}]:studioFiles.map(f=>({kind:'upload',mime:f.type,bytes:f.size}));
+  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value});
+  if(x.session!==session||!x.quote)throw Error('Не удалось получить стоимость.');
+  studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
+ }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');}
+ finally{studioSetBusy(false);}
+}
+async function studioBase64(file,offset){
+ const bytes=new Uint8Array(await file.slice(offset,offset+STUDIO_CHUNK).arrayBuffer());
+ let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);
+}
+async function studioStart(){
+ if(studioBusy||memberBusy||!studioSession||!studioQuoteData?.affordable||studioUncertain)return;
+ const session=studioSession;
+ studioSetBusy(true);studioStatus('Подготавливаем фото…');let launchAttempted=false;
+ try{
+  if(!studioWork){
+   for(let slot=0;slot<studioFiles.length;slot++){
+    if(studioSealed.has(slot))continue;
+    const file=studioFiles[slot];
+    for(let offset=0;offset<file.size;offset+=STUDIO_CHUNK){
+     const body=await studioBase64(file,offset);
+     const x=await studioRpc({action:'member_studio_chunk',session,slot,offset,body});
+     const expected=Math.min(file.size,offset+STUDIO_CHUNK);if(x.received!==expected)throw Error('Фрагмент не подтверждён.');
+     studioStatus('Фото '+(slot+1)+'/'+studioFiles.length+' · загрузка '+Math.floor(100*expected/file.size)+'%');
+    }
+    studioStatus('Фото '+(slot+1)+'/'+studioFiles.length+' · проверка файла…');
+    const x=await studioRpc({action:'member_studio_seal',session,slot},90000);if(!x.ready)throw Error('Файл не подтверждён.');
+    studioSealed.add(slot);
+   }
+  }
+  studioStatus('Запускаем фоновую обработку…');launchAttempted=true;
+  const x=await studioRpc({action:'member_studio_start',session,confirmed:true},90000);
+  if(x.started){
+   studioClearSource();$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';
+   memberData.active=true;studioLastActive=true;studioStatus(x.unknown?'Пакет принят, отдельные запуски не подтверждены. Проверь статус.':'Обработка запущена. Можно закрыть приложение.');
+   $('studio-progress').hidden=false;$('studio-progress-title').textContent='Обработка запущена';studioPoll(true);return;
+  }
+  if(x.quote){studioQuoteRender(x.quote);studioStatus(x.reason==='no_credits'?'Недостаточно кредитов. Пополни баланс.':'Цена изменилась. Подтверди обновлённую стоимость.');return;}
+  if(x.unknown){studioUncertain=true;studioStatus('Запуск не подтверждён. Не повторяй обработку до проверки статуса и баланса.');$('studio-progress').hidden=false;studioPoll(true);return;}
+  studioStatus('Запуск отклонён: '+(x.reason==='busy'?'есть активная обработка':x.reason==='no_credits'?'недостаточно кредитов':'проверь настройки')+'.');
+ }catch(e){
+  if(launchAttempted){studioUncertain=true;studioStatus('Результат запуска неизвестен. Не повторяй платный запрос. Проверь статус и баланс.');$('studio-progress').hidden=false;studioPoll(true);}
+  else{studioInvalidate();studioStatus((e?.message||'Загрузка не подтверждена.')+' Обработка не запускалась. Подготовь фото заново.');}
+ }finally{studioSetBusy(false);if(memberData?.active||studioUncertain)studioPoll(true);}
+}
+function studioRenderProgress(x){
+ const panel=$('studio-progress');panel.hidden=!x.active&&!x.job&&!x.batch&&!studioUncertain;
+ $('studio-progress-title').textContent=x.batch?'Пакет · '+x.batch.finished+'/'+x.batch.total+' завершено':x.job?.stage||'Статус пока неизвестен';
+ const root=$('studio-progress-list');root.replaceChildren();
+ if(x.batch)for(const row of x.batch.rows||[])root.append(logLine('Фото '+row.index,row.stage+(row.code?' · '+row.code:'')));
+ else if(x.job?.code)root.append(el('p','Код: '+x.job.code,'detail'));
+ $('member-job').textContent=x.active?'Обработка: '+(x.job?.stage||'выполняется'):'Готов к новой обработке';
+}
+function studioPoll(immediate=false){
+ clearTimeout(studioTimer);if(document.hidden||!memberMode)return;
+ studioTimer=setTimeout(async()=>{
+  if(studioBusy||memberBusy||studioPolling){studioPoll();return;}
+  studioPolling=true;
+  try{
+   const x=await studioRpc({action:'member_studio_status'});
+   const wasActive=studioLastActive||memberData?.active;studioLastActive=x.active;studioRenderProgress(x);
+   if(memberData)memberData.active=x.active;
+   if(wasActive&&!x.active){studioUncertain=false;studioStatus('Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
+   studioSyncAvailability();
+   if(x.active||studioUncertain)studioPoll();
+  }catch{if(memberData?.active||studioUncertain)studioPoll();}
+  finally{studioPolling=false;}
+ },immediate?100:10000);
+}
+function initStudio(){
+ for(const b of document.querySelectorAll('[data-studio-mode]'))b.onclick=()=>studioModeSet(b.dataset.studioMode);
+ $('member-batch').onclick=()=>{if(studioBusy)return;studioBatch=!studioBatch;studioInvalidate();studioRenderSources();studioStatus(studioBatch?'Выбери 2–5 фото за один раз.':'Можно выбрать одно фото.');if(studioBatch&&!studioFiles.length&&!studioWork)$('studio-file').click();};
+ $('studio-file').onchange=()=>{
+  const files=Array.from($('studio-file').files||[]);
+  if(!files.length)return;
+  if(files.length>5||files.some(f=>!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size<12||f.size>STUDIO_FILE_MAX)||files.reduce((n,f)=>n+f.size,0)>STUDIO_TOTAL){studioStatus('До пяти JPG/PNG/WEBP, максимум 10 МБ на фото и 20 МБ суммарно.');$('studio-file').value='';return;}
+  studioWork=null;studioFiles=files;studioBatch=files.length>1||studioBatch;studioInvalidate();studioRenderSources();studioStatus('');
+ };
+ $('studio-source-clear').onclick=studioClearSource;
+ $('studio-style').onchange=()=>{studioPreset();studioInvalidate();};
+ for(const id of ['studio-preset','studio-intensity','studio-personal-select'])$(id).onchange=studioInvalidate;
+ $('studio-tool').onchange=()=>{$('studio-prompt').placeholder=studioToolHints[$('studio-tool').value];studioInvalidate();};
+ $('studio-prompt').oninput=()=>{$('studio-prompt-count').textContent=$('studio-prompt').value.length+' / 500';studioInvalidate();};
+ $('studio-extra-add').onclick=()=>{
+  const root=$('studio-extras');if(root.children.length>=6)return;
+  const wrap=el('div','','studio-extra'),t=el('textarea','');t.maxLength=500;t.rows=2;t.placeholder='Дополнительное уточнение';t.setAttribute('aria-label','Дополнительное уточнение');t.oninput=studioInvalidate;
+  const b=el('button','Убрать','secondary');b.type='button';b.onclick=()=>{wrap.remove();studioInvalidate();};wrap.append(t,b);root.append(wrap);studioInvalidate();
+ };
+ $('studio-prepare').onclick=studioPrepare;$('studio-start').onclick=studioStart;
+ $('studio-quote-cancel').onclick=()=>{const session=studioSession;studioInvalidate();if(session)studioRpc({action:'member_studio_discard',session}).catch(()=>{});studioStatus('Измени настройки и рассчитай стоимость заново.');};
+ $('studio-progress-refresh').onclick=()=>studioPoll(true);
+ $('studio-progress-gallery').onclick=()=>{memberTab('works');loadMember();};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(studioTimer);else if(memberData?.active||studioUncertain)studioPoll(true);});
+ studioModeSet('ready');studioRenderSources();
+}
+
 function renderMember(x){
  memberData=x;
+ studioPopulate();
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
  $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
@@ -1165,7 +1367,7 @@ function renderMember(x){
  for(const p of x.purchases)$('member-purchases').append(logLine((p.amount==null?'Покупка':money(p.source,p.amount))+' · '+p.delta+' ген.',new Date(p.created_at).toLocaleString('ru-RU')));
  if(!x.purchases.length)$('member-purchases').append(el('p','Покупок пока нет.','detail'));
  $('member-cabinet').hidden=false;$('status').textContent='Данные обновлены: '+new Date().toLocaleTimeString('ru-RU');
- memberButtons(false);
+ memberButtons(false);studioSyncAvailability();if(x.active)studioPoll(true);
 }
 function loadMember(){
  if(memberBusy)return;
@@ -1180,13 +1382,13 @@ function loadMember(){
  });
 }
 function initMember(){
- document.title='Нейромагия · Личный кабинет';document.body.classList.add('member-mode');
- $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Личный '),el('em','кабинет'));
+ document.title='Нейромагия · AI-фотостудия';document.body.classList.add('member-mode');
+ $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Твоя '),el('em','фотостудия'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
- for(const [id,menu] of [['member-create','create'],['member-editor','editor'],['member-batch','batch'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
- initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
- $('member-cabinet').hidden=false;memberButtons(true);if(new URLSearchParams(location.search).get('tab')==='catalog')memberTab('catalog');loadMember();
+ for(const [id,menu] of [['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
+ initStudio();initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
 
