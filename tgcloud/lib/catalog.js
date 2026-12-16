@@ -23,7 +23,7 @@ export async function publicMenu(id,mid){
 }
 export async function publicStyles(id,mid){
  const definitions=await publishedStyles();
- const rows=Object.keys(definitions).filter(key=>key!=='custom'&&visibleStyle(key,definitions)&&styleInfo(key,definitions)).map(key=>[btn(definitions[key].name,'style_info:'+key)]);
+ const rows=Object.keys(definitions).filter(key=>key!=='custom'&&visibleStyle(key,definitions)&&styleInfo(key,definitions)).map(key=>[btn(definitions[key].name+' · '+(definitions[key].price??1)+' кр.','style_info:'+key)]);
  rows.push(homeRow());
  return screen(id,section('✧  КОЛЛЕКЦИИ','Авторские направления обработки.\n\nВыбери образ, чтобы узнать его особенности. Свой запрос доступен отдельно в разделе «Работа с фото».\n\nКаждый портрет: индивидуальные уточнения, три степени интенсивности, формат 9:16 и оригинал PNG.'),rows,mid);
 }
@@ -33,7 +33,7 @@ export async function publicStyleInfo(id,key,mid){
  const rows=[];
  if(await allowed(id))rows.push([btn('🖼 Работа с фото','create')]);
  rows.push([btn('💎 Тарифы','shop')],[btn('‹ Все коллекции','styles')],homeRow());
- return screen(id,section('✧  '+info.title,definitions[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
+ return screen(id,section('✧  '+info.title,definitions[key].name+'\n\n'+info.description+'\n\nСтоимость: '+(definitions[key].price??1)+' кр. за фото'+(definitions[key].exclusive?' · только общий кошелёк':'')+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
 }
 export function publicAbout(id,mid){
  return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nПервые 5 генераций — в подарок один раз на аккаунт. Одна генерация — один портрет. Физической доставки нет. Можно использовать все доступные генерации без суточного лимита.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления пользователя. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
