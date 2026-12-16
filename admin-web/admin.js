@@ -804,7 +804,7 @@ $('prev').addEventListener('click',()=>loadDirectory(Math.max(0,directoryPage-1)
 $('next').addEventListener('click',()=>loadDirectory(directoryPage+1));
 $('back').addEventListener('click',()=>{if(tg)tg.close();});
 const memberMode=new URLSearchParams(location.search).get('view')==='profile';
-let memberBusy=false,memberData=null,memberSeq=0;
+let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGalleryObserver=null,memberPreviewQueue=[],memberPreviewActive=false,memberVersionFilter=null;
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
@@ -823,20 +823,66 @@ function memberSend(input,closeAfter=false){
   if(closeAfter)tg?.close();
  });
 }
+// Previews are private, fetched only through authenticated SDK calls.
+function resetMemberGallery(){
+ memberGallerySeq++;memberGalleryObserver?.disconnect();memberGalleryObserver=null;memberPreviewQueue=[];
+}
+function pumpMemberPreviews(){
+ if(memberPreviewActive||!memberPreviewQueue.length)return;
+ const item=memberPreviewQueue.shift();
+ if(item.seq!==memberGallerySeq||!item.target.isConnected){pumpMemberPreviews();return;}
+ memberPreviewActive=true;
+ rpc('adminDashboard',{action:'member_preview',mid:item.mid},(e,x)=>{
+  memberPreviewActive=false;
+  if(item.seq===memberGallerySeq&&item.target.isConnected){
+   const b=x?.base64;
+   if(!e&&x?.available&&['image/png','image/jpeg','image/webp'].includes(x.mime)&&typeof b==='string'&&b.length<=524288&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)){
+    const img=el('img','');img.alt='Предпросмотр портрета';img.decoding='async';img.src='data:'+x.mime+';base64,'+b;
+    img.onerror=()=>{item.target.replaceChildren(el('span','Превью недоступно','detail'));};
+    item.target.replaceChildren(img);
+   }else item.target.replaceChildren(el('span','Превью недоступно','detail'));
+  }
+  pumpMemberPreviews();
+ });
+}
+function renderMemberGallery(){
+ if(!memberData)return;
+ resetMemberGallery();
+ const seq=memberGallerySeq,all=memberData.history;
+ const groups=new Map();
+ for(const w of all){const key=w.rootMid||w.mid;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(w);}
+ if(memberVersionFilter&&!groups.has(memberVersionFilter))memberVersionFilter=null;
+ $('member-gallery-back').hidden=!memberVersionFilter;
+ $('member-gallery-back').onclick=()=>{memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-title').textContent=memberVersionFilter?'История версий':'Галерея портретов';
+ $('member-work-summary').textContent=memberVersionFilter?'Выбери любую сохранённую версию.':'Готовых портретов: '+number(memberData.completed)+' · В истории: '+number(all.length);
+ $('member-works').replaceChildren();
+ const items=memberVersionFilter?groups.get(memberVersionFilter):Array.from(groups.values()).map(rows=>rows[0]);
+ const queue=(target,mid)=>{if(target.dataset.queued)return;target.dataset.queued='1';memberPreviewQueue.push({target,mid,seq});pumpMemberPreviews();};
+ if(typeof IntersectionObserver==='function')memberGalleryObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting&&seq===memberGallerySeq){memberGalleryObserver?.unobserve(entry.target);queue(entry.target,entry.target.dataset.mid);}
+ },{rootMargin:'100px'});
+ for(const w of items){
+  const root=w.rootMid||w.mid,count=groups.get(root)?.length||1;
+  const card=el('article','','member-portrait user'),preview=el('div','','portrait-preview');
+  preview.dataset.mid=w.mid;preview.append(el('span','✦','portrait-placeholder'));
+  card.append(preview);const body=el('div','','portrait-body');
+  body.append(el('strong',w.title),el('p',new Date(w.at).toLocaleDateString('ru-RU')+(w.version?' · Версия '+w.version:''),'detail'));
+  const b=el('button',memberVersionFilter?'Выбрать версию':'Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},true);body.append(b);
+  if(!memberVersionFilter&&count>1){const versions=el('button','Версии · '+count,'secondary');versions.type='button';versions.onclick=()=>{memberVersionFilter=root;renderMemberGallery();};body.append(versions);}
+  card.append(body);$('member-works').append(card);
+  if(memberGalleryObserver)memberGalleryObserver.observe(preview);else queue(preview,w.mid);
+ }
+ if(!items.length)$('member-works').append(el('p','Работ пока нет. Создай свой первый портрет.','detail'));
+ memberButtons(memberBusy);
+}
 function renderMember(x){
  memberData=x;
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
  $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
  $('member-job').textContent=x.paused?'Студия временно приостановлена.':x.active?'Обработка: '+(x.lastJob?.stage||'выполняется'):'Готов к новой обработке';
- $('member-work-summary').textContent='Готовых портретов: '+number(x.completed)+' · В истории: '+number(x.history.length);
- $('member-works').replaceChildren();
- for(const w of x.history){
-  const card=el('article','','member-work user');card.append(el('div','✦','work-icon'));
-  const body=el('div','','work-body');body.append(el('strong',w.title),el('p',new Date(w.at).toLocaleString('ru-RU')+' · PNG','detail'));
-  const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},true);body.append(b);card.append(body);$('member-works').append(card);
- }
- if(!x.history.length)$('member-works').append(el('p','Работ пока нет. Создай свой первый портрет.','detail'));
+ renderMemberGallery();
  $('member-operations').replaceChildren();
  for(const o of x.operations){
   const label=o.source==='automatic_technical'?'Автовозврат за сбой':memberLabels[o.kind]||o.kind;
@@ -851,12 +897,13 @@ function renderMember(x){
 }
 function loadMember(){
  if(memberBusy)return;
+ resetMemberGallery();$('member-works').replaceChildren();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой личный кабинет из Telegram. При необходимости обнови приложение.';return;}
  memberBusy=true;memberButtons(true);const seq=++memberSeq;$('status').textContent='Загружаем твой кабинет…';
  rpc('adminDashboard',{action:'member_profile'},(e,x)=>{
   if(seq!==memberSeq)return;
   memberBusy=false;
-  if(e||!x){memberData=null;$('member-cabinet').hidden=true;$('status').textContent=e?.parameters?.code==='MEMBER_DENIED'?'Кабинет недоступен для этого аккаунта.':'Не удалось загрузить кабинет.';$('member-cabinet').hidden=false;memberButtons(true);$('member-refresh').disabled=false;return;}
+  if(e||!x){memberData=null;resetMemberGallery();$('member-works').replaceChildren();$('member-cabinet').hidden=true;$('status').textContent=e?.parameters?.code==='MEMBER_DENIED'?'Кабинет недоступен для этого аккаунта.':'Не удалось загрузить кабинет.';$('member-cabinet').hidden=false;memberButtons(true);$('member-refresh').disabled=false;return;}
   try{renderMember(x);}catch{memberData=null;$('status').textContent='Не удалось отобразить кабинет.';memberButtons(true);$('member-refresh').disabled=false;}
  });
 }
