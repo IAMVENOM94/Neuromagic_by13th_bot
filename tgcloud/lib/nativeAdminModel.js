@@ -39,7 +39,7 @@ export function staffChangeSpec(input,actor,owners,now=Date.now()){
 }
 
 // Shared native hosting, but an independent, user-scoped access path.
-export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=pricing1';
+export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=editor1';
 export function verifiedMemberId(ctx){
  const u=ctx?.initData?.user;
  return Number.isSafeInteger(u?.id)&&u.id>0&&u.is_bot!==true?u.id:null;
@@ -51,7 +51,7 @@ export function memberWork(raw,mid){
 export function memberHistory(raw){
  return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at,...(qualityMid(w.rootMid)?{rootMid:w.rootMid,version:Number.isSafeInteger(w.version)&&w.version>0?w.version:1}:{}),...(qualityMid(w.parentMid)&&w.parentMid!==w.mid?{parentMid:w.parentMid}:{}),...(typeof w.previewFileId==='string'&&w.previewFileId.length>0?{previewAvailable:true}:{})}));
 }
-export const MEMBER_MENU_ACTIONS=Object.freeze({create:{text:'🪄 Создать новый портрет',callback:'create'},batch:{text:'📚 Обработать несколько фото',callback:'photo_batch'},shop:{text:'💎 Выбрать пакет генераций',callback:'shop'},referral:{text:'🎁 Пригласить друзей',callback:'referral'},privacy:{text:'🔒 Настройки конфиденциальности',callback:'archive'},support:{text:'🛟 Связаться с поддержкой',callback:'support'},profile:{text:'👤 Кабинет в чате',callback:'profile'}});
+export const MEMBER_MENU_ACTIONS=Object.freeze({create:{text:'🪄 Создать новый портрет',callback:'create'},editor:{text:'🛠 Умный фоторедактор',callback:'photo_editor'},batch:{text:'📚 Обработать несколько фото',callback:'photo_batch'},shop:{text:'💎 Выбрать пакет генераций',callback:'shop'},referral:{text:'🎁 Пригласить друзей',callback:'referral'},privacy:{text:'🔒 Настройки конфиденциальности',callback:'archive'},support:{text:'🛟 Связаться с поддержкой',callback:'support'},profile:{text:'👤 Кабинет в чате',callback:'profile'}});
 export function memberMenuAction(action){
  return typeof action==='string'&&Object.hasOwn(MEMBER_MENU_ACTIONS,action)?MEMBER_MENU_ACTIONS[action]:null;
 }
