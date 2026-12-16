@@ -14,6 +14,12 @@ export default async function(input={}){
  if(input?.notifications===true)return runAdminNotices({dryRun:input.dryRun===true});
  const cfg=await kv.get('private:config',{consistent:true}),ids=adminIds(cfg);
  if(!ids.length)throw Error('ADMIN_MISSING');
+ if(input?.backups===true){
+  const ctx={initData:{user:{id:ids[0]}}},settings=await studioSettingsView();
+  const backups=await adminBackups({action:'backup_list'},ctx);
+  if(!Array.isArray(backups.rows)||!Number.isSafeInteger(backups.count)||backups.currentVersion!==settings.version)throw Error('ADMIN_BACKUPS_INVALID');
+  return {backupsReady:true};
+ }
  // Trusted CLI maintenance only. Preserve all other settings and existing keys.
  if(input?.selectSunburst===true){
   const model='gpt-image-2.6-sunburst';
@@ -67,9 +73,8 @@ export default async function(input={}){
  if(!Array.isArray(notice.rows)||!Number.isSafeInteger(notice.unread)||scheduler.sent!==0)throw Error('ADMIN_NOTICE_INVALID');
  const staff=await adminStaff({action:'staff_list'},ctx),tech=await supportErrors({},ctx);
  if(result.access?.role!=='owner'||!staff.owners.includes(ids[0])||!Array.isArray(staff.staff)||!Array.isArray(tech.errors))throw Error('ADMIN_STAFF_INVALID');
- const backups=await adminBackups({action:'backup_list'},ctx);
- if(!Array.isArray(backups.rows)||!Number.isSafeInteger(backups.count)||backups.currentVersion!==settings.version)throw Error('ADMIN_BACKUPS_INVALID');
+ // Backup verification is performed by a separate read-only CLI invocation.
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {styleRegistryReady:true,styleRegistryVersion:lab.catalogVersion,styleCollectionCount:lab.collection.length,batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {styleRegistryReady:true,styleRegistryVersion:lab.catalogVersion,styleCollectionCount:lab.collection.length,batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsCheckedSeparately:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }
