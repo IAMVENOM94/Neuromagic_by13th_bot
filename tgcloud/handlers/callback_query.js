@@ -3,7 +3,7 @@ import {PERSONAL_GET_SQL} from '../lib/nativeAdminModel.js';
 import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
-import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
+import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS,visibleStyle,selectablePreset } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel,clearBatchIntake } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
@@ -166,7 +166,7 @@ export default async function(q){
   delete s.style;delete s.preset;delete s.customConcept;s.details=[];s.step='style';await ack();
   return panel(id,s,'🎨 Выбери стиль:',styleKeyboard(mid,definitions));
  }
- if(op==='s'&&s.step==='style'&&Object.hasOwn(definitions,value)){
+ if(op==='s'&&s.step==='style'&&visibleStyle(value,definitions)){
   if(value==='custom'){await ack();return showPhotoDraft(id,selectPhotoMode(s,'custom'));}
   s.mode='ready';s.style=value;delete s.preset;delete s.customConcept;s.details=[];await ack();
   if(presetList(value,definitions).length){
@@ -175,7 +175,7 @@ export default async function(q){
   }
   s.step='intensity';return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='p'&&s.step==='preset'&&getPreset(s.style,value,definitions)){
+ if(op==='p'&&s.step==='preset'&&visibleStyle(s.style,definitions)&&selectablePreset(s.style,value,definitions)){
   s.preset=value;delete s.customConcept;s.details=[];s.step='intensity';await ack();
   return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
@@ -206,9 +206,10 @@ export default async function(q){
  }
  if(op==='x'){await ack();try{await clearBatchIntake(id,s);}catch{}await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(definitions,s.style)){
+  if(!visibleStyle(s.style,definitions)||(s.preset&&!selectablePreset(s.style,s.preset,definitions)))return ack('Стиль или образ скрыт. Выбери другой стиль.');
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   if((await economyPolicy()).paused)return ack('Генерация временно приостановлена администратором.');
-  if(s.style!=='custom')s.styleSpec={name:definitions[s.style].name,prompt:definitions[s.style].prompt,description:definitions[s.style].description||''};
+  if(s.style!=='custom')s.styleSpec={...definitions[s.style],description:definitions[s.style].description||''};
   else delete s.styleSpec;
   if(s.batchItems){
    await ack();const result=await startBatch(id,s,q.message.message_id);
