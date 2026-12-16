@@ -348,7 +348,7 @@ export async function managePersonalStyle(input,ctx){
 
 import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
 import {reserveGeneration,releaseGeneration,tryWelcome,account} from './accounts.js';
-import {startBatch,batchOverview,jobKey,mark} from './generation.js';
+import {startBatch,batchOverview,jobKey,mark,batchDeliveryCandidate} from './generation.js';
 import {activeJob,isBatchParent} from './resetModel.js';
 import {markArchiveNotice,queueArchive} from './archive.js';
 import {state,clear,removePanel,clearBatchIntake} from './state.js';
@@ -424,11 +424,17 @@ export async function memberStudio(input,ctx){
   const draft=await state(id);if(draft){await clearBatchIntake(id,draft);await removePanel(id,draft);const latest=await state(id);if(latest&&String(latest.messageId)===String(draft.messageId))await clear(id);}
   return {cancelled:true};
  });
+ if(action==='member_studio_recover_png'){
+  if(input.confirmed!==true||typeof input.mid!=='string'||!await batchDeliveryCandidate(id,input.mid))throw studioError('Восстановление PNG пока недоступно.');
+  if(!await cache.add('batch:recover-request:'+id+':'+input.mid,'1',{ttl:30}))throw studioError('Проверка уже запрошена.');
+  await tasks.enqueue('pollGeneration',{id,mid:input.mid,batchDeliveryRecovery:true});
+  return {requested:true};
+ }
  if(action==='member_studio_status'){
   const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
   const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
   const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
-  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,rows:batch.rows.map((v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code}))}:null};
+  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,rows:await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid)})))}:null};
  }
  if(action==='member_studio_prepare')return studioLocked(id,async()=>{
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');

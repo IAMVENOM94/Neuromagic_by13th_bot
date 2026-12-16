@@ -11,6 +11,7 @@ import { decodeBase64 } from './base64.js';
 import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
+import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './batchDeliveryModel.js';
 import { settleBudget } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
@@ -142,6 +143,47 @@ export async function fail(id,mid,code,evidence){
  try{await recordGenerationError(id,mid,code);}catch{}
  await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+(compensation==='credited'||compensation==='already'?'\n🎁 Компенсация подтверждена: Списанные кредиты возвращены на общий баланс. /wallet — история.':compensation==='unconfirmed'?'\nНе удалось подтвердить автоматический возврат. Обратись в поддержку.':'')+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
 }
+const deliveryKey=(id,mid)=>'batch:delivery:'+id+':'+mid;
+export async function batchDeliveryCandidate(id,mid){
+ const parent=batchParent(mid);if(!parent)return null;
+ const group=await kv.get(batchRunKey(id,parent),{consistent:true});
+ if(!group?.ready||!group.children?.includes(mid))return null;
+ const [job,done,rec,receipt,locked]=await Promise.all([cache.get(jobKey(id,mid)),kv.get(batchDoneKey(id,mid),{consistent:true}),kv.get(responseKey(id,mid),{consistent:true}),kv.get(deliveryKey(id,mid),{consistent:true}),cache.get('batch:delivery:lock:'+id+':'+mid)]);
+ return deliveryRecoveryAllowed(job,done,rec,receipt,locked,Date.now())?{rec,receipt}:null;
+}
+// Send the authoritative PNG first. Do not wait for a separate preview,
+// optional markup, or archive upload before recording delivery.
+export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption='',recovery=false){
+ const parent=batchParent(mid);if(!parent)throw Error('BATCH_INVALID');
+ if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
+ const lock='batch:delivery:lock:'+id+':'+mid,token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(lock,token,{ttl:240}))return false;
+ try{
+  let receipt=batchDeliveryReceipt(await kv.get(deliveryKey(id,mid),{consistent:true}));
+  const styleName=withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
+  const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(recipe?.fileId?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
+  if(!receipt){
+   if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
+   await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n9:16 • PNG'+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
+   const msg=sent?.result||sent;
+   receipt=batchDeliveryReceipt({fileId:msg?.document?.file_id,messageId:msg?.message_id,previewFileId:msg?.document?.thumbnail?.file_id||msg?.document?.thumb?.file_id||''});
+   if(!receipt)throw Error('PNG_DELIVERY_UNCONFIRMED');
+   await kv.set(deliveryKey(id,mid),receipt,{ttl:86400});
+  }
+  let historySaved=false;
+  try{await recordDelivered(id,mid,{document:{file_id:receipt.fileId}},style,recipe,receipt.previewFileId);historySaved=true;}catch{}
+  await cache.set(jobKey(id,mid),{stage:'Готово',updated:Date.now(),...(!historySaved?{code:'PNG_HISTORY_UNCONFIRMED'}:{})},{ttl:86400});
+  await kv.set(batchDoneKey(id,mid),{stage:'Готово',code:historySaved?'':'PNG_HISTORY_UNCONFIRMED',at:Date.now()},{ttl:86400});
+  // Status is committed before optional work. Existing receipt prevents resending.
+  if(historySaved)try{await kv.delete(responseKey(id,mid));}catch{}
+  try{await refreshBatchProgress(id,parent);}catch{}
+  try{await markMetricDelivered(id,String(mid));}catch{}
+  if(recipe?.fileId)try{await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});}catch{}
+  try{await queueArchive(id,mid,'result','image/png',receipt.fileId);}catch{}
+  return true;
+ }finally{try{if(await cache.get(lock)===token)await cache.delete(lock);}catch{}}
+}
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
  const status=data?.status;
@@ -156,6 +198,11 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   const review=await qualityReviewGate(id,mid,recipe);
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
   if(!await activeJob({cache,kv},id,mid))return;
+  if(batchParent(mid)){
+   try{await deliverBatchPng(id,mid,bytes,style,recipe,review.caption||'');}
+   catch(e){await fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+   return;
+  }
   await mark(id,mid,'Отправка PNG в Telegram');
   const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=definitions[style]?.name||'Портрет';
   let repeat={};
