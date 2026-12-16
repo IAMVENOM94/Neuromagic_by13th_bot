@@ -167,3 +167,65 @@ test('personal prompt survives the photo handoff without keyword templates or ge
  assert.equal(clearPhotoMode(draft).personalStyleId,undefined);
  assert.equal(selectPhotoMode(draft,'custom').personalStyleId,undefined);
 });
+
+import {batchDraft,batchPhoto,batchItems} from './tgcloud/lib/photoFlow.js';
+import {reserveBatchAccount,claimAccount,releaseAccount,normalizeAccount} from './tgcloud/lib/accountModel.js';
+import {activeJob,batchChildIds,batchRunKey,batchDoneKey,batchParent,resetLocal} from './tgcloud/lib/resetModel.js';
+test('batch draft validates 2–5 distinct input messages and keeps common settings',()=>{
+ const rows=Array.from({length:5},(_,i)=>({mid:String(101+i),fileId:'file'+i,mime:'image/jpeg'}));
+ const parent='batch_abc123';
+ assert.equal(batchItems(rows.slice(0,1)),null);assert.equal(batchItems([...rows,rows[0]]),null);
+ assert.equal(batchItems([rows[0],rows[0]]),null);
+ assert.equal(batchPhoto({...rows[0],mime:'application/pdf'}),null);
+ const draft=batchDraft(parent,rows);
+ assert.equal(draft.messageId,parent);assert.equal(draft.fileId,rows[0].fileId);assert.equal(draft.step,'mode');
+ assert.deepEqual(selectPhotoMode(draft,'ready').batchItems,rows);
+ assert.deepEqual(clearPhotoMode(selectPhotoMode(draft,'custom')).batchItems,rows);
+ assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_batch'));
+ assert.throws(()=>batchDraft('bad',rows));assert.throws(()=>batchChildIds(parent,6));
+});
+test('batch reservation is all-or-nothing for free and paid credits and each child claims independently',()=>{
+ const mids=batchChildIds('batch_abc123',3),raw={testCredits:1,started:0,welcomeGranted:true};
+ const failed=reserveBatchAccount(raw,mids,1000,true,false,1);
+ assert.equal(failed.ok,false);assert.equal(failed.reason,'no_credits');assert.equal(failed.account.testCredits,1);assert.equal(failed.account.jobs.length,0);assert.equal(failed.account.started,0);
+ const accepted=reserveBatchAccount(raw,mids,1000,true,false,2);
+ assert.equal(accepted.ok,true);assert.equal(accepted.account.testCredits,0);assert.equal(accepted.account.started,3);
+ assert.equal(accepted.account.jobs.filter(j=>j.credit).length,1);assert.equal(accepted.account.jobs.filter(j=>j.paid).length,2);
+ assert.equal(reserveBatchAccount(accepted.account,mids,1000,true,false,10).ok,false);
+ assert.equal(reserveBatchAccount(raw,[mids[0],mids[0]],1000,true,false,10).ok,false);
+ const claim=claimAccount(accepted.account,mids[0]);assert.equal(claim.ok,true);assert.equal(claimAccount(claim.account,mids[0]).ok,false);
+ assert.equal(releaseAccount(claim.account,mids[0]).ok,false);
+ assert.equal(releaseAccount(claim.account,mids[1]).ok,true);
+ const admin=reserveBatchAccount(null,mids,1000,true,true,0);assert.equal(admin.ok,true);assert.equal(admin.account.jobs.every(j=>j.admin&&!j.paid&&!j.credit),true);
+ assert.equal(normalizeAccount(raw).testCredits,1);
+});
+test('active batch children require the same owner parent lock, persisted membership, and no completion/reset marker',async()=>{
+ const mem=()=>{const m=new Map();return {get:async k=>m.get(k),set:async(k,v)=>m.set(k,v),delete:async k=>m.delete(k)};};
+ const cache=mem(),kv=mem(),id=42,parent='batch_abc123',children=batchChildIds(parent,3),deps={cache,kv};
+ await cache.set('busy:'+id,parent);
+ await kv.set(batchRunKey(id,parent),{children,ready:false});
+ assert.equal(await activeJob(deps,id,children[0]),false);
+ await kv.set(batchRunKey(id,parent),{children,ready:true});
+ assert.equal(batchParent(children[0]),parent);
+ for(const child of children)assert.equal(await activeJob(deps,id,child),true);
+ assert.equal(await activeJob(deps,43,children[0]),false);
+ assert.equal(await activeJob(deps,id,parent+'-p5'),false);
+ await kv.set(batchDoneKey(id,children[0]),{stage:'Готово'});
+ assert.equal(await activeJob(deps,id,children[0]),false);assert.equal(await activeJob(deps,id,children[1]),true);
+ assert.equal(await resetLocal(deps,id,parent,1000),'reset');
+ assert.equal(await activeJob(deps,id,children[1]),false);
+ await cache.set('busy:'+id,parent);
+ assert.equal(await activeJob(deps,id,children[2]),false);
+});
+test('batch start explicitly reserves all credits before scheduling separate provider tasks; no automatic paid retries',()=>{
+ const gen=readSource(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ const start=gen.slice(gen.indexOf('export async function startBatch'),gen.indexOf('export async function fail'));
+ assert.ok(start.indexOf('await reserveBatchGeneration')<start.indexOf("await tasks.enqueue('generate'"));
+ assert.match(start,/messageId:mid,fileId:item\.fileId/);
+ assert.match(start,/delay:i\*5/);
+ assert.match(start,/BATCH_ENQUEUE_UNKNOWN/);
+ assert.match(gen,/batchDoneKey\(id,mid\)/);
+ const watch=readSource(new URL('./tgcloud/tasks/watchGeneration.js',import.meta.url),'utf8');
+ assert.match(watch,/releaseGeneration\(id,row.mid\)/);
+ assert.doesNotMatch(watch,/tasks.enqueue\('generate'/);
+});
