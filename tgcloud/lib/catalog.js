@@ -5,7 +5,7 @@ import {ARCHIVE_NOTICE} from './archiveModel.js';
 import {markArchiveNotice} from './archive.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
-import {economyPolicy,studioSettings} from './economy.js';
+import {economyPolicy,studioSettings,publishedStyles} from './economy.js';
 import {effectivePackages} from './economyModel.js';
 import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
@@ -20,18 +20,19 @@ export async function publicMenu(id,mid){
  const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':balanceLines(a,paid,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
-export function publicStyles(id,mid){
- const rows=Object.keys(styles).filter(key=>key!=='custom'&&styleInfo(key)).map(key=>[btn(styles[key].name,'style_info:'+key)]);
+export async function publicStyles(id,mid){
+ const definitions=await publishedStyles();
+ const rows=Object.keys(definitions).filter(key=>key!=='custom'&&styleInfo(key,definitions)).map(key=>[btn(definitions[key].name,'style_info:'+key)]);
  rows.push(homeRow());
- return screen(id,section('✧  КОЛЛЕКЦИИ','Семь направлений авторской обработки.\n\nВыбери образ, чтобы узнать его особенности. Свой запрос доступен отдельно в разделе «Работа с фото».\n\nКаждый портрет: индивидуальные уточнения, три степени интенсивности, формат 9:16 и оригинал PNG.'),rows,mid);
+ return screen(id,section('✧  КОЛЛЕКЦИИ','Авторские направления обработки.\n\nВыбери образ, чтобы узнать его особенности. Свой запрос доступен отдельно в разделе «Работа с фото».\n\nКаждый портрет: индивидуальные уточнения, три степени интенсивности, формат 9:16 и оригинал PNG.'),rows,mid);
 }
 export async function publicStyleInfo(id,key,mid){
- const info=styleInfo(key);
- if(!info||!Object.hasOwn(styles,key))return publicStyles(id,mid);
+ const definitions=await publishedStyles(),info=styleInfo(key,definitions);
+ if(!info||!Object.hasOwn(definitions,key))return publicStyles(id,mid);
  const rows=[];
  if(await allowed(id))rows.push([btn('🖼 Работа с фото','create')]);
  rows.push([btn('💎 Тарифы','shop')],[btn('‹ Все коллекции','styles')],homeRow());
- return screen(id,section('✧  '+info.title,styles[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
+ return screen(id,section('✧  '+info.title,definitions[key].name+'\n\n'+info.description+'\n\nЛицо и пропорции стараемся сохранить максимально близко к исходнику. AI не гарантирует абсолютного совпадения.\n\n9:16 · PNG · индивидуальные пожелания'),rows,mid);
 }
 export function publicAbout(id,mid){
  return screen(id,section('✦  О СТУДИИ','Нейромагия | by 13th — авторская художественная обработка фото с помощью AI.\n\nКак это работает\n1. Отправляешь фото.\n2. Выбираешь готовый стиль или описываешь собственный запрос.\n3. Получаешь цифровой портрет PNG.\n\nПервые 5 генераций — в подарок один раз на аккаунт. Одна генерация — один портрет. Физической доставки нет. Можно использовать все доступные генерации без суточного лимита.\n\nОтправляй только фото, которые имеешь право обрабатывать. При генерации фото передаётся OpenAI. Исходники и готовые PNG автоматически сохраняются в закрытом облачном хранилище студии (Яндекс Диск) после уведомления пользователя. Сохранение можно отключить без отказа от генерации. Запрос удаления: /archive или /payhelp Удалить архив.\n\nУсловия покупки: /terms. Поддержка платежей: /paysupport.'),[[btn('🎨 Коллекции','styles'),btn('🛟 Помощь','support')],homeRow()],mid);
