@@ -55,7 +55,7 @@ export function photoScreen(s){
  if(s.step==='intensity'&&catalogChoice(s.style,s.preset))return {text:'✦ '+styles[s.style].name+' · '+getPreset(s.style,s.preset)[1]+'\n\n🔥 Выбери интенсивность обработки:',keyboard:intensityKeyboard(s.messageId)};
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
  if(['details','confirm'].includes(s.step)&&s.style==='custom')return null;
- return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
+ return {text:(batchItems(s.batchItems)?'📚 Пакет: '+s.batchItems.length+' фото · общий стиль\n\n':'')+'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
 }
 
 export const PERSONAL_STYLE_LIMIT=20;
@@ -95,4 +95,4 @@ SELECT :uid||':'||:batch||':'||:mid,:uid,:batch,:mid,:file,:mime,:now
 WHERE (SELECT count(*) FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch)<5
 ON CONFLICT(id) DO NOTHING`;
 export const BATCH_INPUT_CLEAR="DELETE FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch";
-export const BATCH_INPUT_PRUNE="DELETE FROM batch_inputs WHERE user_id=:uid AND created_at<:before";
+export const BATCH_INPUT_PRUNE="DELETE FROM batch_inputs WHERE created_at<:before";
