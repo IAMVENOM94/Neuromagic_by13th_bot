@@ -77,3 +77,19 @@ test('gallery previews use owner-scoped bounded reads, never public Telegram URL
  assert.match(js,/memberVersionFilter=root;renderMemberGallery/);
  assert.doesNotMatch(js,/localStorage|sessionStorage/);
 });
+
+test('catalog previews only expose explicitly selected owner works and management is owner-only',()=>{
+ const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const publish=source.slice(source.indexOf('export async function manageCatalogSample'));
+ assert.match(publish,/if\(!admin\|\|input\?\.confirmed!==true/);
+ assert.match(publish,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(publish,/work\.style!==input\.style/);
+ assert.match(publish,/\{owner:id,mid:work\.mid\}/);
+ const reader=source.slice(source.indexOf('async function catalogWork'),source.indexOf('export async function manageCatalogSample'));
+ assert.match(reader,/adminIds\(cfg\)\.includes\(item.owner\)/);
+ assert.match(reader,/memberWork\(await kv.get\('account:v1:'\+item.owner/);
+ assert.match(reader,/work\?\.style===style/);
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.match(js,/action:'member_catalog_choose'/);assert.match(js,/action:'member_catalog_preview'/);
+ assert.match(js,/согласие изображённого человека/);
+});
