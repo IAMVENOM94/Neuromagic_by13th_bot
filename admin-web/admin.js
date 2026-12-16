@@ -803,4 +803,70 @@ $('refresh').addEventListener('click',()=>load());
 $('prev').addEventListener('click',()=>loadDirectory(Math.max(0,directoryPage-1)));
 $('next').addEventListener('click',()=>loadDirectory(directoryPage+1));
 $('back').addEventListener('click',()=>{if(tg)tg.close();});
-tg?.ready();tg?.expand();load(0);
+const memberMode=new URLSearchParams(location.search).get('view')==='profile';
+let memberBusy=false,memberData=null,memberSeq=0;
+const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
+function memberTab(name){
+ for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
+ for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
+}
+function memberButtons(disabled){
+ for(const b of document.querySelectorAll('#member-cabinet button'))if(b.id!=='member-back'&&!b.dataset.memberTab)b.disabled=disabled;
+}
+function memberSend(input,closeAfter=false){
+ if(!memberData||memberBusy)return;
+ memberBusy=true;memberButtons(true);$('member-action-status').textContent='Отправляем в чат…';
+ rpc('adminDashboard',input,(e,x)=>{
+  memberBusy=false;memberButtons(false);
+  if(e||!x?.sent){$('member-action-status').textContent=e?.parameters?.code==='MEMBER_SEND_BUSY'?'Недавняя отправка уже обрабатывается. Проверь чат.':'Отправка не подтверждена. Проверь чат, прежде чем повторять.';return;}
+  $('member-action-status').textContent='Готово! Проверь личный чат с ботом.';
+  if(closeAfter)tg?.close();
+ });
+}
+function renderMember(x){
+ memberData=x;
+ $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
+ $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
+ $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
+ $('member-job').textContent=x.paused?'Студия временно приостановлена.':x.active?'Обработка: '+(x.lastJob?.stage||'выполняется'):'Готов к новой обработке';
+ $('member-work-summary').textContent='Готовых портретов: '+number(x.completed)+' · В истории: '+number(x.history.length);
+ $('member-works').replaceChildren();
+ for(const w of x.history){
+  const card=el('article','','member-work user');card.append(el('div','✦','work-icon'));
+  const body=el('div','','work-body');body.append(el('strong',w.title),el('p',new Date(w.at).toLocaleString('ru-RU')+' · PNG','detail'));
+  const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},true);body.append(b);card.append(body);$('member-works').append(card);
+ }
+ if(!x.history.length)$('member-works').append(el('p','Работ пока нет. Создай свой первый портрет.','detail'));
+ $('member-operations').replaceChildren();
+ for(const o of x.operations){
+  const label=o.source==='automatic_technical'?'Автовозврат за сбой':memberLabels[o.kind]||o.kind;
+  $('member-operations').append(logLine((o.delta>0?'+':'')+o.delta+' · '+label,new Date(o.created_at).toLocaleString('ru-RU')));
+ }
+ if(!x.operations.length)$('member-operations').append(el('p','Операций пока нет.','detail'));
+ $('member-purchases').replaceChildren();
+ for(const p of x.purchases)$('member-purchases').append(logLine((p.amount==null?'Покупка':money(p.source,p.amount))+' · '+p.delta+' ген.',new Date(p.created_at).toLocaleString('ru-RU')));
+ if(!x.purchases.length)$('member-purchases').append(el('p','Покупок пока нет.','detail'));
+ $('member-cabinet').hidden=false;$('status').textContent='Данные обновлены: '+new Date().toLocaleTimeString('ru-RU');
+ memberButtons(false);
+}
+function loadMember(){
+ if(memberBusy)return;
+ if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой личный кабинет из Telegram. При необходимости обнови приложение.';return;}
+ memberBusy=true;memberButtons(true);const seq=++memberSeq;$('status').textContent='Загружаем твой кабинет…';
+ rpc('adminDashboard',{action:'member_profile'},(e,x)=>{
+  if(seq!==memberSeq)return;
+  memberBusy=false;
+  if(e||!x){memberData=null;$('member-cabinet').hidden=true;$('status').textContent=e?.parameters?.code==='MEMBER_DENIED'?'Кабинет недоступен для этого аккаунта.':'Не удалось загрузить кабинет.';$('member-cabinet').hidden=false;memberButtons(true);$('member-refresh').disabled=false;return;}
+  try{renderMember(x);}catch{memberData=null;$('status').textContent='Не удалось отобразить кабинет.';memberButtons(true);$('member-refresh').disabled=false;}
+ });
+}
+function initMember(){
+ document.title='Нейромагия · Личный кабинет';
+ $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Личный '),el('em','кабинет'));
+ for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
+ for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
+ for(const [id,menu] of [['member-create','create'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
+ $('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ $('member-cabinet').hidden=false;memberButtons(true);loadMember();
+}
+tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
