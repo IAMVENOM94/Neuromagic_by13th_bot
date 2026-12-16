@@ -105,3 +105,17 @@ test('compensation runs only on verified generation evidence before unlock; no n
  assert.match(wallet,/job\?\.status!==['"]submitted['"]/);
  assert.match(wallet,/adminIds\(cfg\)\.includes\(id\)/);
 });
+
+import {QUALITY_PRICED_COMP_SQL} from './tgcloud/lib/accountModel.js';
+import {PRICED_DEBIT_SQL,PRICED_AUTO_COMP_SQL} from './tgcloud/lib/walletSql.js';
+test('priced wallet debits and mixed-source refunds are exact, idempotent and mutually exclusive',()=>{
+ const d=new DatabaseSync(':memory:');
+ d.exec("CREATE TABLE quality_cases(id TEXT PRIMARY KEY,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision); CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id,kind,delta,source,reference,created_at); CREATE TABLE generation_metrics(id TEXT PRIMARY KEY,style,status,delivered); INSERT INTO wallet_events VALUES('fund',42,'purchase',12,'rub','test',1)");
+ const debit=d.prepare(PRICED_DEBIT_SQL),auto=d.prepare(PRICED_AUTO_COMP_SQL),manual=d.prepare(QUALITY_PRICED_COMP_SQL),restore=d.prepare(RESTORE_SQL);
+ const init=(mid,cost,paid)=>{const job='42:'+mid;d.prepare('INSERT INTO generation_metrics VALUES(?,?,?,?)').run(job,'magic','failed',0);d.prepare(QUALITY_REPORT_SQL).run({id:job,uid:42,mid,style:'magic',reason:'technical',comment:'',now:1});if(paid)assert.equal(debit.run({id:'debit:'+job,uid:42,job,now:2,cost:paid}).changes,1);return {job,uid:42,kind:paid?'paid':'free',reason:'OPENAI_CONFIRMED_TECHNICAL_FAILURE',now:3,cost,paid};};
+ const a=init('mixed',5,3);assert.equal(auto.run({...a,paid:2}).changes,0);assert.equal(auto.run(a).changes,1);assert.equal(auto.run(a).changes,0);assert.equal(d.prepare(QUALITY_CASE_SQL).get({id:a.job}).compensation_amount,5);assert.equal(manual.run({id:a.job,kind:a.kind,now:4,cost:5,paid:3}).changes,0);assert.equal(restore.run({id:'restore:'+a.job,debit:'debit:'+a.job,uid:42,now:4}).changes,0);
+ const b=init('wallet',4,4);assert.equal(manual.run({id:b.job,kind:b.kind,now:4,cost:4,paid:4}).changes,1);assert.equal(auto.run(b).changes,0);
+ const c=init('preflight',3,2);assert.equal(restore.run({id:'restore:'+c.job,debit:'debit:'+c.job,uid:42,now:4}).changes,1);assert.equal(d.prepare('SELECT delta FROM wallet_events WHERE id=?').get('restore:'+c.job).delta,2);assert.equal(auto.run(c).changes,0);
+ const f=init('free',3,0);assert.equal(auto.run(f).changes,1);assert.equal(d.prepare(QUALITY_CASE_SQL).get({id:f.job}).compensation_amount,3);
+ assert.equal(debit.run({id:'over',uid:42,job:'over',now:5,cost:6}).changes,0);d.close();
+});
