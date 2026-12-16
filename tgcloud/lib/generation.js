@@ -111,7 +111,7 @@ export async function startBatch(id,s,panelId){
  for(let i=0;i<children.length;i++){
   const mid=children[i],item=items[i];
   if(!await activeJob({cache,kv},id,mid))continue;
-  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false,styleSpec:s.styleSpec};
+  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false,styleSpec:s.styleSpec,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
   try{if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});}
   catch{unknown++;try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}}
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5});}catch{}
