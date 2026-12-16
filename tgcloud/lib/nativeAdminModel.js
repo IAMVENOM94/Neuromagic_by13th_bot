@@ -57,10 +57,22 @@ export function memberMenuAction(action){
 }
 
 export const MEMBER_PREVIEW_LIMIT=384*1024;
-export function memberPreviewMime(bytes){
- if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>MEMBER_PREVIEW_LIMIT)return null;
+export const MEMBER_ORIGINAL_LIMIT=10*1024*1024;
+export const MEMBER_PREVIEW_CHUNK=192*1024;
+export function memberPreviewMime(bytes,max=MEMBER_PREVIEW_LIMIT){
+ if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>max)return null;
  if([137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return 'image/png';
  if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
  if(bytes[0]===82&&bytes[1]===73&&bytes[2]===70&&bytes[3]===70&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)return 'image/webp';
  return null;
+}
+
+export function validPreviewOffset(offset){return Number.isSafeInteger(offset)&&offset>=0&&offset<MEMBER_ORIGINAL_LIMIT&&offset%MEMBER_PREVIEW_CHUNK===0;}
+export function validArchivePreviewUrl(url){
+ return typeof url==='string'&&url.length<=8192&&/^https:\/\/downloader\.disk\.yandex\.(?:ru|net)\/preview\/[^\s]+$/i.test(url);
+}
+export function previewChunk(bytes,offset,total,mime){
+ if(!(bytes instanceof Uint8Array)||!validPreviewOffset(offset)||!Number.isSafeInteger(total)||total<12||total>MEMBER_ORIGINAL_LIMIT||offset>=total||bytes.length!==Math.min(MEMBER_PREVIEW_CHUNK,total-offset))return null;
+ if(offset===0&&!memberPreviewMime(bytes,MEMBER_ORIGINAL_LIMIT))return null;
+ return {offset,total,nextOffset:offset+bytes.length<total?offset+bytes.length:null,mime:offset===0?memberPreviewMime(bytes,MEMBER_ORIGINAL_LIMIT):mime||null};
 }
