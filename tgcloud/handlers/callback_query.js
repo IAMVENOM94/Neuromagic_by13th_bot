@@ -210,12 +210,13 @@ export default async function(q){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   const livePolicy=await economyPolicy();
   if(livePolicy.paused)return ack('Генерация временно приостановлена администратором.');
-  const pricing=stylePrice(s.style,definitions),charged=!await isAdmin(id)&&livePolicy.creditMode;
+  const pricing=stylePrice(s.style,definitions),charged=!await isAdmin(id)&&(livePolicy.creditMode||pricing.exclusive);
   if(!s.priceQuote||s.priceQuote.price!==pricing.price||s.priceQuote.exclusive!==pricing.exclusive||s.priceQuote.charged!==charged){await ack('Проверь актуальную стоимость.');return confirm(id,s,definitions[s.style].name);}
   if(s.style!=='custom')s.styleSpec={...definitions[s.style],description:definitions[s.style].description||''};
   else delete s.styleSpec;
   if(s.batchItems){
    await ack();const result=await startBatch(id,s,q.message.message_id);
+   if(!result.ok&&result.reason==='price_changed')return confirm(id,s,definitions[s.style].name);
    if(!result.ok)return say(id,result.reason==='no_credits'?'Для всего пакета недостаточно генераций. Пополни баланс и подтверди снова.':result.reason==='busy'?'Обработка уже запущена.':result.reason==='duplicate'?'Этот пакет уже учтён. Нового списания нет.':'Запуск пакета не подтверждён. Проверь /status и /wallet перед повтором.');
    const latest=await state(id);if(latest&&String(latest.messageId)===mid)await clear(id);
    if(result.unknown)await say(id,'Не все фоновые запуски подтверждены. Не повторяй пакет: статус обновляется, автоматических платных повторов нет.');
