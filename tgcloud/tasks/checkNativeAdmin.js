@@ -1,6 +1,6 @@
 import {kv,fetch} from 'sdk';
 import {adminIds} from '../lib/accountModel.js';
-import {readAdminDashboard,readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample} from '../lib/nativeAdminData.js';
+import {readAdminDashboard,readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle} from '../lib/nativeAdminData.js';
 import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
@@ -41,8 +41,8 @@ export default async function(input={}){
  if(!Number.isSafeInteger(stats.errorCount)||!Array.isArray(stats.recent)||!result.control?.audit)throw Error('ADMIN_INSIGHTS_INVALID');
  const ctx={initData:{user:{id:ids[0]}}};
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
- if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||member.catalog?.length!==7)throw Error('MEMBER_CABINET_INVALID');
- for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
+ if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||member.catalog?.length!==7||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
+ for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
  let previewProbe={checked:0,available:0,chunked:0,archive:0,telegramPreview:0,telegramOriginal:0};
  for(const work of [...member.history.filter(w=>!w.previewAvailable).slice(0,1),...member.history.filter(w=>w.previewAvailable).slice(0,1)]){
   previewProbe.checked++;
