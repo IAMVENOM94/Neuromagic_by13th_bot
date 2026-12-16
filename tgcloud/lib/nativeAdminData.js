@@ -439,9 +439,9 @@ export async function memberStudio(input,ctx){
   const definitions=await publishedStyles(),settings=draft.settings;
   if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
   const quote=await studioCurrentQuote(id,admin,p,settings,draft.sources.length,definitions);
-  if(!sameStudioPrice(draft.quote,quote)||!quote.affordable)return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};
+  if(!sameStudioPrice(draft.quote,quote)||!quote.affordable){draft.quote=quote;await saveStudioDraft(id,draft);return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};}
   const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
-  const s={...settings,messageId:mid,fileId:draft.sources[0].fileId,mime:draft.sources[0].mime,priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
+  const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,fileId:draft.sources[0].fileId,mime:draft.sources[0].mime,priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
   if(multi)s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
