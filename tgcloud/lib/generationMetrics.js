@@ -15,7 +15,7 @@ export async function readMetrics(input,ctx){
 
 // Quality review shares the existing module to stay within the Serverless module limit.
 import {adminIds,dayKey} from './accountModel.js';
-import {economyPolicy,reserveBudget,settleBudget,publishedStyles} from './economy.js';
+import {economyPolicy,reserveBudget,settleBudget} from './economy.js';
 import {activeJob} from './resetModel.js';
 import {styles,getPreset,normalizeDetails,normalizeIntensity,isRefinement,withStyleSnapshot} from './styles.js';
 import {prepareBackground,submitBackground,BASE_RESPONSE_MODEL} from './backgroundTransport.js';
@@ -41,8 +41,9 @@ async function policyAllows(id){
 // of a review failure, daily cap, or a failed auxiliary task submission.
 export async function qualityReviewGate(id,mid,recipe){
  mid=String(mid);
- if(!validReviewJob(id,mid)||!recipe?.fileId||!Object.hasOwn(withStyleSnapshot(await publishedStyles(),recipe.style,recipe.styleSpec),recipe.style))return {wait:false,caption:''};
+ if(!validReviewJob(id,mid)||!recipe?.fileId)return {wait:false,caption:''};
  try{
+  if(!Object.hasOwn(withStyleSnapshot(styles,recipe.style,recipe.styleSpec),recipe.style))return {wait:false,caption:''};
   let row=await getReview(id,mid);
   if(!row){
    const rec=await kv.get('response:'+key(id,mid),{consistent:true});
@@ -86,7 +87,7 @@ export async function saveAutoReviewSettings(input){
 function reviewBrief(recipe,definitions=styles){
  const details=normalizeDetails(recipe.details).join('\n');
  if(isRefinement({...recipe,refinement:recipe.refinement===true}))return 'Edit the existing source canvas. User request:\n'+details;
- return 'Selected style: '+(definitions[recipe.style]?.name||recipe.style)+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset,definitions)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;
+ return 'Selected style: '+(definitions[recipe.style]?.name||recipe.style)+'\nBase artistic direction: '+(definitions[recipe.style]?.prompt||'')+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset,definitions)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;
 }
 async function cleanup(cfg,rec){
  for(const f of rec.files||[])await deleteVisionFile(fetch,cfg.openaiKey,f);
@@ -138,7 +139,7 @@ export async function runQualityReview({id,mid,poll=false}={}){
   if(!allowed.allowed)throw Error('REVIEW_DISABLED');
   const rec=await kv.get('response:'+key(id,mid),{consistent:true}),recipe=rec?.recipe;
   if(!validResponse(rec?.responseId)||!recipe?.fileId)throw Error('REVIEW_SOURCE_MISSING');
-  const definitions=withStyleSnapshot(await publishedStyles(),recipe.style,recipe.styleSpec);
+  const definitions=withStyleSnapshot(styles,recipe.style,recipe.styleSpec);
   if(!Object.hasOwn(definitions,recipe.style))throw Error('REVIEW_SOURCE_MISSING');
   const original=await downloadSource(api,recipe.fileId);
   const gen=await fetch('https://api.openai.com/v1/responses/'+encodeURIComponent(rec.responseId),{headers:{Authorization:'Bearer '+cfg.openaiKey}});
