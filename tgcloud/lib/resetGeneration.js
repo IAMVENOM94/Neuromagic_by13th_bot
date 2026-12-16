@@ -1,5 +1,5 @@
 import {api,cache,kv} from 'sdk';
-import {allowed,state,clear,removePanel,say} from './state.js';
+import {allowed,state,clear,removePanel,say,clearBatchIntake} from './state.js';
 import {resetLocal,isBatchParent,batchRunKey,batchParent} from './resetModel.js';
 import {releaseGeneration} from './accounts.js';
 export async function resetPrompt(id){
@@ -26,7 +26,7 @@ export async function resetGeneration(id,expected){
  }
  // Do not clear a newly arrived draft.
  const latest=await state(id);
- if(draft&&latest&&String(draft.messageId)===String(latest.messageId)){await clear(id);try{await removePanel(id,draft);}catch{}}
+ if(draft&&latest&&String(draft.messageId)===String(latest.messageId)){try{await clearBatchIntake(id,draft);}catch{}await clear(id);try{await removePanel(id,draft);}catch{}}
  if(result==='reset'){
   try{const mid=await cache.get('progress:'+id+':'+expected);if(mid)await api.editMessageText({chat_id:id,message_id:mid,text:'🔄 Генерация сброшена. Отправь новое фото.',reply_markup:{inline_keyboard:[]}});}catch{}
  }
