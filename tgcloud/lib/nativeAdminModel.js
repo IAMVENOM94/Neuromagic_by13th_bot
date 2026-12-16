@@ -49,9 +49,18 @@ export function memberWork(raw,mid){
  return normalizeAccount(raw).history.find(w=>w.mid===mid&&typeof w.fileId==='string'&&w.fileId.length>0&&w.fileId.length<=1024)||null;
 }
 export function memberHistory(raw){
- return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at}));
+ return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at,...(qualityMid(w.rootMid)?{rootMid:w.rootMid,version:Number.isSafeInteger(w.version)&&w.version>0?w.version:1}:{}),...(qualityMid(w.parentMid)&&w.parentMid!==w.mid?{parentMid:w.parentMid}:{}),...(typeof w.previewFileId==='string'&&w.previewFileId.length>0?{previewAvailable:true}:{})}));
 }
 export const MEMBER_MENU_ACTIONS=Object.freeze({create:{text:'🪄 Создать новый портрет',callback:'create'},shop:{text:'💎 Выбрать пакет генераций',callback:'shop'},referral:{text:'🎁 Пригласить друзей',callback:'referral'},privacy:{text:'🔒 Настройки конфиденциальности',callback:'archive'},support:{text:'🛟 Связаться с поддержкой',callback:'support'},profile:{text:'👤 Кабинет в чате',callback:'profile'}});
 export function memberMenuAction(action){
  return typeof action==='string'&&Object.hasOwn(MEMBER_MENU_ACTIONS,action)?MEMBER_MENU_ACTIONS[action]:null;
+}
+
+export const MEMBER_PREVIEW_LIMIT=384*1024;
+export function memberPreviewMime(bytes){
+ if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>MEMBER_PREVIEW_LIMIT)return null;
+ if([137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return 'image/png';
+ if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
+ if(bytes[0]===82&&bytes[1]===73&&bytes[2]===70&&bytes[3]===70&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)return 'image/webp';
+ return null;
 }
