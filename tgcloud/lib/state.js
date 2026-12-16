@@ -3,7 +3,7 @@ import { api, kv, cache, db } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import {balanceLines} from './balanceModel.js';
 import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
-import { economyPolicy,studioAccess } from './economy.js';
+import { economyPolicy,studioAccess,publishedStyles } from './economy.js';
 import {paidBalance} from './wallet.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS, isRefinement } from './styles.js';
 export const stateKey = id => 'state:'+id;
@@ -42,7 +42,9 @@ export async function clearBatchIntake(id,s){if(s?.step==='batch_collect'&&valid
 export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  s.step='confirm';
  if(s.style==='custom'&&typeof s.personalStyleName==='string'&&s.personalStyleName)styleName='✦ '+s.personalStyleName;
- const p=getPreset(s.style,s.preset);
+ const definitions=await publishedStyles();
+ if(s.style!=='custom'&&Object.hasOwn(definitions,s.style))styleName=definitions[s.style].name;
+ const p=getPreset(s.style,s.preset,definitions);
  const details=normalizeDetails(s.details);
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
  const mid=s.messageId;
