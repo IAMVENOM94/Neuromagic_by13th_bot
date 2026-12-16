@@ -63,7 +63,11 @@ test('SQLite enforces daily cap, one reservation and one claim per generation, s
 });
 test('delivery waits only on the review gate, watchdog recovers old quality poll; no generation retry',()=>{
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
- assert.ok(gen.indexOf('await qualityReviewGate(id,mid,recipe)')<gen.indexOf('await api.sendDocument'));
+ const check=gen.slice(gen.indexOf('export async function checkResponse'));
+ assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')>=0);
+ assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')<check.indexOf('await api.sendDocument'));
+ assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')<check.indexOf('await deliverBatchPng'));
+ assert.ok(check.indexOf('if(review.wait)')<check.indexOf('await deliverBatchPng'));
  assert.match(gen,/if\(review\.wait\)\{await mark\(id,mid,'AI: проверка качества'\);return;\}/);
  const worker=readFileSync(new URL('./tgcloud/lib/generationMetrics.js',import.meta.url),'utf8');
  assert.match(worker,/reserveBudget\(id,'qa-'\+mid\)/);

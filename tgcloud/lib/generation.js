@@ -159,10 +159,16 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
  const lock='batch:delivery:lock:'+id+':'+mid,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:240}))return false;
  try{
+  // Recheck after acquiring the lock: a prior worker may have completed while recovery fetched the response.
+  const done=await kv.get(batchDoneKey(id,mid),{consistent:true});
+  if(done?.stage==='Готово'&&done.code!=='PNG_HISTORY_UNCONFIRMED')return true;
   let receipt=batchDeliveryReceipt(await kv.get(deliveryKey(id,mid),{consistent:true}));
   const styleName=withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
-  const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(recipe?.fileId?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
+  let repeatReady=false;
+  if(recipe?.fileId)try{await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});repeatReady=true;}catch{}
+  const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeatReady?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
   if(!receipt){
+   if(!(bytes instanceof Uint8Array)||!bytes.length)return false;
    if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
    await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
    const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n9:16 • PNG'+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
@@ -179,7 +185,6 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
   if(historySaved)try{await kv.delete(responseKey(id,mid));}catch{}
   try{await refreshBatchProgress(id,parent);}catch{}
   try{await markMetricDelivered(id,String(mid));}catch{}
-  if(recipe?.fileId)try{await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});}catch{}
   try{await queueArchive(id,mid,'result','image/png',receipt.fileId);}catch{}
   return true;
  }finally{try{if(await cache.get(lock)===token)await cache.delete(lock);}catch{}}

@@ -21,3 +21,10 @@ test('batch sends original first and persists receipt before optional work; reco
  const poll=readFileSync(new URL('./tgcloud/tasks/pollGeneration.js',import.meta.url),'utf8'),recovery=poll.slice(poll.indexOf('if(batchDeliveryRecovery===true)'),poll.indexOf('if(quality===true)'));
  assert.match(recovery,/v1\/responses\//);assert.doesNotMatch(recovery,/submitBackground|debitPaid|method:'POST'/);
 });
+
+test('delivery rechecks durable completion inside lock before Telegram send',()=>{
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),delivery=gen.slice(gen.indexOf('export async function deliverBatchPng'),gen.indexOf('export async function checkResponse'));
+ assert.ok(delivery.indexOf('await cache.add(lock')<delivery.indexOf('await kv.get(batchDoneKey'));
+ assert.ok(delivery.indexOf("done?.stage==='Готово'")<delivery.indexOf('await api.sendDocument'));
+ assert.ok(delivery.indexOf('bytes instanceof Uint8Array')<delivery.indexOf('await api.sendDocument'));
+});
