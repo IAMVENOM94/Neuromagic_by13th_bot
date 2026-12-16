@@ -46,3 +46,13 @@ test('package offers official Telegram top-up without changing payment callback'
  }
  for(const v of [0,-1,1.5,'120'])assert.throws(()=>starsTopupButton(v));
 });
+
+test('member home is a compact Mini App entry with recovery and admin-only controls',()=>{
+ const member=memberRows(false).flat(),admin=memberRows(true).flat();
+ assert.equal(member.length,4);assert.equal(member[0].text,'✦ Открыть Нейромагию');
+ assert.ok(member[0].web_app.url.includes('view=profile'));
+ assert.ok(member.some(b=>b.web_app?.url.endsWith('&tab=wallet')));assert.ok(member.some(b=>b.web_app?.url.endsWith('&tab=more')));
+ assert.deepEqual(member.filter(b=>b.callback_data).map(b=>b.callback_data),['generation_reset']);
+ assert.equal(admin.length,6);assert.ok(admin.some(b=>b.callback_data==='admin_web'));assert.ok(admin.some(b=>b.callback_data==='admin'));
+ assert.ok(!member.some(b=>['admin','admin_web'].includes(b.callback_data)));
+});

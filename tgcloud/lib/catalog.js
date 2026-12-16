@@ -17,8 +17,8 @@ export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
  await tryWelcome(id);
- const [a,admin,policy,paid]=await Promise.all([account(id),isAdmin(id),economyPolicy(),paidBalance(id).catch(()=>null)]);
- const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':balanceLines(a,paid,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Начни творить\nВыбери раздел или просто отправь фотографию.\n\n'+ARCHIVE_NOTICE+'\n\n'+(policy.starsEnabled?'⭐ Оплата Telegram Stars доступна.':'Оплата Stars пока отключена.')),memberRows(admin),mid);
+ const [a,admin,paid]=await Promise.all([account(id),isAdmin(id),paidBalance(id).catch(()=>null)]);
+ const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':balanceLines(a,paid,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Открой студию: стили, обработка, галерея, баланс и настройки — в одном приложении.\n\n'+ARCHIVE_NOTICE+'\n\nЕсли приложение не открывается: /photo — обработка в чате, /shop — оплата, /status — прогресс, /paysupport — помощь. Все команды: /commands.'),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
 export async function publicStyles(id,mid){
