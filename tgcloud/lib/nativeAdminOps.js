@@ -1,9 +1,10 @@
+import {styleInfo} from './uiModel.js';
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction} from './nativeAdminData.js';
 import {autoReviewAdminView,saveAutoReviewSettings} from './generationMetrics.js';
 import {AUTO_COMP_STATS_SQL,AUTO_COMP_RECENT_SQL} from './walletSql.js';
-import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup} from './economy.js';
+import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup,readStyleRegistry,saveStyleRegistry} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
  if(!authorizedAdmin(await kv.get('private:config',{consistent:true}),ctx))throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
@@ -66,7 +67,7 @@ export async function updateStudioSettings(input,ctx){
 import {adminIds,dayKey} from './accountModel.js';
 import {studioSettings,economyPolicy,reserveBudget,settleBudget} from './economy.js';
 import {effectiveImageModel,extractUsage,IMAGE_MODEL_ID} from './economyModel.js';
-import {styles,presetList,intensities,labPreviewSpec,labPhotoSpec,labRunAllowed,labRunActive,labPublicRun,labId,LAB_SLOTS,LAB_DAILY_LIMIT,LAB_START_WINDOW,LAB_POLL_WINDOW} from './styles.js';
+import {styles,presetList,intensities,labPreviewSpec,labPhotoSpec,labRunAllowed,labRunActive,labPublicRun,labId,LAB_SLOTS,LAB_DAILY_LIMIT,LAB_START_WINDOW,LAB_POLL_WINDOW,styleDefinitions,STYLE_NEW_LIMIT} from './styles.js';
 import {downloadSource} from './downloadSource.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from './visionFile.js';
 import {encodeBase64,decodeBase64} from './base64.js';
@@ -95,8 +96,10 @@ async function labCurrent(id){
  return {id:s.id,createdAt:s.createdAt,sourceMessage:s.source.messageId,preview:s.preview,runs:{a:labPublicRun(a),b:labPublicRun(b)},canPrepare:!labRunActive(a)&&!labRunActive(b),canStart:Date.now()-s.createdAt<LAB_START_WINDOW};
 }
 async function labState(id){
- const [cfg,settings,source,session,daily,p]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy()]);
- return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,styles:Object.entries(styles).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',presets:presetList(id).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
+ const [cfg,settings,source,session,daily,p,registry]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy(),readStyleRegistry()]);
+ const definitions=styleDefinitions(registry,true),published=styleDefinitions(registry);
+ const collection=Object.entries(definitions).filter(([key])=>key!=='custom').map(([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,published:Object.hasOwn(published,key),hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||''}));
+ return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,catalogVersion:registry.version,collection,styleNewLimit:STYLE_NEW_LIMIT,styles:Object.entries(definitions).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',hasDraft:!!registry.entries[id]?.draft,published:Object.hasOwn(published,id),presets:presetList(id,definitions).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
 }
 export async function receiveLabPhoto(m){
  const id=m.chat?.id;
@@ -108,13 +111,17 @@ export async function receiveLabPhoto(m){
  return true;
 }
 async function previewLab(input){
- const [settings,cfg]=await Promise.all([studioSettings(),labRead('private:config')]);
- try{return labPreviewSpec(input,settings,effectiveImageModel(settings,cfg?.model));}
+ const [settings,cfg,registry]=await Promise.all([studioSettings(),labRead('private:config'),readStyleRegistry()]);
+ try{return labPreviewSpec(input,settings,effectiveImageModel(settings,cfg?.model),registry);}
  catch{throw labError('LAB_INVALID','Проверь модели, стиль и параметры промпта.');}
 }
 export async function adminLab(input,ctx){
  const id=await requireAdmin(ctx),action=input?.action;
  if(action==='lab_state')return labState(id);
+ if(['lab_style_save','lab_style_publish','lab_style_discard'].includes(action)){
+  try{await saveStyleRegistry(id,input);await auditAction(id,action,input.id);return labState(id);}
+  catch(e){throw labError(['STYLE_STALE','STYLE_LIMIT','STYLE_INVALID'].includes(e?.message)?e.message:'STYLE_SAVE_UNKNOWN','Изменение не подтверждено. Проверь поля, лимит и актуальность версии.');}
+ }
  if(action==='lab_preview')return previewLab(input);
  if(action==='lab_model_check'){
   if(typeof input.model!=='string'||!IMAGE_MODEL_ID.test(input.model))throw labError('LAB_INVALID','Некорректный ID модели.');
@@ -131,7 +138,7 @@ export async function adminLab(input,ctx){
   const source=await labRead(labSourceKey(id));
   if(!source||source.messageId!==input.sourceMessage||Date.now()-source.at>=3600000)throw labError('LAB_SOURCE','Исходник изменился или истёк. Отправь фото с подписью /lab_photo.');
   const preview=await previewLab(input);
-  if(preview.version!==input.expectedVersion)throw labError('LAB_STALE','Опубликованные настройки изменились. Обнови предпросмотр.');
+  if(preview.version!==input.expectedVersion||preview.catalogVersion!==(input.expectedCatalogVersion??0))throw labError('LAB_STALE','Опубликованные настройки изменились. Обнови предпросмотр.');
   const s={id:input.session,source,preview,createdAt:Date.now()};
   await kv.set(labSessionKey(id),s,{ttl:7200});
   return labCurrent(id);
