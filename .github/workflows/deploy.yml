@@ -108,7 +108,7 @@ jobs:
           grep -q 'id="quality-auto-panel"' /tmp/nm-admin.html
           grep -q 'id="quality-auto-refunds"' /tmp/nm-admin.html
           grep -q 'id="member-cabinet"' /tmp/nm-admin.html
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js?v=pricing1" -o /tmp/nm-admin.js
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js?v=editor1" -o /tmp/nm-admin.js
           grep -q 'quality_auto_save' /tmp/nm-admin.js
           grep -q 'member_profile' /tmp/nm-admin.js
           grep -q 'member_preview' /tmp/nm-admin.js
@@ -116,6 +116,8 @@ jobs:
           grep -q 'id="member-catalog"' /tmp/nm-admin.html
           grep -q 'id="personal-editor"' /tmp/nm-admin.html
           grep -q 'id="member-batch"' /tmp/nm-admin.html
+          grep -q 'id="member-editor"' /tmp/nm-admin.html
+          grep -q 'member-editor' /tmp/nm-admin.js
           grep -q 'id="style-manager"' /tmp/nm-admin.html
           grep -q 'id="style-variants"' /tmp/nm-admin.html
           grep -q 'id="style-cover-save"' /tmp/nm-admin.html
@@ -124,9 +126,9 @@ jobs:
           grep -q 'lab_style_cover' /tmp/nm-admin.js
           grep -q 'lab_style_publish' /tmp/nm-admin.js
           grep -q 'member_personal_create' /tmp/nm-admin.js
-          grep -q 'admin.js?v=pricing1' /tmp/nm-admin.html
+          grep -q 'admin.js?v=editor1' /tmp/nm-admin.html
           grep -q 'loadPrivatePreview' /tmp/nm-admin.js
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=pricing1" -o /tmp/nm-admin.css
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=editor1" -o /tmp/nm-admin.css
           grep -q 'portrait-action' /tmp/nm-admin.css
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
