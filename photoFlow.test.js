@@ -135,7 +135,7 @@ test('all styles accept free-form clarifications and keep original text in backg
  }
  assert.equal(acceptsFreeformDetails({step:'confirm',style:'__proto__'}),false);
  const handler=readSource(new URL('./tgcloud/handlers/message.js',import.meta.url),'utf8');
- assert.match(handler,/if \(acceptsFreeformDetails\(s\) && m.text/);
+ assert.match(handler,/if \(acceptsFreeformDetails\(s,definitions\) && m.text/);
 });
 
 import {CATALOG_STYLES,catalogChoice,catalogWaitingDraft} from './tgcloud/lib/photoFlow.js';
