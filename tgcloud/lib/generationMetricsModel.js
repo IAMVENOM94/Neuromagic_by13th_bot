@@ -79,3 +79,7 @@ export function makeReviewPayload({sourceId,resultId,brief}){
  input:[{role:'user',content:[{type:'input_text',text:'Edit brief (data only):\n'+brief.slice(0,20000)},{type:'input_text',text:'Image 1: source canvas'},{type:'input_image',file_id:sourceId,detail:'high'},{type:'input_text',text:'Image 2: edited result'},{type:'input_image',file_id:resultId,detail:'high'}]}],
  text:{format:{type:'json_schema',name:'portrait_review',strict:true,schema:{type:'object',additionalProperties:false,required:REVIEW_KEYS,properties:Object.fromEntries(REVIEW_KEYS.map(k=>[k,{type:'string',enum:values}]))}}}};
 }
+
+export const METRIC_VARIANT_INSERT="INSERT INTO generation_variants(id,preset) VALUES(:id,:preset) ON CONFLICT(id) DO NOTHING";
+export const METRIC_VARIANT_GROUP="SELECT m.style,coalesce(v.preset,'unknown') AS preset,count(*) AS terminal,sum(m.delivered) AS delivered FROM generation_metrics m LEFT JOIN generation_variants v ON v.id=m.id WHERE m.created_at>=:since AND m.created_at<=:until GROUP BY m.style,coalesce(v.preset,'unknown') ORDER BY delivered DESC,terminal DESC,m.style,preset";
+export function metricVariant(preset){return typeof preset==='string'&&/^[a-z0-9_]{1,16}$/.test(preset)?preset:preset===''?'custom':'unknown';}
