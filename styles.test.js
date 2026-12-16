@@ -325,3 +325,14 @@ test('free-form retouch requests never inject a special editorial template',()=>
   }
  }
 });
+
+
+test('all creative styles and custom edits retain individual neck and shoulder proportions',()=>{
+ for(const style of Object.keys(styles))for(const intensity of ['low','medium','high']){
+  const p=buildPrompt(style,'Сохранить естественные пропорции','',''+intensity);
+  assert.match(p,/NECK AND SHOULDER PROPORTION LOCK/);
+  assert.match(p,/Do not elongate or slim the neck, shrink the head, lower the shoulders/);
+  assert.match(p,/chin-to-collarbone distance/);
+  assert.match(p,/restore natural individual proportions rather than preserving that defect/);
+ }
+});
