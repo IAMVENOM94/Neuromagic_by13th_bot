@@ -3,11 +3,11 @@ import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
 import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundTransport.js';
-import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity,withStyleSnapshot } from '../lib/styles.js';
+import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity,withStyleSnapshot,styles } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
-import { reserveBudget,economyPolicy,studioAccess,studioSettings,publishedStyles } from '../lib/economy.js';
+import { reserveBudget,economyPolicy,studioAccess,studioSettings } from '../lib/economy.js';
 import {effectiveImageModel} from '../lib/economyModel.js';
 import {debitPaid} from '../lib/wallet.js';
 import { mark, fail, checkResponse, responseKey, httpCode, apiError } from '../lib/generation.js';
@@ -26,7 +26,7 @@ export default async function(s){
   stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
   const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
-  stage='PROMPT';const [settings,live]=await Promise.all([studioSettings(),publishedStyles()]),definitions=withStyleSnapshot(live,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s),prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
+  stage='PROMPT';const settings=await studioSettings(),definitions=withStyleSnapshot(styles,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s),prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
   providerKey=cfg.openaiKey;
   if(useVisionFile(bytes.length)){
    if(!await activeJob({cache,kv},id,mid))return;
