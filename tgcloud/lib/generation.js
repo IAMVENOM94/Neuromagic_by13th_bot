@@ -113,7 +113,7 @@ export async function startBatch(id,s,panelId){
   const item=items[i];
   try{
    if(!await activeJob({cache,kv},id,mid))return false;
-   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
+   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
    if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});
    return true;
   }catch{try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}return false;}

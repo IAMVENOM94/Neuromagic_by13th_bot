@@ -1,6 +1,6 @@
 import {scopedEditorPrompt} from '../lib/photoFlow.js';
 import {generationCost} from '../lib/accountModel.js';
-import { api, fetch, kv, cache, FormData, InputFile } from 'sdk';
+import { api, fetch, kv, cache, db, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {activeJob} from '../lib/resetModel.js';
@@ -8,6 +8,7 @@ import {makePayload,prepareBackground,submitBackground} from '../lib/backgroundT
 import { buildPrompt, buildRefinementPrompt, isRefinement, size, normalizeDetails, normalizeIntensity,withStyleSnapshot,styles } from '../lib/styles.js';
 import { encodeBase64 } from '../lib/base64.js';
 import {downloadSource} from '../lib/downloadSource.js';
+import {readStudioBatchSource} from '../lib/studioUploadSource.js';
 import { account, claimGeneration, releaseGeneration } from '../lib/accounts.js';
 import { reserveBudget,economyPolicy,studioAccess,studioSettings } from '../lib/economy.js';
 import {effectiveImageModel} from '../lib/economyModel.js';
@@ -25,8 +26,13 @@ export default async function(s){
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
-  stage='DOWNLOAD';await mark(id,mid,'Загрузка исходной фотографии');
-  const bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
+  stage='DOWNLOAD';await mark(id,mid,s.studioUpload?'Чтение загруженного исходника Mini App':'Загрузка исходной фотографии');
+  let bytes;
+  if(s.studioUpload){
+   try{bytes=await readStudioBatchSource(db,id,mid,s.mime,s.studioUpload);}
+   catch(e){return preflightFail(e?.message==='STUDIO_SOURCE_INCOMPLETE'?'STUDIO_SOURCE_INCOMPLETE':'STUDIO_SOURCE_READ');}
+  }else bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
+  if(!await activeJob({cache,kv},id,mid))return;
   stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const settings=await studioSettings(),definitions=withStyleSnapshot(styles,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s);let prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);

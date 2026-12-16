@@ -486,7 +486,8 @@ export async function memberStudio(input,ctx){
   if(!message?.document?.file_id||!Number.isSafeInteger(message.message_id))throw studioError('Telegram не подтвердил загрузку.','STUDIO_UPLOAD_UNKNOWN');
   source.fileId=message.document.file_id;source.mid=String(message.message_id);
   await saveStudioDraft(id,draft);
-  try{await db.run(STUDIO_CHUNK_SLOT_DELETE,params);}catch{}
+  // Batch workers consume the verified original chunks directly; keep them until worker read/TTL cleanup.
+  if(draft.sources.length===1)try{await db.run(STUDIO_CHUNK_SLOT_DELETE,params);}catch{}
   try{await api.deleteMessage({chat_id:id,message_id:message.message_id});}catch{}
   return {ready:true};
  });
@@ -511,7 +512,7 @@ export async function memberStudio(input,ctx){
   if(!sameStudioPrice(draft.quote,quote)||!quote.affordable){draft.quote=quote;await saveStudioDraft(id,draft);return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};}
   const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
   const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,fileId:draft.sources[0].fileId,mime:draft.sources[0].mime,priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
-  if(multi)s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));
+  if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));}
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
   await kv.set(key,{mid,status:'pending',count:draft.sources.length},{ttl:86400});
@@ -541,7 +542,7 @@ export async function memberStudio(input,ctx){
    if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,draft.sources[0].mid,'original',s.mime,s.fileId);}catch{}
   }
   if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:86400});
-  if(started||unknown){try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
+  if(started||unknown){try{if(!multi)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
   return {started,unknown,mid,count:draft.sources.length};
  });
  throw studioError('Неизвестное действие.');
