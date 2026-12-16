@@ -4,7 +4,7 @@ const common=[
  ['about','О студии'],['terms','Условия покупки'],['paysupport','Помощь с оплатой'],['stars_recover','Проверить и восстановить оплату Stars'],['commands','Все быстрые команды'],['news_on','Подписаться на новости и акции'],['news_off','Отписаться от новостей']
 ];
 const member=[
- ['promo','Активировать промокод'],['photo','Работа с фото'],['batch','Пакетная обработка 2–5 фото'],['profile','Личный кабинет'],['history','Мои работы'],
+ ['promo','Активировать промокод'],['photo','Работа с фото'],['editor','Умный фоторедактор'],['batch','Пакетная обработка 2–5 фото'],['profile','Личный кабинет'],['history','Мои работы'],
  ['balance','Остаток генераций'],['wallet','Баланс генераций'],['status','Статус обработки'],
  ['cancel','Отменить текущий выбор'],['reset','Сброс генерации'],['archive','Облачный архив'],['bonus','Проверить 5 бесплатных генераций'],['referral','Пригласить друзей'],['id','Мой Telegram ID']
 ];
@@ -24,7 +24,7 @@ export function commandText(role){
 }
 // Only exact navigation/control commands; never remove messages with payment
 // evidence, source photos, free-form prompts, support tickets or admin arguments.
-const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','batch','profile','history','balance','limit','wallet','id','admin','users','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
+const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','editor','batch','profile','history','balance','limit','wallet','id','admin','users','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
 export function disposableCommand(message){
  if(!message||message.chat?.type!=='private'||message.photo||message.document||message.successful_payment||!Number.isSafeInteger(message.message_id))return false;
  const match=/^\/([a-z_]+)(?:@Neuromagic_by13th_bot)?$/i.exec(String(message.text||''));
