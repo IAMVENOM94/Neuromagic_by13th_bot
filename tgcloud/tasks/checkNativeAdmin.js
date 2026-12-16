@@ -1,6 +1,6 @@
 import {kv,fetch} from 'sdk';
 import {adminIds} from '../lib/accountModel.js';
-import {readAdminDashboard} from '../lib/nativeAdminData.js';
+import {readAdminDashboard,readMemberCabinet,memberCabinetAction} from '../lib/nativeAdminData.js';
 import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
@@ -40,6 +40,9 @@ export default async function(input={}){
  const stats=await readAdminInsights({days:7},{initData:{user:{id:ids[0]}}});
  if(!Number.isSafeInteger(stats.errorCount)||!Array.isArray(stats.recent)||!result.control?.audit)throw Error('ADMIN_INSIGHTS_INVALID');
  const ctx={initData:{user:{id:ids[0]}}};
+ const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
+ if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases))throw Error('MEMBER_CABINET_INVALID');
+ for(const fn of [readMemberCabinet,memberCabinetAction]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
  const campaigns=await readCampaigns({},ctx),metrics=await readMetrics({days:7},ctx);
  if(!Array.isArray(campaigns.promos)||!Array.isArray(metrics.rows)||!Number.isSafeInteger(campaigns.audience))throw Error('ADMIN_CAMPAIGNS_INVALID');
  const coverage=await backfillAdminIdentity(configuredUsers(cfg,policy(await kv.get('economy:policy:v1',{consistent:true}))));
@@ -61,5 +64,5 @@ export default async function(input={}){
  if(!Array.isArray(backups.rows)||!Number.isSafeInteger(backups.count)||backups.currentVersion!==settings.version)throw Error('ADMIN_BACKUPS_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {memberCabinetReady:true,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }
