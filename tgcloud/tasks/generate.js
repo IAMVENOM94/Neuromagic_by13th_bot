@@ -1,3 +1,4 @@
+import {generationCost} from '../lib/accountModel.js';
 import { api, fetch, kv, cache, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
@@ -53,7 +54,7 @@ export default async function(s){
   stage='ACCOUNT';const job=(await account(id)).jobs.find(j=>j.mid===mid);
   if(job?.status!=='reserved')return fail(id,mid,'ACCOUNT_CLAIM_REJECTED');
   if(!await activeJob({cache,kv},id,mid))return;
-  stage='PAID_DEBIT';if(job.paid){const debit=await debitPaid(id,mid);if(debit==='empty')return preflightFail('PAID_BALANCE_EMPTY');if(debit!=='debited')return preflightFail('PAID_DEBIT_UNKNOWN');}
+  stage='PAID_DEBIT';if(job.paid){const debit=await debitPaid(id,mid,generationCost(job).paid);if(debit==='empty')return preflightFail('PAID_BALANCE_EMPTY');if(debit!=='debited')return preflightFail('PAID_DEBIT_UNKNOWN');}
   // After attempting a persisted submission claim, a thrown error is ambiguous.
   // Never restore paid credits on an ambiguous claim; reconciliation is manual.
   stage='CLAIM';if(job.paid)submitted=true;
