@@ -27,9 +27,9 @@ import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
 import {newPhotoDraft,refinementDraft,batchPhoto,validBatchId,BATCH_INPUT_ADD,BATCH_INPUT_LIST} from '../lib/photoFlow.js';
-import {showPhotoDraft} from '../lib/photoFlowUi.js';
+import {showPhotoDraft,beginBatchIntake} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, acceptsFreeformDetails } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, beginBatchIntake,clearBatchIntake } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, clearBatchIntake } from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private')return;
