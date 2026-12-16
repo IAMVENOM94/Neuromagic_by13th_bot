@@ -1,4 +1,4 @@
-import {kv,fetch} from 'sdk';
+import {kv,fetch,db} from 'sdk';
 import {adminIds} from '../lib/accountModel.js';
 import {readAdminDashboard,readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle} from '../lib/nativeAdminData.js';
 import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
@@ -40,6 +40,8 @@ export default async function(input={}){
  const stats=await readAdminInsights({days:7},{initData:{user:{id:ids[0]}}});
  if(!Number.isSafeInteger(stats.errorCount)||!Array.isArray(stats.recent)||!result.control?.audit)throw Error('ADMIN_INSIGHTS_INVALID');
  const ctx={initData:{user:{id:ids[0]}}};
+ const batchSchema=await db.get('SELECT count(*) AS n FROM batch_inputs WHERE user_id=:uid',{':uid':ids[0]});
+ if(!Number.isSafeInteger(batchSchema?.n))throw Error('BATCH_SCHEMA_INVALID');
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
  if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||member.catalog?.length!==7||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
  for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
@@ -69,5 +71,5 @@ export default async function(input={}){
  if(!Array.isArray(backups.rows)||!Number.isSafeInteger(backups.count)||backups.currentVersion!==settings.version)throw Error('ADMIN_BACKUPS_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }
