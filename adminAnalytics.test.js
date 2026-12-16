@@ -32,6 +32,6 @@ import {Script} from 'node:vm';
 test('admin frontend parses and initializes once, preserving directory and analytics',()=>{
  const s=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.doesNotThrow(()=>new Script(s));
- assert.equal(s.split('tg?.ready();tg?.expand();load(0);').length-1,1);
+ assert.equal(s.split('tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);').length-1,1);
  for(const fn of ['loadDirectory','loadAdvancedAnalytics','loadGenerationMetrics','renderEstimate','renderAdvanced'])assert.equal(s.split('function '+fn+'(').length-1,1);
 });
