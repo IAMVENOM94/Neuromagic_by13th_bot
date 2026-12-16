@@ -1,4 +1,4 @@
-import {batchOverview,fail} from '../lib/generation.js';
+import {batchOverview,fail,refreshBatchProgress} from '../lib/generation.js';
 import {releaseGeneration} from '../lib/accounts.js';
 import {activeJob,resetRows,batchParent,isBatchParent} from '../lib/resetModel.js';
 import { cache, api, kv, tasks } from 'sdk';
@@ -11,6 +11,7 @@ export default async function({id,mid,batchFinal}) {
    try{await releaseGeneration(id,row.mid);}catch{}
    try{await fail(id,row.mid,'BATCH_WATCH_LIMIT');}catch{}
   }
+  try{await refreshBatchProgress(id,mid);}catch{}
   return;
  }
  const j=await cache.get('job:'+id+':'+mid);
