@@ -11,7 +11,7 @@ import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,sh
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft} from '../lib/photoFlow.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
@@ -82,6 +82,16 @@ export default async function(q){
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
  if(q.data==='create'){await ack();return photoMenu(id,screenId);}
+ if(String(q.data||'').startsWith('catalog:')){
+  const parts=q.data.split(':'),choice=parts.length===3?catalogChoice(parts[1],parts[2]):null;
+  if(!choice)return ack('Этот образ больше недоступен.');
+  if(await busy(id))return ack('Предыдущая обработка выполняется.');
+  if(await state(id))return ack('Сначала заверши или отмени текущий выбор.');
+  let draft;try{draft=catalogWaitingDraft(choice.style,choice.preset,q.id);}catch{return ack('Не удалось выбрать образ.');}
+  await ack();
+  await panel(id,draft,'✦ '+styles[choice.style].name+' · '+getPreset(choice.style,choice.preset)[1]+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await markArchiveNotice(id);return;
+ }
  if(['photo_ready','photo_custom','photo_retouch'].includes(q.data)){
   if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
   const mode=q.data.slice(6),previous=await state(id);
