@@ -23,8 +23,8 @@ WHERE (SELECT coalesce(sum(delta),0) FROM wallet_events WHERE user_id=:uid)>=1
 ON CONFLICT(id) DO NOTHING`;
 export const RESTORE_SQL=`
 INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at)
-SELECT :id,user_id,'preflight_restore',1,'paid',reference,:now FROM wallet_events
-WHERE id=:debit AND user_id=:uid AND kind='generation' AND delta=-1
+SELECT :id,user_id,'preflight_restore',-delta,'paid',reference,:now FROM wallet_events
+WHERE id=:debit AND user_id=:uid AND kind='generation' AND delta BETWEEN -5 AND -1
 AND NOT EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||wallet_events.reference)
 ON CONFLICT(id) DO NOTHING`;
 export const EVENT_SQL="SELECT id,user_id,kind,delta,reference FROM wallet_events WHERE id=:id";
@@ -54,11 +54,14 @@ AND NOT EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='restore:'||:job)
 AND (:kind='free' OR EXISTS(SELECT 1 FROM wallet_events d WHERE d.id='debit:'||:job AND d.user_id=:uid AND d.kind='generation' AND d.delta=-1))
 AND NOT EXISTS(SELECT 1 FROM quality_cases q WHERE q.id=:job AND q.status='closed')
 ON CONFLICT(id) DO NOTHING`;
-export const AUTO_COMP_EVENT_SQL="SELECT id,source FROM wallet_events WHERE id='quality:comp:'||:job AND user_id=:uid AND kind='quality_compensation' AND delta=1";
+export const AUTO_COMP_EVENT_SQL="SELECT id,source FROM wallet_events WHERE id='quality:comp:'||:job AND user_id=:uid AND kind='quality_compensation' AND delta BETWEEN 1 AND 5";
 export const AUTO_COMP_CASE_SQL=`
 INSERT INTO quality_cases(id,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision)
 SELECT :job,:uid,:mid,m.style,0,'technical',:reason,'closed',:now,:now,0,'automatic_technical'
 FROM generation_metrics m WHERE m.id=:job AND EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||:job AND w.user_id=:uid AND w.source='automatic_technical')
 ON CONFLICT(id) DO UPDATE SET status='closed',updated_at=excluded.updated_at,admin_id=0,decision='automatic_technical',reason=CASE WHEN quality_cases.status='none' THEN 'technical' ELSE quality_cases.reason END,comment=CASE WHEN quality_cases.status='none' THEN excluded.comment ELSE quality_cases.comment END WHERE quality_cases.status IN ('none','open')`;
 export const AUTO_COMP_STATS_SQL="SELECT count(*) AS count,coalesce(sum(delta),0) AS credits FROM wallet_events WHERE kind='quality_compensation' AND source='automatic_technical'";
-export const AUTO_COMP_RECENT_SQL="SELECT user_id,reference,created_at FROM wallet_events WHERE kind='quality_compensation' AND source='automatic_technical' ORDER BY created_at DESC LIMIT 20";
+export const AUTO_COMP_RECENT_SQL="SELECT user_id,reference,created_at,delta FROM wallet_events WHERE kind='quality_compensation' AND source='automatic_technical' ORDER BY created_at DESC LIMIT 20";
+
+export const PRICED_DEBIT_SQL=DEBIT_SQL.replace("'generation',-1,","'generation',-:cost,").replace(">=1",">=:cost AND :cost BETWEEN 1 AND 5");
+export const PRICED_AUTO_COMP_SQL=AUTO_COMP_SQL.replace("'quality_compensation',1,","'quality_compensation',:cost,").replace("WHERE :kind IN ('paid','free')","WHERE :cost BETWEEN 1 AND 5 AND :paid BETWEEN 0 AND :cost AND ((:kind='free' AND :paid=0) OR (:kind='paid' AND :paid>0))").replace("d.delta=-1","d.delta=-:paid");
