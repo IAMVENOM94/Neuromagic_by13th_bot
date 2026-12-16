@@ -1,4 +1,4 @@
-import {adminIds} from './accountModel.js';
+import {adminIds,normalizeAccount,qualityMid} from './accountModel.js';
 export const ADMIN_WEB_URL='https://app9066784995.tgcloud.ai/';
 export const ADMIN_PAGE_SIZE=20;
 export function authorizedAdmin(cfg,ctx){
@@ -36,4 +36,22 @@ export const ACTION_LIST_SQL="SELECT actor_id,action,target,created_at FROM admi
 export function staffChangeSpec(input,actor,owners,now=Date.now()){
  if(input?.confirmed!==true||!Number.isSafeInteger(actor)||!owners.includes(actor)||!Number.isSafeInteger(input.target)||input.target<=0||owners.includes(input.target)||!STAFF_ROLES.includes(input.role)||!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<0||input.expectedVersion>=Number.MAX_SAFE_INTEGER||typeof input.requestId!=='string'||!/^[a-f0-9]{32}$/.test(input.requestId))throw Error('STAFF_INVALID');
  return {':id':input.target+':'+(input.expectedVersion+1),':target':input.target,':role':input.role,':version':input.expectedVersion,':actor':actor,':request':input.requestId,':now':now};
+}
+
+// Shared native hosting, but an independent, user-scoped access path.
+export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile';
+export function verifiedMemberId(ctx){
+ const u=ctx?.initData?.user;
+ return Number.isSafeInteger(u?.id)&&u.id>0&&u.is_bot!==true?u.id:null;
+}
+export function memberWork(raw,mid){
+ if(!qualityMid(mid))return null;
+ return normalizeAccount(raw).history.find(w=>w.mid===mid&&typeof w.fileId==='string'&&w.fileId.length>0&&w.fileId.length<=1024)||null;
+}
+export function memberHistory(raw){
+ return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at}));
+}
+export const MEMBER_MENU_ACTIONS=Object.freeze({create:{text:'🪄 Создать новый портрет',callback:'create'},shop:{text:'💎 Выбрать пакет генераций',callback:'shop'},referral:{text:'🎁 Пригласить друзей',callback:'referral'},privacy:{text:'🔒 Настройки конфиденциальности',callback:'archive'},support:{text:'🛟 Связаться с поддержкой',callback:'support'},profile:{text:'👤 Кабинет в чате',callback:'profile'}});
+export function memberMenuAction(action){
+ return typeof action==='string'&&Object.hasOwn(MEMBER_MENU_ACTIONS,action)?MEMBER_MENU_ACTIONS[action]:null;
 }
