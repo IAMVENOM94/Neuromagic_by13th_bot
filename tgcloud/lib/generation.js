@@ -49,14 +49,20 @@ async function finishBatchChild(id,mid,parent){
   const job=await cache.get(jobKey(id,mid));
   await kv.set(batchDoneKey(id,mid),{stage:job?.stage||'Ошибка',code:job?.code||'',at:Date.now()},{ttl:86400});
  }catch(e){try{await cache.delete(claim);}catch{}throw e;}
+ return refreshBatchProgress(id,parent);
+}
+export async function refreshBatchProgress(id,parent){
  const overview=await batchOverview(id,parent);
  if(!overview||String(await cache.get('busy:'+id))!==parent||await kv.get(resetKey(id,parent),{consistent:true}))return;
  const all=overview.finished===overview.total;
- if(all&&!await cache.add('batch:final:'+id+':'+parent,'1',{ttl:900}))return;
- if(!all&&await cache.get('batch:final:'+id+':'+parent))return;
+ const finalKey='batch:final:'+id+':'+parent;
+ if(all&&!await cache.add(finalKey,'1',{ttl:30}))return;
+ if(!all&&await cache.get(finalKey))return;
  const stage=all?'Пакет завершён':'Пакет: '+overview.finished+'/'+overview.total;
- await cache.set(jobKey(id,parent),{stage,updated:Date.now()},{ttl:86400});
- if(all&&String(await cache.get('busy:'+id))===parent)await cache.delete('busy:'+id);
+ try{
+  await cache.set(jobKey(id,parent),{stage,updated:Date.now()},{ttl:86400});
+  if(all&&String(await cache.get('busy:'+id))===parent)await cache.delete('busy:'+id);
+ }catch(e){if(all)try{await cache.delete(finalKey);}catch{}throw e;}
  const panelId=await cache.get(progressKey(id,parent));
  try{
   if(panelId)await api.editMessageText({chat_id:id,message_id:panelId,text:overview.text+(all?'\n\nГотовые PNG в чате. Ошибки и неподтверждённые задачи не перезапускаются автоматически.':'\n\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:all?[]:resetRows()}});
@@ -73,13 +79,12 @@ export async function startBatch(id,s,panelId){
  if(!items||!validBatchId(parent)||!Object.hasOwn(styles,s.style))return {ok:false,reason:'invalid_batch'};
  const children=batchChildIds(parent,items.length),lock='busy:'+id;
  if(!await cache.add(lock,parent,{ttl:900}))return {ok:false,reason:'busy'};
- let reserved=false,ready=false,created=false;
+ let ready=false,created=false;
  try{
   if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
   await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now()},{ttl:86400});created=true;
   const reservation=await reserveBatchGeneration(id,children);
   if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
-  reserved=true;
   await cache.set('lastjob:'+id,parent,{ttl:86400});
   await cache.set(jobKey(id,parent),{stage:'Пакет: 0/'+children.length,updated:Date.now()},{ttl:86400});
   for(const mid of children)await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
@@ -106,9 +111,9 @@ export async function startBatch(id,s,panelId){
   const mid=children[i],item=items[i];
   if(!await activeJob({cache,kv},id,mid))continue;
   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false};
-  try{await tasks.enqueue('generate',child,{delay:i*3});}
+  try{if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});}
   catch{unknown++;try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}}
-  try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*3});}catch{}
+  try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5});}catch{}
   try{await queueArchive(id,item.mid,'original',item.mime,item.fileId);}catch{}
  }
  return {ok:true,count:children.length,unknown};
