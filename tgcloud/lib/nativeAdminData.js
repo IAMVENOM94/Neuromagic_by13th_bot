@@ -1,10 +1,10 @@
-import {db,kv,cache,EndpointError} from 'sdk';
-import {adminIds} from './accountModel.js';
+import {db,kv,cache,api,EndpointError} from 'sdk';
+import {adminIds,normalizeAccount,qualityRows} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -43,4 +43,58 @@ export async function requireStaff(ctx,right){
 }
 export async function auditAction(actor,action,target=''){
  try{const now=Date.now();await db.run(ACTION_AUDIT_SQL,{':id':actor+':'+now+':'+String(Math.random()),':actor':actor,':action':action,':target':typeof target==='string'?target.slice(0,100):'',':now':now});}catch{}
+}
+
+import {hasStudioAccess} from './launchModel.js';
+import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
+import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
+import {balanceSummary} from './balanceModel.js';
+import {styles,getPreset} from './styles.js';
+const memberError=(message,code)=>new EndpointError(message,{code});
+async function requireMember(ctx){
+ const id=verifiedMemberId(ctx);
+ if(id===null)throw memberError('Открой кабинет из своего Telegram.','MEMBER_DENIED');
+ const [cfg,rawPolicy]=await Promise.all([kv.get('private:config',{consistent:true}),kv.get('economy:policy:v1',{consistent:true})]);
+ const p=policy(rawPolicy);
+ if(!hasStudioAccess(cfg,p,id))throw memberError('Студия пока недоступна для этого аккаунта.','MEMBER_DENIED');
+ return {id,admin:adminIds(cfg).includes(id),p};
+}
+export async function readMemberCabinet(input,ctx){
+ const {id,admin,p}=await requireMember(ctx);
+ // All data keys are derived exclusively from verified Telegram context.
+ const [raw,paid,operations,purchases,active,last]=await Promise.all([
+  kv.get('account:v1:'+id,{consistent:true}),
+  db.get(BALANCE_SQL,{':uid':id}),
+  db.all(USER_WALLET_SQL,{':uid':id}),
+  db.all(PURCHASE_HISTORY_SQL,{':uid':id}),
+  cache.get('busy:'+id),cache.get('lastjob:'+id)
+ ]);
+ if(!Number.isSafeInteger(paid?.balance)||paid.balance<0)throw memberError('Баланс временно недоступен.','MEMBER_BALANCE');
+ const a=normalizeAccount(raw),u=ctx.initData.user;
+ const lastId=active||last;
+ const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
+ return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
+ balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
+ history:memberHistory(a).map(w=>({mid:w.mid,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
+ operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
+}
+export async function memberCabinetAction(input,ctx){
+ const {id}=await requireMember(ctx);
+ const action=input?.action;
+ let work,menu;
+ if(action==='member_work'){
+  work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ }else if(action==='member_menu'){
+  menu=memberMenuAction(input.menu);
+  if(!menu)throw memberError('Неизвестный раздел.','MEMBER_ACTION_INVALID');
+ }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+ // Per-user throttle bounds repeated sends, not generation access or balance.
+ if(!await cache.add('member:web:send:'+id,'1',{ttl:8}))throw memberError('Недавняя отправка уже обрабатывается. Проверь чат.','MEMBER_SEND_BUSY');
+ if(work){
+  await api.sendDocument({chat_id:id,document:work.fileId,caption:'✨ Оригинал из личного кабинета. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+work.mid}],...qualityRows(work.mid)]}});
+ }else{
+  await api.sendMessage({chat_id:id,text:menu.text+'\nПродолжи в чате с ботом.',reply_markup:{inline_keyboard:[[{text:menu.text,callback_data:menu.callback}]]}});
+ }
+ return {sent:true};
 }
