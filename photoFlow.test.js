@@ -7,7 +7,7 @@ const file={messageId:123,fileId:'telegram-file',mime:'image/jpeg'};
 test('studio has an extensible service menu, only real services exposed',()=>{
  assert.deepEqual(STUDIO_SECTIONS.map(s=>s.id),['photo','video','music']);
  assert.deepEqual(serviceRows().flat().map(x=>x.callback_data),['create']);
- assert.equal(memberRows().flat()[0].text,'🖼 Работа с фото');
+ assert.equal(memberRows().flat()[0].text,'✦ Открыть Нейромагию');assert.ok(memberRows().flat().some(b=>b.callback_data==='create'));
  assert.deepEqual(photoMenuRows().slice(0,2).flat().map(x=>x.callback_data),['photo_ready','photo_custom']);
 });
 test('photo-first or menu-first creates the same two independent paths',()=>{
