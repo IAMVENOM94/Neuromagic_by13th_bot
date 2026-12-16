@@ -1,3 +1,4 @@
+import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {publishedStyles} from '../lib/economy.js';
 import {batchOverview} from '../lib/generation.js';
 import {isBatchParent} from '../lib/resetModel.js';
@@ -12,7 +13,7 @@ import {deleteUiMessage} from '../lib/chatCleanup.js';
 import {screen} from '../lib/ui.js';
 import {homeRow} from '../lib/uiModel.js';
 import {bannerInput} from '../lib/banner.js';
-import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt} from '../lib/archive.js';
+import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt,markArchiveNotice} from '../lib/archive.js';
 import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic,collectEditDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
@@ -81,7 +82,8 @@ async function handleMessage(m) {
   const previous=await state(id);
   if(await busy(id)||previous)return say(id,'Сначала заверши или отмени текущий выбор (/cancel).');
   const draft=waitingDraft('editor',String(m.message_id));
-  return panel(id,draft,'🛠 Умный фоторедактор\n\nПришли фотографию JPG/PNG/WEBP до 10 МБ. Затем выбери инструмент. Для обработки изображение будет передано OpenAI.',{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await panel(id,draft,'🛠 Умный фоторедактор\n\nПришли фотографию JPG/PNG/WEBP до 10 МБ. Затем выбери инструмент. Для обработки изображение будет передано OpenAI.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await markArchiveNotice(id);return;
  }
  if(m.text==='/archive')return archiveMenu(id);
  if(m.text==='/delete_files')return deletionPrompt(id);
