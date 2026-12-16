@@ -39,7 +39,7 @@ export function staffChangeSpec(input,actor,owners,now=Date.now()){
 }
 
 // Shared native hosting, but an independent, user-scoped access path.
-export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=registry2';
+export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=pricing1';
 export function verifiedMemberId(ctx){
  const u=ctx?.initData?.user;
  return Number.isSafeInteger(u?.id)&&u.id>0&&u.is_bot!==true?u.id:null;
