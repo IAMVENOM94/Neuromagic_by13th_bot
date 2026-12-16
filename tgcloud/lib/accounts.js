@@ -54,15 +54,15 @@ export async function showWelcome(id){
 }
 export async function reserveGeneration(id,mid,price=1,exclusive=false,expectedCharge){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
- if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&p.creditMode))return {ok:false,reason:'price_changed'};
- const available=p.creditMode&&!admin?await paidBalance(id):0;
+ if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&(p.creditMode||exclusive)))return {ok:false,reason:'price_changed'};
+ const available=(p.creditMode||exclusive)&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available,price,exclusive);return result.ok?result.account:welcome.ok?welcome.account:null;});
  return result;
 }
 export async function reserveBatchGeneration(id,mids,price=1,exclusive=false,expectedCharge){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
- if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&p.creditMode))return {ok:false,reason:'price_changed'};
- const available=p.creditMode&&!admin?await paidBalance(id):0;
+ if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&(p.creditMode||exclusive)))return {ok:false,reason:'price_changed'};
+ const available=(p.creditMode||exclusive)&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{
   const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};
   result=reserveBatchAccount(welcome.account,mids,Date.now(),p.creditMode,admin,available,price,exclusive);
