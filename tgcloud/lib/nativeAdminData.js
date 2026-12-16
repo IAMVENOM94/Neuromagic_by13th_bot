@@ -289,6 +289,7 @@ import {reserveGeneration,releaseGeneration,tryWelcome,account} from './accounts
 import {startBatch,batchOverview,jobKey,mark} from './generation.js';
 import {activeJob,isBatchParent} from './resetModel.js';
 import {markArchiveNotice,queueArchive} from './archive.js';
+import {state,clear,removePanel,clearBatchIntake} from './state.js';
 const studioKey=id=>'web:studio:'+id;
 const studioLaunchKey=(id,session)=>'web:launch:'+id+':'+session;
 const studioMutex=id=>'web:studio:mutex:'+id;
@@ -355,6 +356,12 @@ export async function memberStudio(input,ctx){
   return {received:input.offset+count};
  }
  const {id,admin,p}=await requireMember(ctx);
+ if(action==='member_studio_cancel_chat')return studioLocked(id,async()=>{
+  if(input.confirmed!==true)throw studioError('Подтверди отмену черновика.');
+  if(await cache.get('busy:'+id))throw studioError('Активная обработка не отменяется этой кнопкой.','STUDIO_BUSY');
+  const draft=await state(id);if(draft){await clearBatchIntake(id,draft);await removePanel(id,draft);const latest=await state(id);if(latest&&String(latest.messageId)===String(draft.messageId))await clear(id);}
+  return {cancelled:true};
+ });
  if(action==='member_studio_status'){
   const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
   const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
