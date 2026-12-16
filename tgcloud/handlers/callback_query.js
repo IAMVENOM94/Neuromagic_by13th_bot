@@ -1,3 +1,4 @@
+import {publishedStyles} from '../lib/economy.js';
 import {PERSONAL_GET_SQL} from '../lib/nativeAdminModel.js';
 import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
@@ -113,14 +114,15 @@ export default async function(q){
   await panel(id,draft,'✦ '+draft.personalStyleName+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\nПромпт будет загружен из твоего стиля. Генерация только после подтверждения.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
   await markArchiveNotice(id);return;
  }
+ const definitions=await publishedStyles();
  if(String(q.data||'').startsWith('catalog:')){
-  const parts=q.data.split(':'),choice=parts.length===3?catalogChoice(parts[1],parts[2]):null;
+  const parts=q.data.split(':'),choice=parts.length===3?catalogChoice(parts[1],parts[2],definitions):null;
   if(!choice)return ack('Этот образ больше недоступен.');
   if(await busy(id))return ack('Предыдущая обработка выполняется.');
   if(await state(id))return ack('Сначала заверши или отмени текущий выбор.');
-  let draft;try{draft=catalogWaitingDraft(choice.style,choice.preset,q.id);}catch{return ack('Не удалось выбрать образ.');}
+  let draft;try{draft=catalogWaitingDraft(choice.style,choice.preset,q.id,definitions);}catch{return ack('Не удалось выбрать образ.');}
   await ack();
-  await panel(id,draft,'✦ '+styles[choice.style].name+' · '+getPreset(choice.style,choice.preset)[1]+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await panel(id,draft,'✦ '+definitions[choice.style].name+' · '+getPreset(choice.style,choice.preset,definitions)[1]+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
   await markArchiveNotice(id);return;
  }
  if(['photo_ready','photo_custom','photo_retouch'].includes(q.data)){
@@ -145,10 +147,10 @@ export default async function(q){
  }
  if(op==='r'){
   const recipe=await kv.get('recipe:'+id+':'+mid);
-  if(!recipe||!Object.hasOwn(styles,recipe.style))return ack('Исходник больше недоступен. Пришли фото заново.');
+  if(!recipe||!Object.hasOwn(definitions,recipe.style))return ack('Исходник больше недоступен. Пришли фото заново.');
   if(await state(id))return ack('Сначала заверши или отмени текущий выбор');
   const draft=normalizeDraft({...recipe,messageId:'r'+q.id,step:'confirm'});
-  await ack();return confirm(id,draft,styles[draft.style].name,true);
+  await ack();return confirm(id,draft,definitions[draft.style].name,true);
  }
  const raw=await state(id);
  const s=raw?normalizeDraft(raw):null;
@@ -162,18 +164,18 @@ export default async function(q){
  if(op==='v'&&['preset','details','confirm','intensity'].includes(s.step)){
   if(s.style==='custom'){await ack();return showPhotoDraft(id,clearPhotoMode(s));}
   delete s.style;delete s.preset;delete s.customConcept;s.details=[];s.step='style';await ack();
-  return panel(id,s,'🎨 Выбери стиль:',styleKeyboard(mid));
+  return panel(id,s,'🎨 Выбери стиль:',styleKeyboard(mid,definitions));
  }
- if(op==='s'&&s.step==='style'&&Object.hasOwn(styles,value)){
+ if(op==='s'&&s.step==='style'&&Object.hasOwn(definitions,value)){
   if(value==='custom'){await ack();return showPhotoDraft(id,selectPhotoMode(s,'custom'));}
   s.mode='ready';s.style=value;delete s.preset;delete s.customConcept;s.details=[];await ack();
-  if(presetList(value).length){
+  if(presetList(value,definitions).length){
    s.step='preset';
-   return panel(id,s,['magic','art1'].includes(value)?'🐾 Выбери тотем:':'✨ Выбери образ:',presetKeyboard(value,mid));
+   return panel(id,s,['magic','art1'].includes(value)?'🐾 Выбери тотем:':'✨ Выбери образ:',presetKeyboard(value,mid,definitions));
   }
   s.step='intensity';return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
- if(op==='p'&&s.step==='preset'&&getPreset(s.style,value)){
+ if(op==='p'&&s.step==='preset'&&getPreset(s.style,value,definitions)){
   s.preset=value;delete s.customConcept;s.details=[];s.step='intensity';await ack();
   return panel(id,s,'🔥 Выбери интенсивность обработки:',intensityKeyboard(mid));
  }
@@ -187,7 +189,7 @@ export default async function(q){
  if(op==='i'&&s.step==='intensity'&&Object.hasOwn(intensities,value)){
   s.intensity=value;await ack();
   if((s.style==='custom'||s.customConcept)&&!s.details.length)return askDetails(id,s);
-  return confirm(id,s,styles[s.style].name);
+  return confirm(id,s,definitions[s.style].name);
  }
  if(op==='e'&&s.step==='confirm'){
   if(s.details.length>=MAX_DETAILS)return ack('Достигнут лимит уточнений. Можно очистить список.');
@@ -196,16 +198,18 @@ export default async function(q){
  if(op==='c'&&s.step==='confirm'){
   s.details=[];await ack();
   if(s.style==='custom'||s.customConcept)return askDetails(id,s);
-  return confirm(id,s,styles[s.style].name);
+  return confirm(id,s,definitions[s.style].name);
  }
  if(op==='d'&&s.step==='details'){
   if((s.style==='custom'||s.customConcept)&&!s.details.length)return ack('Сначала опиши свой образ');
-  await ack();return confirm(id,s,styles[s.style].name);
+  await ack();return confirm(id,s,definitions[s.style].name);
  }
  if(op==='x'){await ack();try{await clearBatchIntake(id,s);}catch{}await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
- if(op==='g'&&s.step==='confirm'&&Object.hasOwn(styles,s.style)){
+ if(op==='g'&&s.step==='confirm'&&Object.hasOwn(definitions,s.style)){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   if((await economyPolicy()).paused)return ack('Генерация временно приостановлена администратором.');
+  if(s.style!=='custom')s.styleSpec={name:definitions[s.style].name,prompt:definitions[s.style].prompt,description:definitions[s.style].description||''};
+  else delete s.styleSpec;
   if(s.batchItems){
    await ack();const result=await startBatch(id,s,q.message.message_id);
    if(!result.ok)return say(id,result.reason==='no_credits'?'Для всего пакета недостаточно генераций. Пополни баланс и подтверди снова.':result.reason==='busy'?'Обработка уже запущена.':result.reason==='duplicate'?'Этот пакет уже учтён. Нового списания нет.':'Запуск пакета не подтверждён. Проверь /status и /wallet перед повтором.');
@@ -228,7 +232,7 @@ export default async function(q){
    await cache.set('job:'+id+':'+mid,{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
    try{
     await cache.set(progressKey(id,mid),q.message.message_id,{ttl:86400});
-    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+styles[s.style].name+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
+    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+definitions[s.style].name+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
    }catch{}
    if(!await activeJob({cache,kv},id,mid))return;
    await tasks.enqueue('generate',{id,...s});
