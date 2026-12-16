@@ -94,3 +94,5 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #personal-editor textarea{min-height:124px;resize:vertical}
 #personal-count{text-align:right;margin:4px 0}
 @media(max-width:350px){#personal-list{grid-template-columns:1fr}}
+
+#member-batch{min-height:44px;font-size:13px;border-color:#6f5b72}
