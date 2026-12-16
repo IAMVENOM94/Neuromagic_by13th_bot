@@ -255,3 +255,13 @@ test('hidden collections and variants cannot start from stale catalog buttons',(
  reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:3,confirmed:true});
  assert.equal(catalogChoice('magic','dragon',styleDefinitions(reg)),null);
 });
+
+import {reserveAccount,generationCost} from './tgcloud/lib/accountModel.js';
+import {stylePrice} from './tgcloud/lib/styles.js';
+test('price reservations respect exclusive wallet-only styles and atomic batch totals',()=>{
+ const raw={testCredits:4,welcomeGranted:true};const r=reserveAccount(raw,'priced',1000,true,false,5,5,false);assert.equal(r.ok,true);assert.deepEqual(generationCost(r.account.jobs[0]),{free:4,paid:1,total:5});assert.equal(releaseAccount(r.account,'priced').account.testCredits,4);
+ assert.equal(reserveAccount(raw,'exclusive',1000,true,false,2,3,true).ok,false);const e=reserveAccount(raw,'exclusive',1000,false,false,3,3,true);assert.equal(e.ok,true);assert.equal(e.account.testCredits,4);assert.deepEqual(generationCost(e.account.jobs[0]),{free:0,paid:3,total:3});
+ const fail=reserveBatchAccount(raw,['b1','b2'],1000,true,false,1,3,false);assert.equal(fail.ok,false);assert.equal(fail.account.testCredits,4);assert.equal(fail.account.jobs.length,0);
+ const b=reserveBatchAccount(raw,['b1','b2'],1000,true,false,2,3,false);assert.equal(b.ok,true);assert.equal(b.account.jobs.reduce((n,j)=>n+generationCost(j).paid,0),2);
+ const a=reserveAccount(raw,'admin',1000,true,true,0,5,true);assert.equal(a.ok,true);assert.equal(generationCost(a.account.jobs[0]).total,0);assert.deepEqual(stylePrice('custom',styles),{price:1,exclusive:false});
+});
