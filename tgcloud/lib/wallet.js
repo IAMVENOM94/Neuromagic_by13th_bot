@@ -1,9 +1,9 @@
 import {db,api,kv} from 'sdk';
-import {adminIds,normalizeAccount,compensationKind} from './accountModel.js';
+import {adminIds,normalizeAccount,compensationKind,generationCost} from './accountModel.js';
 import {balanceLines} from './balanceModel.js';
 import {screen} from './ui.js';
 import {homeRow} from './uiModel.js';
-import {BALANCE_SQL,CREDIT_STARS_SQL,CREDIT_EXTERNAL_SQL,DEBIT_SQL,RESTORE_SQL,EVENT_SQL,jobKeys,AUTO_COMP_SQL,AUTO_COMP_EVENT_SQL,AUTO_COMP_CASE_SQL} from './walletSql.js';
+import {BALANCE_SQL,CREDIT_STARS_SQL,CREDIT_EXTERNAL_SQL,DEBIT_SQL,RESTORE_SQL,EVENT_SQL,jobKeys,AUTO_COMP_SQL,AUTO_COMP_EVENT_SQL,AUTO_COMP_CASE_SQL,PRICED_DEBIT_SQL,PRICED_AUTO_COMP_SQL} from './walletSql.js';
 export async function paidBalance(id){
  const r=await db.get(BALANCE_SQL,{':uid':id});
  if(!Number.isSafeInteger(r?.balance)||r.balance<0)throw Error('WALLET_INVALID');
@@ -17,9 +17,10 @@ export async function creditVerifiedOrder(channel,order,charge){
  const r=await db.run(stmt,{':order':order,':charge':charge,':now':Date.now()});
  return r.rowsAffected===1;
 }
-export async function debitPaid(id,mid){
+export async function debitPaid(id,mid,cost=1){
  const k=jobKeys(id,String(mid));
- const r=await db.run(DEBIT_SQL,{':id':k.debit,':uid':id,':job':k.job,':now':Date.now()});
+ if(!Number.isSafeInteger(cost)||cost<1||cost>5)throw Error('INVALID_JOB_COST');
+ const r=await db.run(PRICED_DEBIT_SQL,{':id':k.debit,':uid':id,':job':k.job,':now':Date.now(),':cost':cost});
  if(r.rowsAffected===1)return 'debited';
  const existing=await db.get(EVENT_SQL,{':id':k.debit});
  return existing?'duplicate':'empty';
@@ -43,7 +44,8 @@ export async function compensateTechnicalFailure(id,mid,reason){
  const kind=compensationKind(job);
  if(!kind)return '';
  const p={':job':k.job,':uid':id,':kind':kind,':reason':reason,':now':Date.now()};
- const result=await db.run(AUTO_COMP_SQL,p);
+ const cost=generationCost(job);
+ const result=await db.run(PRICED_AUTO_COMP_SQL,{...p,':cost':cost.total,':paid':cost.paid});
  const event=await db.get(AUTO_COMP_EVENT_SQL,{':job':k.job,':uid':id});
  if(!event)return '';
  if(event.source==='automatic_technical')try{
