@@ -1,4 +1,4 @@
-import {batchItems,validBatchId,BATCH_INPUT_CLEAR} from './photoFlow.js';
+import {batchItems,validBatchId,BATCH_INPUT_CLEAR,editorTool} from './photoFlow.js';
 import { api, kv, cache, db } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import {balanceLines} from './balanceModel.js';
@@ -41,6 +41,7 @@ export async function panel(id,s,text,keyboard,forceNew=false){
 export async function clearBatchIntake(id,s){if(s?.step==='batch_collect'&&validBatchId(s.messageId))await db.run(BATCH_INPUT_CLEAR,{':uid':id,':batch':s.messageId});}
 export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  s.step='confirm';
+ if(s.mode==='editor'&&editorTool(s.editorTool))styleName=editorTool(s.editorTool).title;
  if(s.style==='custom'&&typeof s.personalStyleName==='string'&&s.personalStyleName)styleName='✦ '+s.personalStyleName;
  const definitions=await publishedStyles();
  if(s.style!=='custom'&&Object.hasOwn(definitions,s.style))styleName=definitions[s.style].name;
@@ -59,7 +60,7 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  const rows=[
   charged&&((exclusive?0:a.testCredits)+(paid??0)<total)?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:batch?'✨ Обработать '+count+' фото':'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
-  s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
+  s.mode==='editor'?[{text:'⬅️ Инструменты',callback_data:'et:'+mid+':back'}]:s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
  if(batch){
@@ -71,7 +72,8 @@ export async function askDetails(id,s,forceNew=false,suffix=''){
  s.step='details';
  const rows=[];
  if((s.style!=='custom'&&!s.customConcept)||normalizeDetails(s.details).length)rows.push([{text:'✅ К подтверждению',callback_data:'d:'+s.messageId}]);
- if(s.style==='custom')rows.push([{text:'⬅️ Способ обработки',callback_data:'m:'+s.messageId+':back'}]);
+ if(s.mode==='editor')rows.push([{text:'⬅️ Инструменты',callback_data:'et:'+s.messageId+':back'}]);
+ else if(s.style==='custom')rows.push([{text:'⬅️ Способ обработки',callback_data:'m:'+s.messageId+':back'}]);
  rows.push([{text:'❌ Отмена',callback_data:'x:'+s.messageId}]);
- return panel(id,s,(s.style==='custom'&&!normalizeDetails(s.details).length?'✦  ТВОЯ ИДЕЯ\n━━━━━━━━━━━━━━━━\n\n✍️ Расскажи, как обработать фото (до 500 символов).\n\nНапример: журнальная ретушь, мягкое освещение, тёплая цветокоррекция.\nНеуказанные детали сохраняем. Генерация начнётся только после подтверждения.':'✏️ Напиши уточнение своими словами (до 500 символов).\nМожно отправить ещё сообщения до подтверждения. Все пожелания сохраняются.\nПлатный запрос пока не запускается.')+suffix,{inline_keyboard:rows},forceNew);
+ return panel(id,s,(s.mode==='editor'&&editorTool(s.editorTool)?'✦ '+editorTool(s.editorTool).title+'\n━━━━━━━━━━━━━━━━\n\n'+editorTool(s.editorTool).ask+'\n\nДо 500 символов за сообщение, до 7 уточнений. Неуказанные детали сохраняем по возможности. Запуск только после подтверждения.':s.style==='custom'&&!normalizeDetails(s.details).length?'✦  ТВОЯ ИДЕЯ\n━━━━━━━━━━━━━━━━\n\n✍️ Расскажи, как обработать фото (до 500 символов).\n\nНапример: журнальная ретушь, мягкое освещение, тёплая цветокоррекция.\nНеуказанные детали сохраняем. Генерация начнётся только после подтверждения.':'✏️ Напиши уточнение своими словами (до 500 символов).\nМожно отправить ещё сообщения до подтверждения. Все пожелания сохраняются.\nПлатный запрос пока не запускается.')+suffix,{inline_keyboard:rows},forceNew);
 }
