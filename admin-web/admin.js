@@ -905,6 +905,7 @@ let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGaller
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
  if(name==='catalog'&&memberData)renderStyleCatalog();
+ if(name==='more'&&memberData&&!memberBusy)loadMemberPreferences();
  if(name==='wallet'&&memberData&&!memberBusy){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
@@ -1370,7 +1371,7 @@ function renderMember(x){
  for(const p of x.purchases)$('member-purchases').append(logLine((p.amount==null?'Покупка':money(p.source,p.amount))+' · '+p.delta+' ген.',new Date(p.created_at).toLocaleString('ru-RU')));
  if(!x.purchases.length)$('member-purchases').append(el('p','Покупок пока нет.','detail'));
  $('member-cabinet').hidden=false;$('status').textContent='Данные обновлены: '+new Date().toLocaleTimeString('ru-RU');
- memberButtons(false);studioSyncAvailability();if(document.querySelector('[data-member-tab="wallet"][aria-pressed="true"]')){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}if(x.active)studioPoll(true);
+ memberButtons(false);studioSyncAvailability();if(document.querySelector('[data-member-tab="more"][aria-pressed="true"]'))loadMemberPreferences();if(document.querySelector('[data-member-tab="wallet"][aria-pressed="true"]')){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}if(x.active)studioPoll(true);
 }
 function loadMember(){
  if(memberBusy)return;
@@ -1548,13 +1549,60 @@ function initMemberGrowth(){
  };
  $('member-promo-apply').onclick=applyMemberPromo;
 }
+let memberPrefs=null,memberPrefBusy=false,memberPrefPending=null;
+function prefStatus(text){$('member-pref-status').textContent=text;}
+function renderMemberPreferences(){
+ const x=memberPrefs;
+ $('member-archive-state').textContent=!x?'Настройки недоступны.':x.archive==='enabled'?'Сохранение включено':x.archive==='disabled'?'Сохранение выключено':'Сохранение ещё не включено';
+ $('member-privacy').textContent=x?.archive==='enabled'?'Отключить сохранение':'Включить сохранение';
+ $('member-news-state').textContent=!x?'Настройки недоступны.':x.news?'Подписка включена':'Подписка выключена';
+ $('member-news-toggle').textContent=x?.news?'Отписаться':'Подписаться';
+ $('member-support-info').textContent=!x?'Настройки недоступны.':x.supportAvailable?'Сообщение получит администратор.':x.supportUsername?'Напиши @'+x.supportUsername+'.':'Канал поддержки не настроен.';
+ for(const id of ['member-privacy','member-archive-delete','member-news-toggle'])$(id).disabled=!x||memberPrefBusy||memberBusy;
+ $('member-support').disabled=!x?.supportAvailable||memberPrefBusy||memberBusy;
+}
+async function loadMemberPreferences(){
+ if(memberPrefBusy||memberBusy||!memberData)return;
+ memberPrefBusy=true;renderMemberPreferences();
+ try{memberPrefs=await studioRpc({action:'member_preferences'});prefStatus('');}catch{memberPrefs=null;prefStatus('Не удалось загрузить настройки. Открой профиль снова.');}
+ finally{memberPrefBusy=false;renderMemberPreferences();}
+}
+function confirmMemberPreference(input,text){
+ if(!memberPrefs||memberPrefBusy||memberBusy)return;
+ memberPrefPending=input;$('member-pref-confirm-text').textContent=text;$('member-pref-confirm').hidden=false;$('member-pref-confirm').scrollIntoView({block:'nearest'});
+}
+async function applyMemberPreference(){
+ if(!memberPrefPending||memberPrefBusy||memberBusy)return;
+ const input=memberPrefPending;memberPrefPending=null;$('member-pref-confirm').hidden=true;memberPrefBusy=true;renderMemberPreferences();
+ const support=input.action==='member_support_send';
+ if(support)$('member-support-status').textContent='Отправляем…';else prefStatus('Сохраняем…');
+ try{
+  const x=await studioRpc({...input,confirmed:true});
+  if(support){
+   $('member-support-status').textContent=x.status==='sent'?'Обращение отправлено.':x.status==='recent'?'Обращение уже отправлялось недавно.':x.status==='unavailable'?'Канал поддержки недоступен.':'Доставка не подтверждена. Не отправляй сообщение повторно сразу.';
+   if(x.status==='sent')$('member-support-text').value='';
+  }else if(input.action==='member_archive_delete'){
+   const messages={sent:'Запрос отправлен. Архив ещё не удалён.',recent:'Запрос уже отправлялся недавно.',no_support:'Сохранение отключено, но канал удаления не настроен.',delivery_unknown:'Сохранение отключено. Доставка запроса не подтверждена.',disable_unknown:'Отключение не подтверждено.',denied:'Запрос недоступен.'};
+   prefStatus(messages[x.status]||'Статус неизвестен.');
+   memberPrefs=await studioRpc({action:'member_preferences'});
+  }else{memberPrefs=x;prefStatus('Настройки сохранены.');}
+ }catch{if(support)$('member-support-status').textContent='Доставка не подтверждена. Не отправляй повторно сразу.';else{memberPrefs=null;prefStatus('Изменение не подтверждено. Открой профиль снова.');}}
+ finally{memberPrefBusy=false;renderMemberPreferences();}
+}
+function initMemberPreferences(){
+ $('member-privacy').onclick=()=>{const enabled=memberPrefs?.archive!=='enabled';confirmMemberPreference({action:'member_archive_set',enabled},enabled?'Включить сохранение новых фото и результатов на Яндекс Диске?':'Отключить сохранение новых фото? Старые файлы останутся.');};
+ $('member-news-toggle').onclick=()=>{const enabled=!memberPrefs?.news;confirmMemberPreference({action:'member_news_set',enabled},enabled?'Подписаться на новости и акции?':'Отписаться от новостей и акций?');};
+ $('member-archive-delete').onclick=()=>confirmMemberPreference({action:'member_archive_delete'},'Отключить сохранение и отправить запрос администратору на удаление облачного архива?');
+ $('member-support').onclick=()=>{const text=$('member-support-text').value.trim();if(!text||text.length>1500){$('member-support-status').textContent='Опиши проблему (до 1500 символов).';return;}confirmMemberPreference({action:'member_support_send',text},'Отправить это обращение администратору?');};
+ $('member-pref-yes').onclick=applyMemberPreference;$('member-pref-no').onclick=()=>{memberPrefPending=null;$('member-pref-confirm').hidden=true;};
+}
 function initMember(){
  document.title='Нейромагия · AI-фотостудия';document.body.classList.add('member-mode');
  $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Твоя '),el('em','фотостудия'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
- for(const [id,menu] of [['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
- initStudio();initWalletShop();initPersonal();initMemberGrowth();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ $('member-chat-profile').onclick=()=>memberSend({action:'member_menu',menu:'profile'},true);
+ initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);

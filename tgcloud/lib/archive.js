@@ -30,11 +30,16 @@ export async function archiveMenu(id){
  const errors=await db.all("SELECT code,count(*) AS n FROM archive_items WHERE status='failed' GROUP BY code ORDER BY n DESC LIMIT 8");
  return send(id,'📁 Яндекс Диск · управление\n\n'+(cfg?.token?'Подключение настроено':'Токен ещё не настроен')+'\nТвой архив: '+(consentValid(c)?'автоматически':'выключен')+'\n\nВсе разрешённые архивы:\nСохранено: '+(counts.saved||0)+'\nОжидают: '+((counts.pending||0)+(counts.uploading||0))+'\nОшибки: '+(counts.failed||0)+(errors.length?'\n'+errors.map(e=>e.code+': '+e.n).join('\n'):'')+'\n\nНовые фото твоего аккаунта сохраняются автоматически, без отдельного подтверждения. Для других участников теста архив автоматически включается после уведомления, если они не отключили сохранение. Отключение останавливает новые передачи, но не удаляет файлы на Диске.',[[{text:consentValid(c)?'⏸ Отключить мой архив':'▶️ Включить мой архив',callback_data:consentValid(c)?'archive_off':'archive_on'}],[{text:'🔄 Повторить мои неудачные загрузки',callback_data:'archive_retry'}],[{text:'🗑 Удалить мои файлы',callback_data:'archive_delete'}],[{text:'⚙️ Админ-панель',callback_data:'admin'}]]);
 }
-export async function changeArchive(id,enable){
- if(!await allowed(id))return send(id,'Нет доступа.');
+export async function setArchivePreference(id,enable){
+ if(typeof enable!=='boolean'||!await allowed(id))throw Error('ARCHIVE_DENIED');
  const old=await storedConsent(id);
  if(enable&&!consentValid(old))await kv.set(key(id),{enabled:true,version:ARCHIVE_VERSION,epoch:String(Date.now())+'-'+Math.floor(Math.random()*1e9),at:Date.now()});
  if(!enable)await disableArchive(id);
+ return consentValid(await archiveConsent(id));
+}
+export async function changeArchive(id,enable){
+ if(!await allowed(id))return send(id,'Нет доступа.');
+ await setArchivePreference(id,enable);
  return archiveMenu(id);
 }
 export async function disableArchive(id){
@@ -44,16 +49,21 @@ export async function disableArchive(id){
 export async function deletionPrompt(id){
  return send(id,'🗑 Удалить мои файлы?\n\nОтправим администратору запрос на удаление исходников и результатов из облачного архива. Новое сохранение будет отключено. Файлы в чате Telegram, баланс и история генераций не удаляются этой командой. Удаление на Диске не мгновенное.',[[{text:'Запросить удаление',callback_data:'archive_delete_yes'}],[{text:'Отмена',callback_data:'archive'}]]);
 }
-export async function requestArchiveDeletion(id){
- if(!await allowed(id))return send(id,'Для удаления файлов обратись через /payhelp Удалить архив.');
+export async function submitArchiveDeletion(id){
+ if(!await allowed(id))return {status:'denied'};
  const admin=adminIds(await kv.get('private:config'))[0];
- try{await disableArchive(id);}catch{return send(id,'Не удалось подтвердить отключение сохранения. Повтори запрос или обратись в поддержку.');}
- if(!admin)return send(id,'Сохранение отключено. Канал удаления пока недоступен. Обратись в поддержку.');
+ try{await disableArchive(id);}catch{return {status:'disable_unknown'};}
+ if(!admin)return {status:'no_support'};
  const rate='archive:delete-request:'+id;
- if(!await cache.add(rate,'1',{ttl:60}))return send(id,'Сохранение отключено. Запрос уже отправляется.');
+ if(!await cache.add(rate,'1',{ttl:60}))return {status:'recent'};
  try{await send(admin,'🗑 Запрос удаления облачного архива\nTelegram ID: '+id+'\nАвтосохранение отключено. Проверь завершение активных передач и удали только папку app:/Neuromagic/'+id+'. После удаления подтверди пользователю.');}
- catch{try{await cache.delete(rate);}catch{}return send(id,'Сохранение отключено, но запрос не удалось доставить. Повтори позже.');}
- return send(id,'✅ Запрос на удаление отправлен администратору. Новые файлы не сохраняются. Уже сохранённые файлы ещё не удалены; начатая передача может завершиться.',[[{text:'⌂ Главное меню',callback_data:'public_menu'}]]);
+ catch{return {status:'delivery_unknown'};}
+ return {status:'sent'};
+}
+export async function requestArchiveDeletion(id){
+ const r=await submitArchiveDeletion(id);
+ const messages={denied:'Для удаления файлов обратись через /payhelp Удалить архив.',disable_unknown:'Не удалось подтвердить отключение сохранения. Повтори запрос или обратись в поддержку.',no_support:'Сохранение отключено. Канал удаления пока недоступен. Обратись в поддержку.',recent:'Сохранение отключено. Запрос уже отправлялся недавно.',delivery_unknown:'Сохранение отключено, но доставка запроса не подтверждена. Обратись в поддержку.',sent:'✅ Запрос на удаление отправлен администратору. Новые файлы не сохраняются. Уже сохранённые файлы ещё не удалены; начатая передача может завершиться.'};
+ return send(id,messages[r.status],r.status==='sent'?[[{text:'⌂ Главное меню',callback_data:'public_menu'}]]:undefined);
 }
 // Never called before delivery/acceptance of the normal Telegram screen.
 // All errors are isolated from the working generation path.

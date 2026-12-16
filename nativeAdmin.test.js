@@ -292,3 +292,9 @@ test('native RUB invoice uses existing provider receipt spec and verified owner 
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),server=readFileSync(new URL('./tgcloud/lib/rubTelegram.js',import.meta.url),'utf8');
  assert.match(html,/id="wallet-method-rub"/);assert.match(js,/member_payment_rub_invoice/);assert.match(server,/api.createInvoiceLink\(nativeRubInvoiceSpec\(fresh,c,admin\)\)/);
 });
+
+test('native profile keeps settings and support owner-scoped with explicit confirmation',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),entry=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
+ for(const a of ['member_preferences','member_archive_set','member_news_set','member_archive_delete','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
+ assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/submitArchiveDeletion\(id\)/);assert.match(data,/cache.add\('payhelp:'\+id/);assert.match(data,/input.confirmed!==true/);assert.match(html,/id="member-pref-confirm" hidden/);assert.match(html,/id="member-support-text" maxlength="1500"/);
+});

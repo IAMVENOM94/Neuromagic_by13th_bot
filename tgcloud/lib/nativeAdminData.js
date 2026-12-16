@@ -56,6 +56,7 @@ import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields,RE
 import {registerReferral,reconcileReferralBonuses} from './referrals.js';
 import {referralLink,REFERRAL_STATS_SQL,REFERRAL_BONUS_COUNT_SQL} from './referralModel.js';
 import {promoCode,REDEEM_SQL} from './campaignModel.js';
+import {archiveConsent,setArchivePreference,submitArchiveDeletion} from './archive.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -85,9 +86,34 @@ export async function readMemberCabinet(input,ctx){
  history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
+async function memberPreferences(id){
+ const [consent,stored,news,cfg]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true})]);
+ const name=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?cfg.supportUsername.replace(/^@/,''):null;
+ return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:!!adminIds(cfg)[0],supportUsername:name};
+}
 export async function memberCabinetAction(input,ctx){
  const {id,admin}=await requireMember(ctx);
  const action=input?.action;
+ if(action==='member_preferences')return memberPreferences(id);
+ if(action==='member_archive_set'||action==='member_news_set'){
+  if(input.confirmed!==true||typeof input.enabled!=='boolean')throw memberError('Подтверди изменение настройки.','MEMBER_PREF_INVALID');
+  if(action==='member_archive_set')await setArchivePreference(id,input.enabled);
+  else await db.run("INSERT INTO broadcast_subscribers(user_id,enabled,changed_at) VALUES(:uid,:enabled,:now) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,changed_at=excluded.changed_at WHERE broadcast_subscribers.enabled<>excluded.enabled",{':uid':id,':enabled':input.enabled?1:0,':now':Date.now()});
+  return memberPreferences(id);
+ }
+ if(action==='member_archive_delete'){
+  if(input.confirmed!==true)throw memberError('Подтверди запрос удаления.','MEMBER_PREF_INVALID');
+  return submitArchiveDeletion(id);
+ }
+ if(action==='member_support_send'){
+  const body=typeof input.text==='string'?input.text.trim():'';
+  if(input.confirmed!==true||!body||body.length>1500)throw memberError('Опиши проблему и подтверди отправку.','MEMBER_SUPPORT_INVALID');
+  const cfg=await kv.get('private:config',{consistent:true}),owner=adminIds(cfg)[0];
+  if(!owner)return {status:'unavailable'};
+  if(!await cache.add('payhelp:'+id,'1',{ttl:60}))return {status:'recent'};
+  try{const sent=await api.sendMessage({chat_id:owner,text:'🛟 Обращение из Mini App\nTelegram ID: '+id+'\n'+body});const msg=sent?.result||sent;if(!Number.isSafeInteger(msg?.message_id))return {status:'unknown'};return {status:'sent'};}
+  catch{return {status:'unknown'};}
+ }
  if(action==='member_referral'){
   if(!await registerReferral(id))throw memberError('Реферальный раздел недоступен.','MEMBER_REFERRAL_STORAGE');
   await reconcileReferralBonuses(id);
