@@ -7,7 +7,7 @@ import {balanceLines} from './balanceModel.js';
 import {applyWebGift} from './adminGiftModel.js';
 import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
-import {economyPolicy,studioAccess} from './economy.js';
+import {economyPolicy,studioAccess,publishedStyles} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
 import {qualityRows,normalizeAccount,reserveAccount,reserveBatchAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
 const key=id=>'account:v1:'+id;
@@ -106,7 +106,8 @@ export async function showBalance(id,mid){
 }
 export async function showHistory(id,mid){
  const a=await account(id);
- const rows=a.history.map((w,i)=>[btn((i+1)+'. '+(styles[w.style]?.name||'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:'')+' · '+new Date(w.at).toISOString().slice(0,10),'work:'+w.mid)]);
+ const definitions=await publishedStyles();
+ const rows=a.history.map((w,i)=>[btn((i+1)+'. '+(definitions[w.style]?.name||'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:'')+' · '+new Date(w.at).toISOString().slice(0,10),'work:'+w.mid)]);
  if(rows.length)rows.push([btn('🗑 Очистить историю','history_clear')]);
  rows.push([btn('👤 Профиль','profile')],homeRow());
  return screen(id,'🖼 Мои работы\n\n'+(a.history.length?'Последние '+a.history.length+' работ. Нажми, чтобы получить оригинальный PNG без новой генерации.':'История пока пуста. Новые работы появятся после успешной обработки.')+'\nХраним до '+HISTORY_LIMIT+' ссылок на файлы Telegram, не сами изображения.',rows,mid);
@@ -115,7 +116,8 @@ export async function resendWork(id,mid){
  const a=await account(id);
  const w=a.history.find(x=>x.mid===String(mid));
  if(!w)return send(id,'Работа не найдена в твоей истории.');
- try{return await api.sendDocument({chat_id:id,document:w.fileId,caption:'✨ '+(styles[w.style]?.name||'Нейромагия')+'\nОригинал из истории. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+w.mid}],...qualityRows(String(w.mid))]}});}
+ const definitions=await publishedStyles();
+ try{return await api.sendDocument({chat_id:id,document:w.fileId,caption:'✨ '+(definitions[w.style]?.name||'Нейромагия')+'\nОригинал из истории. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+w.mid}],...qualityRows(String(w.mid))]}});}
  catch{return send(id,'Файл недоступен в Telegram. Новый платный запрос не отправлен.');}
 }
 export async function clearHistory(id){await mutate(id,a=>({...a,history:[]}));return send(id,'История в боте очищена. Сообщения в Telegram и кратковременные настройки повтора не удалены.',[[btn('👤 Профиль','profile')]]);}
