@@ -52,18 +52,18 @@ export async function showWelcome(id){
   return api.sendMessage({chat_id:id,text:'🎁 Приветственные 5 генераций начислены один раз.\nБесплатные и подарочные на текущий момент: '+a.testCredits+'\nОграничения по дням нет.'+'\nНеиспользованные кредиты не сгорают.',reply_markup:{inline_keyboard:[[{text:'🖼 Создать портрет',callback_data:'create'}],[{text:'👤 Кабинет',callback_data:'profile'}]]}});
  }catch(e){const code=String(e?.type||e?.message||'UNKNOWN');console.warn('Welcome status failed',code.slice(0,100));return api.sendMessage({chat_id:id,text:'Не удалось подтвердить бонус. Попробуй /bonus ещё раз. Код: '+(/^[A-Z_]{1,60}$/.test(code)?code:'WELCOME_STORAGE')});}
 }
-export async function reserveGeneration(id,mid){
+export async function reserveGeneration(id,mid,price=1,exclusive=false){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
  const available=p.creditMode&&!admin?await paidBalance(id):0;
- await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available);return result.ok?result.account:welcome.ok?welcome.account:null;});
+ await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available,price,exclusive);return result.ok?result.account:welcome.ok?welcome.account:null;});
  return result;
 }
-export async function reserveBatchGeneration(id,mids){
+export async function reserveBatchGeneration(id,mids,price=1,exclusive=false){
  let result;const p=await economyPolicy(),admin=await isAdmin(id);
  const available=p.creditMode&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{
   const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};
-  result=reserveBatchAccount(welcome.account,mids,Date.now(),p.creditMode,admin,available);
+  result=reserveBatchAccount(welcome.account,mids,Date.now(),p.creditMode,admin,available,price,exclusive);
   return result.ok?result.account:welcome.ok?welcome.account:null;
  });
  return result;
