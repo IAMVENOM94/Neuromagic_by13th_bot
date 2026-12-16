@@ -433,7 +433,7 @@ $('settings-style-save').onclick=()=>confirmSetting('Сохранить твор
 $('settings-style-reset').onclick=()=>confirmSetting('Удалить творческое дополнение?',{section:'style',style:$('settings-style').value,extra:''});
 
 
-let labData=null,labPreview=null,labInput=null,labBusy=false,labSeq=0,styleEditId=null;
+let labData=null,labPreview=null,labInput=null,labBusy=false,labSeq=0,styleEditId=null,styleEditVersion=null;
 function renderStyleRegistry(x){
  const list=$('style-registry-list');list.replaceChildren();
  for(const row of x.collection||[]){
@@ -441,11 +441,11 @@ function renderStyleRegistry(x){
   const label=el('div','','registry-label');label.append(el('strong',row.name),el('p',row.id+' · '+(row.published?'Опубликован':'Не опубликован')+(row.hasDraft?' · Есть черновик':''),'detail'));
   const b=el('button','Изменить','secondary');b.type='button';b.onclick=()=>openStyleEditor(row.id);card.append(label,b);list.append(card);
  }
- if(styleEditId&&x.collection?.some(r=>r.id===styleEditId))openStyleEditor(styleEditId);
+ $('style-registry-count').textContent=(x.collection||[]).filter(r=>r.id.startsWith('st_')).length+' / '+x.styleNewLimit+' дополнительных стилей';
 }
 function openStyleEditor(id){
  const row=labData?.collection?.find(x=>x.id===id);
- styleEditId=id;
+ styleEditId=id;styleEditVersion=labData?.catalogVersion;
  $('style-editor').hidden=false;
  $('style-editor-title').textContent=row?'Редактирование стиля':'Новый стиль';
  $('style-editor-info').textContent=id+' · '+(row?.published?'В каталоге: '+row.publishedName:'Не опубликован');
@@ -454,7 +454,9 @@ function openStyleEditor(id){
 }
 function styleMutation(action,fields){
  if(!styleEditId||!labData||labBusy)return;
- labRequest(action,{id:styleEditId,expectedCatalogVersion:labData.catalogVersion,...fields},x=>{
+ if(styleEditVersion!==labData.catalogVersion){$('style-status').textContent='Каталог изменился. Открой стиль заново перед сохранением.';return;}
+ $('style-status').textContent='Сохраняем…';
+ labRequest(action,{id:styleEditId,expectedCatalogVersion:styleEditVersion,...fields},x=>{
   const id=styleEditId;renderLabState(x);
   if(x.collection?.some(row=>row.id===id))openStyleEditor(id);else{styleEditId=null;$('style-editor').hidden=true;}
   $('style-status').textContent=action==='lab_style_publish'?'Стиль опубликован.':action==='lab_style_discard'?'Черновик отменён.':'Черновик сохранён. Теперь можно протестировать или опубликовать.';
@@ -464,7 +466,7 @@ $('style-new').onclick=()=>{if(!labData||labBusy)return;let id;try{id='st_'+rand
 $('style-save').onclick=()=>{
  const name=$('style-name').value.trim(),description=$('style-description').value.trim(),prompt=$('style-prompt').value.trim();
  if(!name||name.length>60||description.length>400||!prompt||prompt.length>6000){$('style-status').textContent='Заполни название и промпт в пределах лимитов.';return;}
- styleMutation('lab_style_save',{name,description,prompt});
+ styleMutation('lab_style_save',{name,description,prompt,creating:!labData?.collection?.some(x=>x.id===styleEditId)});
 };
 $('style-test').onclick=()=>{
  if(!labData?.collection?.some(x=>x.id===styleEditId&&x.hasDraft))return;
@@ -519,7 +521,7 @@ function labRequest(action,params,done){
  labBusy=true;$('lab-status').textContent='Выполняется…';
  rpc('adminInsights',{action,...params},(e,x)=>{
   labBusy=false;
-  if(e||!x){$('lab-status').textContent='Операция не подтверждена. Обнови статус перед повтором.';return;}
+  if(e||!x){$('lab-status').textContent='Операция не подтверждена. Обнови статус перед повтором.';if(action.startsWith('lab_style_'))$('style-status').textContent='Изменение не подтверждено. Проверь поля и лимиты, обнови лабораторию и открой стиль заново.';return;}
   done(x);
  });
 }
