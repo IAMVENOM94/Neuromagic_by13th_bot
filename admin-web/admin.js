@@ -1385,16 +1385,16 @@ function loadMember(){
  });
 }
 
-let walletShop=null,walletChoice=null,walletRequest=null,walletBusy=false,walletOrder=null,walletPollTimer=null,walletPollCount=0;
+let walletShop=null,walletChoice=null,walletRequest=null,walletBusy=false,walletOrder=null,walletPollTimer=null,walletPollCount=0,walletUncertain=false;
 function walletMessage(text){$('wallet-status').textContent=text;}
 function walletStateLabel(state){return ({credited:'Начислено',pending:'Ожидает подтверждения',issued:'Счёт создан',expired:'Срок счёта истёк'})[state]||'Неизвестный статус';}
 function walletRender(){
  const root=$('wallet-packages');root.replaceChildren();
  if(!walletShop?.enabled)root.append(el('p','Продажи Stars сейчас недоступны.','detail'));
  for(const item of walletShop?.packages||[]){
-  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=walletBusy||memberBusy;
+  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=walletBusy||memberBusy||walletUncertain;
   b.append(el('strong',item.credits+' кредитов'),el('span',item.stars+' ⭐'),el('small',(item.stars/item.credits).toFixed(1)+' ⭐ за кредит'));
-  b.onclick=()=>{if(walletBusy||memberBusy)return;walletChoice=item;walletRequest=personalId();$('wallet-confirm-text').textContent=item.credits+' кредитов · '+item.stars+' ⭐';$('wallet-confirm').hidden=false;walletMessage('Проверь сумму перед оплатой.');};root.append(b);
+  b.onclick=()=>{if(walletBusy||memberBusy||walletUncertain)return;walletChoice=item;walletRequest=personalId();$('wallet-confirm-text').textContent=item.credits+' кредитов · '+item.stars+' ⭐';$('wallet-confirm').hidden=false;walletMessage('Проверь сумму перед оплатой.');};root.append(b);
  }
  const recent=$('wallet-recent');recent.replaceChildren();
  if(walletShop?.recent?.length)recent.append(el('h3','Последние счета Stars'));
@@ -1414,23 +1414,23 @@ async function checkWalletOrder(){
   const x=await studioRpc({action:'member_payment_status',order:walletOrder});
   const o=x.order;
   walletMessage(o.status==='credited'?'Оплата подтверждена! Начислено '+o.credits+' кредитов.':walletStateLabel(o.status)+'. Не оплачивай повторно, если звёзды списаны.');
-  if(o.status==='credited'){walletOrder=null;walletChoice=null;walletRequest=null;$('wallet-confirm').hidden=true;walletBusy=false;loadMember();return;}
-  if(['pending','issued'].includes(o.status)&&walletPollCount++<5)walletPollTimer=setTimeout(checkWalletOrder,5000);
+  if(o.status==='credited'){walletUncertain=false;walletOrder=null;walletChoice=null;walletRequest=null;$('wallet-confirm').hidden=true;walletBusy=false;loadMember();return;}
+  if(o.status==='expired'){walletUncertain=false;walletOrder=null;walletRender();}else if(['pending','issued'].includes(o.status)&&walletPollCount++<5)walletPollTimer=setTimeout(checkWalletOrder,5000);
  }catch{walletMessage('Статус платежа пока неизвестен. Проверь позже, не оплачивай повторно.');}
  finally{walletBusy=false;}
 }
 async function walletPay(){
- if(walletBusy||memberBusy||!walletChoice||!walletRequest)return;
+ if(walletBusy||memberBusy||walletUncertain||!walletChoice||!walletRequest)return;
  if(typeof tg?.openInvoice!=='function'){walletMessage('Обнови Telegram для оплаты внутри приложения.');return;}
  walletBusy=true;$('wallet-pay').disabled=true;walletMessage('Создаём защищённый счёт…');
  try{
   const x=await studioRpc({action:'member_payment_invoice',confirmed:true,request:walletRequest,packageId:walletChoice.id,tariffVersion:walletShop.tariffVersion,credits:walletChoice.credits,stars:walletChoice.stars});
   walletOrder=x.order.id;walletPollCount=0;
-  if(!x.link){walletBusy=false;checkWalletOrder();return;}
+  if(!x.link){walletUncertain=true;walletBusy=false;walletRender();checkWalletOrder();return;}
   if(!/^https:\/\/t\.me\/(?:\$|invoice\/)[A-Za-z0-9_-]+$/.test(x.link))throw Error('PAY_LINK');
   $('wallet-confirm').hidden=true;
   tg.openInvoice(x.link,status=>{
-   walletBusy=false;$('wallet-pay').disabled=false;
+   walletBusy=false;walletUncertain=status!=='cancelled'&&status!=='failed';$('wallet-pay').disabled=false;walletRender();
    walletMessage(status==='cancelled'?'Оплата отменена. Проверяем состояние счёта.':'Проверяем подтверждение платежа…');
    checkWalletOrder();
   });
