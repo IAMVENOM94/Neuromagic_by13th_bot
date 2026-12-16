@@ -1,3 +1,4 @@
+import {visibleStyle} from './styles.js';
 import {styles} from './styles.js';
 import {balanceLines} from './balanceModel.js';
 import {paidBalance} from './wallet.js';
@@ -22,13 +23,13 @@ export async function publicMenu(id,mid){
 }
 export async function publicStyles(id,mid){
  const definitions=await publishedStyles();
- const rows=Object.keys(definitions).filter(key=>key!=='custom'&&styleInfo(key,definitions)).map(key=>[btn(definitions[key].name,'style_info:'+key)]);
+ const rows=Object.keys(definitions).filter(key=>key!=='custom'&&visibleStyle(key,definitions)&&styleInfo(key,definitions)).map(key=>[btn(definitions[key].name,'style_info:'+key)]);
  rows.push(homeRow());
  return screen(id,section('✧  КОЛЛЕКЦИИ','Авторские направления обработки.\n\nВыбери образ, чтобы узнать его особенности. Свой запрос доступен отдельно в разделе «Работа с фото».\n\nКаждый портрет: индивидуальные уточнения, три степени интенсивности, формат 9:16 и оригинал PNG.'),rows,mid);
 }
 export async function publicStyleInfo(id,key,mid){
  const definitions=await publishedStyles(),info=styleInfo(key,definitions);
- if(!info||!Object.hasOwn(definitions,key))return publicStyles(id,mid);
+ if(!info||!visibleStyle(key,definitions))return publicStyles(id,mid);
  const rows=[];
  if(await allowed(id))rows.push([btn('🖼 Работа с фото','create')]);
  rows.push([btn('💎 Тарифы','shop')],[btn('‹ Все коллекции','styles')],homeRow());
