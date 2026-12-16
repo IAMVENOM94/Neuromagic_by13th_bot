@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=batch1');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=registry1');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,7 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=batch1/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=registry1/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
@@ -167,4 +167,15 @@ test('member batch action uses fixed bot handoff and published Mini App entry',(
  assert.equal(memberMenuAction('batch').callback,'photo_batch');
  const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.match(html,/id="member-batch"/);assert.match(js,/\['member-batch','batch'\]/);
+});
+
+test('registry mutation stays behind owner-only laboratory endpoint and catalog reads published names only',()=>{
+ const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8'),economy=readFileSync(new URL('./tgcloud/lib/economy.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const lab=ops.slice(ops.indexOf('export async function adminLab'));
+ assert.ok(lab.indexOf('await requireAdmin(ctx)')<lab.indexOf('await saveStyleRegistry(id,input)'));
+ assert.match(economy,/await kv.set\(STYLE_REGISTRY_KEY\+':previous',before\)/);
+ assert.match(data,/catalog:await memberCatalog\(definitions\)/);
+ assert.match(data,/Object.keys\(definitions\).filter\(id=>id!=='custom'\)/);
+ const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="style-manager"/);assert.match(html,/id="style-publish"/);
 });
