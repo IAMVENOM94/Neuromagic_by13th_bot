@@ -529,6 +529,7 @@ export function patchStyleRegistry(raw,input){
  if(!authorStyleId(id)||!Number.isSafeInteger(input.expectedCatalogVersion)||input.expectedCatalogVersion!==registry.version||registry.version>=Number.MAX_SAFE_INTEGER)throw Error('STYLE_STALE');
  const row=registry.entries[id]||{draft:null,live:null};
  if(input.action==='lab_style_save'){
+  if(input.creating===true&&(!validManagedStyleId(id)||Object.hasOwn(registry.entries,id)))throw Error('STYLE_STALE');
   if(!Object.hasOwn(registry.entries,id)&&validManagedStyleId(id)&&Object.keys(registry.entries).filter(validManagedStyleId).length>=STYLE_NEW_LIMIT)throw Error('STYLE_LIMIT');
   registry.entries[id]={...row,draft:styleFields(input)};
  }else if(input.action==='lab_style_publish'){
