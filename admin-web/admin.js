@@ -433,7 +433,46 @@ $('settings-style-save').onclick=()=>confirmSetting('Сохранить твор
 $('settings-style-reset').onclick=()=>confirmSetting('Удалить творческое дополнение?',{section:'style',style:$('settings-style').value,extra:''});
 
 
-let labData=null,labPreview=null,labInput=null,labBusy=false,labSeq=0;
+let labData=null,labPreview=null,labInput=null,labBusy=false,labSeq=0,styleEditId=null;
+function renderStyleRegistry(x){
+ const list=$('style-registry-list');list.replaceChildren();
+ for(const row of x.collection||[]){
+  const card=el('div','','registry-row');
+  const label=el('div','','registry-label');label.append(el('strong',row.name),el('p',row.id+' · '+(row.published?'Опубликован':'Не опубликован')+(row.hasDraft?' · Есть черновик':''),'detail'));
+  const b=el('button','Изменить','secondary');b.type='button';b.onclick=()=>openStyleEditor(row.id);card.append(label,b);list.append(card);
+ }
+ if(styleEditId&&x.collection?.some(r=>r.id===styleEditId))openStyleEditor(styleEditId);
+}
+function openStyleEditor(id){
+ const row=labData?.collection?.find(x=>x.id===id);
+ styleEditId=id;
+ $('style-editor').hidden=false;
+ $('style-editor-title').textContent=row?'Редактирование стиля':'Новый стиль';
+ $('style-editor-info').textContent=id+' · '+(row?.published?'В каталоге: '+row.publishedName:'Не опубликован');
+ $('style-name').value=row?.name||'';$('style-description').value=row?.description||'';$('style-prompt').value=row?.prompt||'';
+ for(const key of ['style-test','style-publish','style-discard'])$(key).disabled=!row?.hasDraft;
+}
+function styleMutation(action,fields){
+ if(!styleEditId||!labData||labBusy)return;
+ labRequest(action,{id:styleEditId,expectedCatalogVersion:labData.catalogVersion,...fields},x=>{
+  const id=styleEditId;renderLabState(x);
+  if(x.collection?.some(row=>row.id===id))openStyleEditor(id);else{styleEditId=null;$('style-editor').hidden=true;}
+  $('style-status').textContent=action==='lab_style_publish'?'Стиль опубликован.':action==='lab_style_discard'?'Черновик отменён.':'Черновик сохранён. Теперь можно протестировать или опубликовать.';
+ });
+}
+$('style-new').onclick=()=>{if(!labData||labBusy)return;let id;try{id='st_'+randomId().slice(0,8);}catch{return;}openStyleEditor(id);$('style-editor').scrollIntoView({block:'start',behavior:'smooth'});};
+$('style-save').onclick=()=>{
+ const name=$('style-name').value.trim(),description=$('style-description').value.trim(),prompt=$('style-prompt').value.trim();
+ if(!name||name.length>60||description.length>400||!prompt||prompt.length>6000){$('style-status').textContent='Заполни название и промпт в пределах лимитов.';return;}
+ styleMutation('lab_style_save',{name,description,prompt});
+};
+$('style-test').onclick=()=>{
+ if(!labData?.collection?.some(x=>x.id===styleEditId&&x.hasDraft))return;
+ $('lab-style').value=styleEditId;labStyleChanged();$('lab-catalog-draft').checked=true;$('lab-compare-style').checked=true;invalidateLabPreview();$('lab-style').scrollIntoView({block:'center',behavior:'smooth'});$('style-status').textContent='Выбран сохранённый черновик. Создай предпросмотр A/B.';
+};
+function confirmStyle(text,run){if(typeof tg?.showConfirm==='function')tg.showConfirm(text,ok=>{if(ok)run();});else if(window.confirm(text))run();}
+$('style-publish').onclick=()=>confirmStyle('Опубликовать сохранённый черновик для всех пользователей? Несохранённые правки формы не публикуются.',()=>styleMutation('lab_style_publish',{confirmed:true}));
+$('style-discard').onclick=()=>confirmStyle('Отменить сохранённый черновик? Опубликованный вариант останется прежним.',()=>styleMutation('lab_style_discard',{confirmed:true}));
 function labSelect(id,items,preferred){
  const e=$(id);e.replaceChildren();for(const item of items){const o=el('option',item.name);o.value=item.id;e.append(o);}
  if(items.some(x=>x.id===preferred))e.value=preferred;
@@ -444,10 +483,12 @@ function invalidateLabPreview(){
 function labStyleChanged(){
  const style=labData?.styles.find(x=>x.id===$('lab-style').value);if(!style)return;
  labSelect('lab-preset',style.presets.length?style.presets:[{id:'',name:'Без пресета'}],'auto');
- $('lab-extra').value=style.extra;invalidateLabPreview();
+ $('lab-extra').value=style.extra;$('lab-catalog-draft').checked=!style.published;$('lab-catalog-draft').disabled=!style.hasDraft||!style.published;invalidateLabPreview();
 }
 function renderLabState(x){
- const first=!labData;labData=x;
+ const first=!labData,changed=!first&&labData.catalogVersion!==x.catalogVersion,selected=$('lab-style').value;labData=x;
+ renderStyleRegistry(x);
+ if(changed){labSelect('lab-style',x.styles,selected);labStyleChanged();}
  $('lab-source').textContent=x.source?'Исходник: сообщение '+x.source.messageId+' · '+new Date(x.source.at).toLocaleTimeString('ru-RU'):'Исходник не выбран. Пришли фото с подписью /lab_photo.';
  $('lab-budget').textContent=(x.paused?'⏸ Студия на паузе. ':'')+'Осталось тестовых запусков сегодня: '+x.remaining;
  if(first){
@@ -455,7 +496,7 @@ function renderLabState(x){
   $('lab-model-a').value=x.activeModel;$('lab-model-b').value=x.activeModel;labStyleChanged();
  }
  renderLabSession(x.session);
- $('lab-prepare').disabled=!(labPreview&&x.source&&(!x.session||x.session.canPrepare)&&labPreview.version===x.version);
+ $('lab-prepare').disabled=!(labPreview&&x.source&&(!x.session||x.session.canPrepare)&&labPreview.version===x.version&&labPreview.catalogVersion===x.catalogVersion);
 }
 function loadLab(){
  if(!data||labBusy)return;
@@ -467,10 +508,10 @@ function loadLab(){
  });
 }
 function labForm(){
- return {style:$('lab-style').value,preset:$('lab-preset').value,intensity:$('lab-intensity').value,details:$('lab-details').value,extra:$('lab-extra').value,compareStyle:$('lab-compare-style').checked,modelA:$('lab-model-a').value.trim(),modelB:$('lab-model-b').value.trim()};
+ return {style:$('lab-style').value,catalogDraft:$('lab-catalog-draft').checked,preset:$('lab-preset').value,intensity:$('lab-intensity').value,details:$('lab-details').value,extra:$('lab-extra').value,compareStyle:$('lab-compare-style').checked,modelA:$('lab-model-a').value.trim(),modelB:$('lab-model-b').value.trim()};
 }
 function showLabPreview(p){
- $('lab-preview-info').textContent=p.size+' · '+p.quality+' · '+(p.samePrompt?'Одинаковый промпт для A/B':'Разные творческие дополнения')+' · версия '+p.version;
+ $('lab-preview-info').textContent=p.size+' · '+p.quality+' · '+(p.samePrompt?'Одинаковый промпт для A/B':p.catalogDraft?'Сравнение базового промпта':'Разные творческие дополнения')+' · версия '+p.version;
  $('lab-prompt-a').textContent=p.promptA;$('lab-prompt-b').textContent=p.promptB;
 }
 function labRequest(action,params,done){
@@ -484,14 +525,14 @@ function labRequest(action,params,done){
 }
 $('lab-refresh').onclick=loadLab;
 $('lab-style').onchange=labStyleChanged;
-for(const id of ['lab-preset','lab-intensity','lab-details','lab-extra','lab-compare-style','lab-model-a','lab-model-b'])$(id).addEventListener('input',invalidateLabPreview);
+for(const id of ['lab-catalog-draft','lab-preset','lab-intensity','lab-details','lab-extra','lab-compare-style','lab-model-a','lab-model-b'])$(id).addEventListener('input',invalidateLabPreview);
 $('lab-preview').onclick=()=>{
  const form=labForm();
  if(![form.modelA,form.modelB].every(x=>/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(x))){$('lab-status').textContent='Укажи корректные ID моделей.';return;}
  labRequest('lab_preview',form,x=>{
   if(JSON.stringify(form)!==JSON.stringify(labForm())){invalidateLabPreview();return;}
   labPreview=x;labInput=form;showLabPreview(x);
-  $('lab-prepare').disabled=!(labData?.source&&(!labData.session||labData.session.canPrepare)&&x.version===labData.version);
+  $('lab-prepare').disabled=!(labData?.source&&(!labData.session||labData.session.canPrepare)&&x.version===labData.version&&x.catalogVersion===labData.catalogVersion);
   $('lab-status').textContent='Предпросмотр готов. Платных запросов не было.';
  });
 };
@@ -504,7 +545,7 @@ for(const slot of ['a','b'])$('lab-check-'+slot).onclick=()=>{
 };
 $('lab-prepare').onclick=()=>{
  if(!labPreview||!labInput||!labData?.source)return;
- labRequest('lab_prepare',{...labInput,session:randomId(),sourceMessage:labData.source.messageId,expectedVersion:labPreview.version},x=>{
+ labRequest('lab_prepare',{...labInput,session:randomId(),sourceMessage:labData.source.messageId,expectedVersion:labPreview.version,expectedCatalogVersion:labPreview.catalogVersion},x=>{
   labData.session=x;renderLabSession(x);$('lab-prepare').disabled=true;$('lab-status').textContent='Эксперимент зафиксирован. Ни одна генерация не запущена.';
  });
 };
