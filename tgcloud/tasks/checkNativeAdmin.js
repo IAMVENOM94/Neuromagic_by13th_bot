@@ -43,7 +43,7 @@ export default async function(input={}){
  const batchSchema=await db.get('SELECT count(*) AS n FROM batch_inputs WHERE user_id=:uid',{':uid':ids[0]});
  if(!Number.isSafeInteger(batchSchema?.n))throw Error('BATCH_SCHEMA_INVALID');
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
- if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||member.catalog?.length!==7||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
+ if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||(!Array.isArray(member.catalog)||member.catalog.length<7||member.catalog.length>19)||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
  for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
  let previewProbe={checked:0,available:0,chunked:0,archive:0,telegramPreview:0,telegramOriginal:0};
  for(const work of [...member.history.filter(w=>!w.previewAvailable).slice(0,1),...member.history.filter(w=>w.previewAvailable).slice(0,1)]){
@@ -60,7 +60,7 @@ export default async function(input={}){
  const settings=await readStudioSettings({},ctx);
  if(settings.tariffs.length!==4||settings.styles.length!==7||typeof settings.effectiveModel!=='string')throw Error('ADMIN_SETTINGS_INVALID');
  const lab=await adminLab({action:'lab_state'},ctx),preview=await adminLab({action:'lab_preview',style:'magic',preset:'auto',intensity:'medium',details:'',extra:'',compareStyle:false,modelA:settings.effectiveModel,modelB:settings.effectiveModel},ctx);
- if(!Array.isArray(lab.styles)||lab.styles.length!==8||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
+ if(!Array.isArray(lab.styles)||lab.styles.length<8||lab.styles.length>20||!Array.isArray(lab.collection)||!Number.isSafeInteger(lab.catalogVersion)||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
  const quality=await adminQuality({action:'quality_list',filter:'open'},ctx);
  if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count)||!quality.automatic||!Number.isSafeInteger(quality.automatic.settings.limit)||!Array.isArray(quality.automatic.rows))throw Error('ADMIN_QUALITY_INVALID');
  const notice=await adminNotices({action:'notice_list'},ctx),scheduler=await runAdminNotices({dryRun:true});
@@ -71,5 +71,5 @@ export default async function(input={}){
  if(!Array.isArray(backups.rows)||!Number.isSafeInteger(backups.count)||backups.currentVersion!==settings.version)throw Error('ADMIN_BACKUPS_INVALID');
  // Test denial and read paths only: never pause the production studio during deploy.
  // Never log individual user IDs, names, balances or credentials.
- return {batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ return {styleRegistryReady:true,styleRegistryVersion:lab.catalogVersion,styleCollectionCount:lab.collection.length,batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsReady:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
 }
