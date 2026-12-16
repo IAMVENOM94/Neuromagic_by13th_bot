@@ -103,12 +103,12 @@ jobs:
         run: |
           test -n "$TGCLOUD_TOKEN"
           host="https://app9066784995.tgcloud.ai"
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/?v=studio2" -o /tmp/nm-admin.html
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/?v=wallet1" -o /tmp/nm-admin.html
           grep -q 'Панель администратора' /tmp/nm-admin.html
           grep -q 'id="quality-auto-panel"' /tmp/nm-admin.html
           grep -q 'id="quality-auto-refunds"' /tmp/nm-admin.html
           grep -q 'id="member-cabinet"' /tmp/nm-admin.html
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js?v=studio2" -o /tmp/nm-admin.js
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.js?v=wallet1" -o /tmp/nm-admin.js
           grep -q 'quality_auto_save' /tmp/nm-admin.js
           grep -q 'member_profile' /tmp/nm-admin.js
           grep -q 'member_preview' /tmp/nm-admin.js
@@ -120,6 +120,8 @@ jobs:
           grep -q 'id="studio-file"' /tmp/nm-admin.html
           grep -q 'id="studio-create-portrait"' /tmp/nm-admin.html
           grep -q 'member_studio_start' /tmp/nm-admin.js
+          grep -q 'member_payment_invoice' /tmp/nm-admin.js
+          grep -q 'id="wallet-packages"' /tmp/nm-admin.html
           grep -q 'studioModeSet(b.dataset.studioMode)' /tmp/nm-admin.js
           grep -q 'id="style-manager"' /tmp/nm-admin.html
           grep -q 'id="style-variants"' /tmp/nm-admin.html
@@ -129,9 +131,9 @@ jobs:
           grep -q 'lab_style_cover' /tmp/nm-admin.js
           grep -q 'lab_style_publish' /tmp/nm-admin.js
           grep -q 'member_personal_create' /tmp/nm-admin.js
-          grep -q 'admin.js?v=studio2' /tmp/nm-admin.html
+          grep -q 'admin.js?v=wallet1' /tmp/nm-admin.html
           grep -q 'loadPrivatePreview' /tmp/nm-admin.js
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=studio2" -o /tmp/nm-admin.css
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=wallet1" -o /tmp/nm-admin.css
           grep -q 'portrait-action' /tmp/nm-admin.css
           grep -q 'studio-nav' /tmp/nm-admin.css
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
