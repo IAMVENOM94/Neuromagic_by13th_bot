@@ -49,7 +49,9 @@ import {hasStudioAccess} from './launchModel.js';
 import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
 import {balanceSummary} from './balanceModel.js';
-import {styles,getPreset} from './styles.js';
+import {styles,getPreset,presetList} from './styles.js';
+import {styleInfo} from './uiModel.js';
+import {CATALOG_STYLES,catalogChoice} from './photoFlow.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -75,7 +77,8 @@ export async function readMemberCabinet(input,ctx){
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- history:memberHistory(a).map(w=>({mid:w.mid,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
+ catalog:await memberCatalog(),catalogOwner:admin,
+ history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 export async function memberCabinetAction(input,ctx){
@@ -85,6 +88,10 @@ export async function memberCabinetAction(input,ctx){
  if(action==='member_work'){
   work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
   if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ }else if(action==='member_catalog_choose'){
+  const choice=catalogChoice(input.style,input.preset);
+  if(!choice)throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
+  menu={text:'✦ '+styles[choice.style].name+' · '+getPreset(choice.style,choice.preset)[1],callback:'catalog:'+choice.style+':'+choice.preset};
  }else if(action==='member_menu'){
   menu=memberMenuAction(input.menu);
   if(!menu)throw memberError('Неизвестный раздел.','MEMBER_ACTION_INVALID');
@@ -106,6 +113,9 @@ export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ return readOwnedPreview(id,work);
+}
+async function readOwnedPreview(id,work){
  const lock='member:web:preview:'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
@@ -124,4 +134,46 @@ export async function readMemberPreview(input,ctx){
   return {available:true,mime,base64:encodeBase64(bytes)};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
+}
+
+const catalogKey=style=>'catalog:sample:v1:'+style;
+const qualityMidSafe=mid=>typeof mid==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(mid);
+async function catalogRecord(style){
+ const item=await kv.get(catalogKey(style),{consistent:true});
+ if(!Number.isSafeInteger(item?.owner)||!qualityMidSafe(item?.mid))return null;
+ return item;
+}
+async function catalogWork(style){
+ const item=await catalogRecord(style);
+ if(!item)return null;
+ const cfg=await kv.get('private:config',{consistent:true});
+ if(!adminIds(cfg).includes(item.owner))return null;
+ const work=memberWork(await kv.get('account:v1:'+item.owner,{consistent:true}),item.mid);
+ return work?.style===style?work:null;
+}
+async function memberCatalog(){
+ return Promise.all(CATALOG_STYLES.map(async style=>({
+  id:style,title:styleInfo(style).title,description:styleInfo(style).description,
+  presets:presetList(style).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
+ })));
+}
+export async function readCatalogPreview(input,ctx){
+ const {id}=await requireMember(ctx);
+ if(!CATALOG_STYLES.includes(input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
+ const work=await catalogWork(input.style);
+ return work?readOwnedPreview(id,work):{available:false};
+}
+export async function manageCatalogSample(input,ctx){
+ const {id,admin}=await requireMember(ctx);
+ if(!admin||input?.confirmed!==true||!CATALOG_STYLES.includes(input.style))throw memberError('Действие недоступно.','MEMBER_DENIED');
+ if(input.action==='member_catalog_remove'){
+  await kv.delete(catalogKey(input.style));
+  await auditAction(id,'catalog_sample_remove',input.style);
+ }else if(input.action==='member_catalog_publish'){
+  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+  if(!work||work.style!==input.style)throw memberError('Выбери свою работу в этом стиле.','MEMBER_WORK_NOT_FOUND');
+  await kv.set(catalogKey(input.style),{owner:id,mid:work.mid});
+  await auditAction(id,'catalog_sample_publish',input.style);
+ }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+ return {catalog:await memberCatalog()};
 }
