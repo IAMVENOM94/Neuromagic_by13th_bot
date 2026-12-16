@@ -3,7 +3,7 @@ import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel,beginBatchIntake,clearBatchIntake } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel,clearBatchIntake } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark,startBatch } from '../lib/generation.js';
@@ -13,7 +13,7 @@ import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMen
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
 import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft,batchDraft,validBatchId,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR} from '../lib/photoFlow.js';
-import {showPhotoDraft} from '../lib/photoFlowUi.js';
+import {showPhotoDraft,beginBatchIntake} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
 import {showWallet} from '../lib/wallet.js';
