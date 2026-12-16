@@ -1037,6 +1037,7 @@ function renderPersonalStyles(){
  memberButtons(memberBusy);
 }
 function initPersonal(){
+ $('personal-jump').onclick=()=>$('personal-styles').scrollIntoView({block:'start',behavior:'smooth'});
  $('personal-prompt').oninput=()=>$('personal-count').textContent=$('personal-prompt').value.length+' / 500';
  $('personal-cancel').onclick=clearPersonalForm;
  $('personal-save').onclick=()=>{
