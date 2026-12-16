@@ -43,10 +43,10 @@ export default async function(input={}){
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
  if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||member.catalog?.length!==7)throw Error('MEMBER_CABINET_INVALID');
  for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
- let previewProbe={checked:0,available:0,chunked:0};
+ let previewProbe={checked:0,available:0,chunked:0,archive:0,telegramPreview:0,telegramOriginal:0};
  for(const work of [...member.history.filter(w=>!w.previewAvailable).slice(0,1),...member.history.filter(w=>w.previewAvailable).slice(0,1)]){
   previewProbe.checked++;
-  try{const p=await readMemberPreview({mid:work.mid,offset:0},ctx);if(p.available&&typeof p.base64==='string'&&p.base64.length){previewProbe.available++;if(p.nextOffset!=null)previewProbe.chunked++;}}catch{}
+  try{const p=await readMemberPreview({mid:work.mid,offset:0},ctx);if(p.available&&typeof p.base64==='string'&&p.base64.length){previewProbe.available++;if(p.nextOffset!=null)previewProbe.chunked++;if(p.source==='archive_preview')previewProbe.archive++;if(p.source==='telegram_preview')previewProbe.telegramPreview++;if(p.source==='telegram_original')previewProbe.telegramOriginal++;}}catch{}
  }
  const campaigns=await readCampaigns({},ctx),metrics=await readMetrics({days:7},ctx);
  if(!Array.isArray(campaigns.promos)||!Array.isArray(metrics.rows)||!Number.isSafeInteger(campaigns.audience))throw Error('ADMIN_CAMPAIGNS_INVALID');
