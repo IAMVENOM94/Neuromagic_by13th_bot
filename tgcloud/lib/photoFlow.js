@@ -71,3 +71,28 @@ export function personalWaitingDraft(row,callbackId){
  if(!validPersonalStyleId(row.id)||typeof callbackId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(callbackId))throw Error('PERSONAL_STYLE_INVALID');
  return {...waitingDraft('custom',callbackId),personalStyleId:row.id,personalStyleName:fields.name,personalPrompt:fields.prompt};
 }
+
+export const BATCH_MAX=5;
+export function validBatchId(id){return typeof id==='string'&&/^batch_[A-Za-z0-9]{1,32}$/.test(id);}
+export function batchPhoto(row){
+ if(!row||!/^\d{1,16}$/.test(String(row.mid))||typeof row.fileId!=='string'||!row.fileId||row.fileId.length>1024||!['image/jpeg','image/png','image/webp'].includes(row.mime))return null;
+ return {mid:String(row.mid),fileId:row.fileId,mime:row.mime};
+}
+export function batchItems(rows){
+ if(!Array.isArray(rows)||rows.length<2||rows.length>BATCH_MAX)return null;
+ const items=rows.map(batchPhoto);
+ if(items.some(x=>!x)||new Set(items.map(x=>x.mid)).size!==items.length)return null;
+ return items;
+}
+export function batchDraft(parent,rows){
+ const items=batchItems(rows);
+ if(!validBatchId(parent)||!items)throw Error('BATCH_INVALID');
+ return {...newPhotoDraft({messageId:parent,fileId:items[0].fileId,mime:items[0].mime}),batchItems:items};
+}
+export const BATCH_INPUT_LIST="SELECT mid,file_id AS fileId,mime FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch ORDER BY CAST(mid AS INTEGER) LIMIT 5";
+export const BATCH_INPUT_ADD=`INSERT INTO batch_inputs(id,user_id,batch_id,mid,file_id,mime,created_at)
+SELECT :uid||':'||:batch||':'||:mid,:uid,:batch,:mid,:file,:mime,:now
+WHERE (SELECT count(*) FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch)<5
+ON CONFLICT(id) DO NOTHING`;
+export const BATCH_INPUT_CLEAR="DELETE FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch";
+export const BATCH_INPUT_PRUNE="DELETE FROM batch_inputs WHERE user_id=:uid AND created_at<:before";
