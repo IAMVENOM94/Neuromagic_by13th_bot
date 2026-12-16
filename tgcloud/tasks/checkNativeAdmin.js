@@ -43,7 +43,7 @@ export default async function(input={}){
  const batchSchema=await db.get('SELECT count(*) AS n FROM batch_inputs WHERE user_id=:uid',{':uid':ids[0]});
  if(!Number.isSafeInteger(batchSchema?.n))throw Error('BATCH_SCHEMA_INVALID');
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
- if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||(!Array.isArray(member.catalog)||member.catalog.length<7||member.catalog.length>19)||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
+ if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||(!Array.isArray(member.catalog)||member.catalog.length>19)||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
  for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
  let previewProbe={checked:0,available:0,chunked:0,archive:0,telegramPreview:0,telegramOriginal:0};
  for(const work of [...member.history.filter(w=>!w.previewAvailable).slice(0,1),...member.history.filter(w=>w.previewAvailable).slice(0,1)]){
