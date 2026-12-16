@@ -1,3 +1,4 @@
+import {publishedStyles} from './economy.js';
 import {db,kv,cache,api,fetch,EndpointError} from 'sdk';
 import {adminIds,normalizeAccount,qualityRows} from './accountModel.js';
 import {policy} from './economyModel.js';
@@ -72,13 +73,13 @@ export async function readMemberCabinet(input,ctx){
   cache.get('busy:'+id),cache.get('lastjob:'+id)
  ]);
  if(!Number.isSafeInteger(paid?.balance)||paid.balance<0)throw memberError('Баланс временно недоступен.','MEMBER_BALANCE');
- const a=normalizeAccount(raw),u=ctx.initData.user;
+ const a=normalizeAccount(raw),u=ctx.initData.user,definitions=await publishedStyles();
  const lastId=active||last;
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- catalog:await memberCatalog(),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
+ catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
+ history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 export async function memberCabinetAction(input,ctx){
@@ -94,9 +95,9 @@ export async function memberCabinetAction(input,ctx){
   if(!row)throw memberError('Стиль не найден.','MEMBER_ACTION_INVALID');
   menu={text:'✦ '+row.name,callback:'personal:'+row.id};
  }else if(action==='member_catalog_choose'){
-  const choice=catalogChoice(input.style,input.preset);
+  const definitions=await publishedStyles(),choice=catalogChoice(input.style,input.preset,definitions);
   if(!choice)throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
-  menu={text:'✦ '+styles[choice.style].name+' · '+getPreset(choice.style,choice.preset)[1],callback:'catalog:'+choice.style+':'+choice.preset};
+  menu={text:'✦ '+definitions[choice.style].name+' · '+getPreset(choice.style,choice.preset,definitions)[1],callback:'catalog:'+choice.style+':'+choice.preset};
  }else if(action==='member_menu'){
   menu=memberMenuAction(input.menu);
   if(!menu)throw memberError('Неизвестный раздел.','MEMBER_ACTION_INVALID');
@@ -228,21 +229,22 @@ async function catalogWork(style){
  const work=memberWork(await kv.get('account:v1:'+item.owner,{consistent:true}),item.mid);
  return work?.style===style?{...work,ownerId:item.owner}:null;
 }
-async function memberCatalog(){
- return Promise.all(CATALOG_STYLES.map(async style=>({
-  id:style,title:styleInfo(style).title,description:styleInfo(style).description,
-  presets:presetList(style).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
+async function memberCatalog(definitions){
+ definitions=definitions||await publishedStyles();
+ return Promise.all(Object.keys(definitions).filter(id=>id!=='custom').map(async style=>({
+  id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,
+  presets:presetList(style,definitions).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
  })));
 }
 export async function readCatalogPreview(input,ctx){
  const {id}=await requireMember(ctx);
- if(!CATALOG_STYLES.includes(input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
+ if(input?.style==='custom'||!Object.hasOwn(await publishedStyles(),input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
  const work=await catalogWork(input.style);
  return work?readOwnedPreview(id,work,'catalog',work.ownerId,input.offset??0):{available:false};
 }
 export async function manageCatalogSample(input,ctx){
  const {id,admin}=await requireMember(ctx);
- if(!admin||input?.confirmed!==true||!CATALOG_STYLES.includes(input.style))throw memberError('Действие недоступно.','MEMBER_DENIED');
+ if(!admin||input?.confirmed!==true||(input.style==='custom'||!Object.hasOwn(await publishedStyles(),input.style)))throw memberError('Действие недоступно.','MEMBER_DENIED');
  if(input.action==='member_catalog_remove'){
   await kv.delete(catalogKey(input.style));
   await auditAction(id,'catalog_sample_remove',input.style);
