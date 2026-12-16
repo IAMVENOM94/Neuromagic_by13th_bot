@@ -584,13 +584,17 @@ function loadQuality(page=qualityPage){
   if(e||!x){$('quality-status').textContent='Отзывы недоступны.';return;}
   qualityPage=x.page;renderQualityAuto(x.automatic);
   $('quality-summary').replaceChildren(logLine('Средняя оценка: '+(x.stats.average==null?'нет оценок':Number(x.stats.average).toFixed(2)+' / 5'),number(x.stats.ratings)+' оценок · '+number(x.stats.low||0)+' оценок 1–2'));
+  if(x.compensation)$('quality-summary').append(logLine('Автовозвраты: '+number(x.compensation.credits)+' генераций',number(x.compensation.count)+' подтверждённых операций за всё время'));
+  $('quality-auto-refunds').replaceChildren();
+  for(const r of x.compensationRecent||[])$('quality-auto-refunds').append(logLine('Автовозврат +1 · задача '+r.reference,new Date(r.created_at).toLocaleString('ru-RU')));
+  if(!(x.compensationRecent||[]).length)$('quality-auto-refunds').append(el('p','Автовозвратов пока нет.','detail'));
   $('quality-styles').replaceChildren();
   for(const s of x.styles)$('quality-styles').append(logLine(s.style,Number(s.average).toFixed(2)+' / 5 · '+s.ratings+' оценок'));
   $('quality-cases').replaceChildren();
   for(const r of x.rows){
    const card=el('section','','ops-line');card.append(el('strong',qualityReasons[r.reason]||r.reason),el('p','ID '+r.user_id+' · задача '+r.mid+' · '+r.style+' · '+new Date(r.created_at).toLocaleString('ru-RU'),'detail'),el('p',r.rating?'Оценка: '+r.rating+' / 5':'Без оценки','detail'));
    if(r.comment)card.append(el('p',r.comment));
-   card.append(el('p',r.effective_status==='compensated'?'Компенсация начислена':r.effective_status==='closed'?'Закрыто без компенсации':'На рассмотрении','detail'));
+   card.append(el('p',r.effective_status==='compensated'?(r.compensation_source==='automatic_technical'?'Автоматический возврат за технический сбой':'Компенсация начислена'):r.effective_status==='closed'?'Закрыто без компенсации':'На рассмотрении','detail'));
    if(r.effective_status==='open')for(const [label,decision] of [['🎁 Компенсировать 1 генерацию','compensate'],['Закрыть без компенсации','close']]){
     if(!can(decision==='close'?'quality_close':'quality_compensate'))continue;
     const b=el('button',label,decision==='close'?'secondary':'');b.type='button';b.onclick=()=>resolveQuality(r,decision);card.append(b);
