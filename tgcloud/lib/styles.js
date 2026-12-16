@@ -448,7 +448,7 @@ export function buildPrompt(style,details='',preset='',intensity='medium',operat
  ].filter(Boolean).join('\n\n');
 }
 export function styleKeyboard(messageId,definitions=styles){
- return {inline_keyboard:[...Object.entries(definitions).filter(([id])=>id!=='custom'&&visibleStyle(id,definitions)).map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
+ return {inline_keyboard:[...Object.entries(definitions).filter(([id])=>id!=='custom'&&visibleStyle(id,definitions)).map(([id,s])=>[{text:s.name+((s.price??1)!==1||s.exclusive?' · '+(s.price??1)+' кр.':''),callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
 }
 export function presetKeyboard(style,mid,definitions=styles){
  const entries=visiblePresetList(style,definitions).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
