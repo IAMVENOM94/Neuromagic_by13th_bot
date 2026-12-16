@@ -119,3 +119,9 @@ export const personalStyles=table('personal_styles',{
  key:text('key').primaryKey(),userId:integer('user_id').notNull(),id:text('id').notNull(),name:text('name').notNull(),
  prompt:text('prompt').notNull(),version:integer('version').notNull(),updatedAt:integer('updated_at').notNull()
 },t=>({owner:index('personal_styles_owner').on(t.userId)}));
+
+// Short-lived batch intake. Source identifiers are scoped to the chat owner.
+export const batchInputs=table('batch_inputs',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),batchId:text('batch_id').notNull(),
+ mid:text('mid').notNull(),fileId:text('file_id').notNull(),mime:text('mime').notNull(),createdAt:integer('created_at').notNull()
+},t=>({owner:index('batch_inputs_owner').on(t.userId,t.batchId)}));
