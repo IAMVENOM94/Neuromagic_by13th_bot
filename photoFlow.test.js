@@ -265,3 +265,23 @@ test('price reservations respect exclusive wallet-only styles and atomic batch t
  const b=reserveBatchAccount(raw,['b1','b2'],1000,true,false,2,3,false);assert.equal(b.ok,true);assert.equal(b.account.jobs.reduce((n,j)=>n+generationCost(j).paid,0),2);
  const a=reserveAccount(raw,'admin',1000,true,true,0,5,true);assert.equal(a.ok,true);assert.equal(generationCost(a.account.jobs[0]).total,0);assert.deepEqual(stylePrice('custom',styles),{price:1,exclusive:false});
 });
+
+import {EDITOR_TOOLS,editorTool,editorKeyboard,selectEditorTool,scopedEditorPrompt} from './tgcloud/lib/photoFlow.js';
+test('editor has seven explicit tools, same photo from either entry, and no generation before user text',()=>{
+ const raw=newPhotoDraft(file),first=selectPhotoMode(raw,'editor');assert.equal(first.step,'editor_tool');assert.equal(first.style,undefined);
+ assert.deepEqual(newPhotoDraft(file,waitingDraft('editor','123')),first);
+ assert.equal(Object.keys(EDITOR_TOOLS).length,7);assert.equal(editorTool('__proto__'),null);assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_editor'));
+ assert.equal(editorKeyboard('123').inline_keyboard.flat().filter(b=>b.callback_data.startsWith('et:123:')&&!b.callback_data.endsWith(':back')).length,7);
+ for(const tool of Object.keys(EDITOR_TOOLS)){
+  const draft=selectEditorTool(first,tool);assert.equal(draft.style,'custom');assert.equal(draft.step,'details');assert.equal(draft.fileId,file.fileId);assert.deepEqual(draft.details,[]);assert.throws(()=>scopedEditorPrompt(draft,'base'));
+  const details=['Сохрани лицо.','Мои точные уточнения.'];const base=buildPrompt('custom',details);const prompt=scopedEditorPrompt({...draft,details},base);
+  assert.ok(prompt.startsWith('EXPLICITLY SELECTED PHOTO EDITING TOOL: '+EDITOR_TOOLS[tool].brief));assert.ok(prompt.endsWith(details.join('\n')));assert.match(prompt,/IDENTITY LOCK/);assert.doesNotMatch(prompt,/TRANSFORMATION INTENSITY/);
+  assert.equal(clearPhotoMode(draft).editorTool,undefined);assert.equal(selectPhotoMode(draft,'ready').editorTool,undefined);
+ }
+ assert.throws(()=>selectEditorTool(first,'__proto__'));
+});
+test('editor keeps batch input and does not inject templates into ordinary free-form or refinement prompts',()=>{
+ const batch=batchDraft('batch_abc123',[{mid:'1',fileId:'a',mime:'image/jpeg'},{mid:'2',fileId:'b',mime:'image/jpeg'}]);const editor=selectEditorTool(selectPhotoMode(batch,'editor'),'remove');assert.deepEqual(editor.batchItems,batch.batchItems);
+ const text='Удали фонарь из правой руки';assert.equal(buildRefinementPrompt([text]),text);assert.doesNotMatch(buildPrompt('custom',[text]),/EXPLICITLY SELECTED PHOTO EDITING TOOL/);
+ const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');assert.match(worker,/if\(s.mode==='editor'\)prompt=scopedEditorPrompt\(s,prompt\)/);assert.match(worker,/await submitBackground\(/);
+});
