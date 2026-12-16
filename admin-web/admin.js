@@ -987,13 +987,75 @@ function renderStyleCatalog(){
  }
  next();memberButtons(memberBusy);
 }
+let personalDraftId=null,personalEdit=null;
+function personalId(){
+ const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
+ return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');
+}
+function clearPersonalForm(){
+ personalDraftId=null;personalEdit=null;
+ $('personal-name').value='';$('personal-prompt').value='';
+ $('personal-form-title').textContent='Новый стиль';$('personal-save').textContent='Сохранить стиль';
+ $('personal-cancel').hidden=true;$('personal-count').textContent='0 / 500';
+}
+function editPersonal(row){
+ personalEdit=row;personalDraftId=null;
+ $('personal-name').value=row.name;$('personal-prompt').value=row.prompt;
+ $('personal-form-title').textContent='Редактирование стиля';$('personal-save').textContent='Сохранить изменения';
+ $('personal-cancel').hidden=false;$('personal-count').textContent=row.prompt.length+' / 500';
+ $('personal-editor').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function personalMutation(payload){
+ if(!memberData||memberBusy)return;
+ memberBusy=true;memberButtons(true);$('personal-status').textContent='Сохраняем…';
+ rpc('adminDashboard',payload,(e,x)=>{
+  memberBusy=false;memberButtons(false);
+  if(e||!Array.isArray(x?.personalStyles)){
+   $('personal-status').textContent='Изменение не подтверждено. Проверь данные или обнови кабинет.';
+   return;
+  }
+  memberData.personalStyles=x.personalStyles;
+  clearPersonalForm();renderPersonalStyles();
+  $('personal-status').textContent=payload.action==='member_personal_delete'?'Стиль удалён.':'Стиль сохранён.';
+ });
+}
+function renderPersonalStyles(){
+ if(!memberData)return;
+ const root=$('personal-list'),rows=memberData.personalStyles||[];root.replaceChildren();
+ $('personal-total').textContent=rows.length+' / 20 сохранённых';
+ for(const row of rows){
+  const card=el('article','','personal-card user'),head=el('div','','personal-heading');
+  head.append(el('span','✦','personal-symbol'),el('h3',row.name));card.append(head);
+  const prompt=el('p',row.prompt,'personal-prompt');card.append(prompt);
+  const choose=el('button','Применить стиль');choose.type='button';choose.onclick=()=>memberSend({action:'member_personal_choose',id:row.id},true);
+  const actions=el('div','','personal-actions');
+  const edit=el('button','Изменить','secondary');edit.type='button';edit.onclick=()=>editPersonal(row);
+  const remove=el('button','Удалить','secondary');remove.type='button';remove.onclick=()=>catalogConfirm('Удалить стиль «'+row.name+'»? Готовые работы останутся в галерее.',()=>personalMutation({action:'member_personal_delete',id:row.id,version:row.version,confirmed:true}));
+  actions.append(edit,remove);card.append(choose,actions);root.append(card);
+ }
+ if(!rows.length)root.append(el('p','Сохрани любимое описание обработки, чтобы больше не вводить его вручную.','detail'));
+ memberButtons(memberBusy);
+}
+function initPersonal(){
+ $('personal-prompt').oninput=()=>$('personal-count').textContent=$('personal-prompt').value.length+' / 500';
+ $('personal-cancel').onclick=clearPersonalForm;
+ $('personal-save').onclick=()=>{
+  if(!memberData||memberBusy)return;
+  const name=$('personal-name').value.trim(),prompt=$('personal-prompt').value.trim();
+  if(!name||name.length>60||!prompt||prompt.length>500){$('personal-status').textContent='Заполни название и промпт: до 60 и 500 символов соответственно.';return;}
+  if(personalEdit){personalMutation({action:'member_personal_update',id:personalEdit.id,version:personalEdit.version,name,prompt});return;}
+  if((memberData.personalStyles||[]).length>=20){$('personal-status').textContent='Лимит 20 стилей. Удали ненужный шаблон.';return;}
+  try{if(!personalDraftId)personalDraftId=personalId();}catch{$('personal-status').textContent='Обнови Telegram для безопасного сохранения.';return;}
+  personalMutation({action:'member_personal_create',id:personalDraftId,name,prompt});
+ };
+}
 function renderMember(x){
  memberData=x;
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
  $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
  $('member-job').textContent=x.paused?'Студия временно приостановлена.':x.active?'Обработка: '+(x.lastJob?.stage||'выполняется'):'Готов к новой обработке';
- renderMemberGallery();
+ renderMemberGallery();renderPersonalStyles();
  if(document.querySelector('[data-member-tab="catalog"][aria-pressed="true"]'))renderStyleCatalog();
  $('member-operations').replaceChildren();
  for(const o of x.operations){
@@ -1009,7 +1071,7 @@ function renderMember(x){
 }
 function loadMember(){
  if(memberBusy)return;
- resetMemberGallery();catalogSeq++;$('member-catalog').replaceChildren();$('member-works').replaceChildren();
+ resetMemberGallery();catalogSeq++;$('personal-list').replaceChildren();$('member-catalog').replaceChildren();$('member-works').replaceChildren();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой личный кабинет из Telegram. При необходимости обнови приложение.';return;}
  memberBusy=true;memberButtons(true);const seq=++memberSeq;$('status').textContent='Загружаем твой кабинет…';
  rpc('adminDashboard',{action:'member_profile'},(e,x)=>{
@@ -1025,7 +1087,7 @@ function initMember(){
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
  for(const [id,menu] of [['member-create','create'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
- $('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);if(new URLSearchParams(location.search).get('tab')==='catalog')memberTab('catalog');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
