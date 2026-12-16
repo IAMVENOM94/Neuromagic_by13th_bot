@@ -197,10 +197,13 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
   if(offset===0){
-   const bytes=await telegramThumbnail(work.previewFileId)||await archivedPreview(owner,work);
-   if(bytes)return {available:true,mime:memberPreviewMime(bytes),base64:encodeBase64(bytes)};
+   const thumb=await telegramThumbnail(work.previewFileId);
+   if(thumb)return {available:true,source:'telegram_preview',mime:memberPreviewMime(thumb),base64:encodeBase64(thumb)};
+   const archive=await archivedPreview(owner,work);
+   if(archive)return {available:true,source:'archive_preview',mime:memberPreviewMime(archive),base64:encodeBase64(archive)};
   }
-  return await telegramOriginalChunk(work.fileId,offset)||{available:false};
+  const part=await telegramOriginalChunk(work.fileId,offset);
+  return part?{...part,source:'telegram_original'}:{available:false};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
