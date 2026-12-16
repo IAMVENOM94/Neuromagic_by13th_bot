@@ -1184,7 +1184,7 @@ function initMember(){
  $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Личный '),el('em','кабинет'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
- for(const [id,menu] of [['member-create','create'],['member-batch','batch'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
+ for(const [id,menu] of [['member-create','create'],['member-editor','editor'],['member-batch','batch'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
  initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);if(new URLSearchParams(location.search).get('tab')==='catalog')memberTab('catalog');loadMember();
 }
