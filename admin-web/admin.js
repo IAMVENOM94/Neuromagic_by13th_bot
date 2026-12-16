@@ -1322,6 +1322,7 @@ function studioPoll(immediate=false){
  },immediate?100:10000);
 }
 function initStudio(){
+ $('studio-create-portrait').onclick=()=>{if(studioBusy||memberBusy)return;memberTab('home');studioModeSet('ready');if(!studioFiles.length&&!studioWork)$('studio-file').click();else $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});};
  for(const b of document.querySelectorAll('[data-studio-mode]'))b.onclick=()=>studioModeSet(b.dataset.studioMode);
  $('member-batch').onclick=()=>{if(studioBusy)return;studioBatch=!studioBatch;studioInvalidate();studioRenderSources();studioStatus(studioBatch?'Выбери 2–5 фото за один раз.':'Можно выбрать одно фото.');if(studioBatch&&!studioFiles.length&&!studioWork)$('studio-file').click();};
  $('studio-file').onchange=()=>{
