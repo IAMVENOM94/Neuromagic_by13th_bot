@@ -229,3 +229,19 @@ test('batch start explicitly reserves all credits before scheduling separate pro
  assert.match(watch,/releaseGeneration\(id,row.mid\)/);
  assert.doesNotMatch(watch,/tasks.enqueue\('generate'/);
 });
+
+import {styleDefinitions,patchStyleRegistry,presetList} from './tgcloud/lib/styles.js';
+test('published managed collection appears in chat and catalog with the same stable ID and normal confirmation',()=>{
+ const id='st_abcdef12',reg=patchStyleRegistry(null,{action:'lab_style_save',id,expectedCatalogVersion:0,name:'Новая коллекция',prompt:'Silver night.',description:'Описание'});
+ const live=styleDefinitions(patchStyleRegistry(reg,{action:'lab_style_publish',id,expectedCatalogVersion:1,confirmed:true}));
+ assert.equal(presetList(id,live)[0][0],'auto');
+ assert.equal(catalogChoice(id,'auto',styleDefinitions(reg)),null);
+ assert.deepEqual(catalogChoice(id,'auto',live),{style:id,preset:'auto'});
+ const wait=catalogWaitingDraft(id,'auto','cb1',live),draft=newPhotoDraft(file,wait,live);
+ assert.equal(draft.style,id);assert.equal(draft.step,'intensity');
+ assert.ok(photoScreen(draft,live).text.includes('Новая коллекция'));
+ const batch=selectPhotoMode(batchDraft('batch_abc123',[{mid:'1',fileId:'a',mime:'image/jpeg'},{mid:'2',fileId:'b',mime:'image/jpeg'}]),'ready');
+ assert.ok(photoScreen(batch,live).keyboard.inline_keyboard.flat().some(b=>b.callback_data==='s:batch_abc123:'+id));
+ assert.equal(acceptsFreeformDetails({...draft,step:'confirm'},live),true);
+ assert.ok(styleKeyboard('edit'+'x'.repeat(40),live).inline_keyboard.flat().every(b=>b.callback_data.length<=64));
+});
