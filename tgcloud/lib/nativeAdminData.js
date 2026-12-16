@@ -1,5 +1,5 @@
 import {publishedStyles} from './economy.js';
-import {db,kv,cache,api,fetch,EndpointError} from 'sdk';
+import {db,kv,cache,api,fetch,tasks,InputFile,EndpointError} from 'sdk';
 import {adminIds,normalizeAccount,qualityRows} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
@@ -50,9 +50,9 @@ import {hasStudioAccess} from './launchModel.js';
 import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
 import {balanceSummary} from './balanceModel.js';
-import {styles,getPreset,presetList,visiblePresetList,visibleStyle} from './styles.js';
+import {styles,getPreset,presetList,visiblePresetList,visibleStyle,stylePrice,normalizeDetails,intensities,MAX_DETAILS} from './styles.js';
 import {styleInfo} from './uiModel.js';
-import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields} from './photoFlow.js';
+import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields,RETOUCH_BRIEF,editorTool} from './photoFlow.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -112,7 +112,7 @@ export async function memberCabinetAction(input,ctx){
  return {sent:true};
 }
 
-import {encodeBase64} from './base64.js';
+import {encodeBase64,decodeBase64} from './base64.js';
 // Bounded read-only previews. Never send a Telegram file ID, token, or URL
 // to the browser. The browser receives only validated image bytes for its owner.
 // Every preview request rechecks ownership, including continuation chunks.
@@ -282,4 +282,198 @@ export async function managePersonalStyle(input,ctx){
   if(result.rowsAffected!==1)throw memberError('Стиль изменился. Обнови кабинет.','PERSONAL_STALE');
  }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
  return {personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id})};
+}
+
+import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
+import {reserveGeneration,releaseGeneration,tryWelcome,account} from './accounts.js';
+import {startBatch,batchOverview,jobKey,mark} from './generation.js';
+import {activeJob,isBatchParent} from './resetModel.js';
+import {markArchiveNotice,queueArchive} from './archive.js';
+const studioKey=id=>'web:studio:'+id;
+const studioLaunchKey=(id,session)=>'web:launch:'+id+':'+session;
+const studioMutex=id=>'web:studio:mutex:'+id;
+const studioError=(message,code='STUDIO_INVALID')=>memberError(message,code);
+async function studioLocked(id,fn){
+ const lock=studioMutex(id),token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(lock,token,{ttl:90}))throw studioError('Другая операция ещё выполняется.','STUDIO_BUSY');
+ try{return await fn();}finally{try{if(await cache.get(lock)===token)await cache.delete(lock);}catch{}}
+}
+async function studioDraft(id,session){
+ if(!studioSessionId(session))throw studioError('Неверный сеанс.');
+ const draft=await cache.get(studioKey(id));
+ if(draft?.session!==session||draft.expires<=Date.now())throw studioError('Сеанс истёк. Подготовь обработку заново.','STUDIO_EXPIRED');
+ return draft;
+}
+async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
+async function studioSettingsFromInput(id,input,definitions){
+ const mode=input.mode;
+ if(!['ready','custom','retouch','editor','personal'].includes(mode))throw studioError('Выбери инструмент.');
+ const raw=input.details??[];
+ if(!Array.isArray(raw)||raw.length>MAX_DETAILS||raw.some(t=>typeof t!=='string'||!t.trim()||t.length>500))throw studioError('До 7 уточнений по 500 символов.');
+ let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null;
+ if(mode==='ready'){
+  const choice=catalogChoice(input.style,input.preset,definitions);
+  if(!choice||!Object.hasOwn(intensities,input.intensity))throw studioError('Стиль или образ недоступен.');
+  style=choice.style;preset=choice.preset;intensity=input.intensity;
+ }else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
+ else if(mode==='editor'){
+  if(!editorTool(input.tool))throw studioError('Выбери инструмент редактора.');
+  editor=input.tool;
+ }else if(mode==='personal'){
+  if(!validPersonalStyleId(input.personalId))throw studioError('Личный стиль недоступен.');
+  const row=await db.get(PERSONAL_GET_SQL,{':uid':id,':id':input.personalId});
+  if(!row)throw studioError('Личный стиль недоступен.');
+  personal=personalStyleFields(row);details=normalizeDetails([personal.prompt,...details]);
+ }
+ if((mode==='custom'||mode==='editor')&&!details.length)throw studioError('Опиши желаемые изменения.');
+ if((mode==='retouch'||mode==='personal')&&raw.length>=MAX_DETAILS)throw studioError('Слишком много дополнительных уточнений.');
+ return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{})};
+}
+async function studioCurrentQuote(id,admin,p,s,count,definitions){
+ const pricing=stylePrice(s.style,definitions),a=await account(id),wallet=await db.get(BALANCE_SQL,{':uid':id});
+ if(!Number.isSafeInteger(wallet?.balance)||wallet.balance<0)throw studioError('Баланс недоступен.','MEMBER_BALANCE');
+ return studioQuote(pricing.price,pricing.exclusive,count,admin,p.creditMode,a.testCredits,wallet.balance);
+}
+export async function memberStudio(input,ctx){
+ const action=input?.action;
+ // The chunk path is authenticated by Telegram and a short-lived session previously
+ // authorized by requireMember. Avoid two consistent KV reads per chunk.
+ if(action==='member_studio_chunk'){
+  const id=verifiedMemberId(ctx);
+  if(id===null)throw studioError('Открой приложение из Telegram.','MEMBER_DENIED');
+  const draft=await studioDraft(id,input.session),slot=input.slot;
+  if(!Number.isInteger(slot)||slot<0||slot>=draft.sources.length||draft.sources[slot].fileId)throw studioError('Файл недоступен.');
+  const source=draft.sources[slot];let count;
+  try{count=studioChunkInfo(source,input.offset,input.body);}catch{throw studioError('Неверный фрагмент файла.');}
+  if(input.offset===0&&memberPreviewMime(decodeBase64(input.body),STUDIO_UPLOAD_MAX)!==source.mime)throw studioError('Формат файла не совпадает. Используй JPG, PNG или WEBP.');
+  const params={':uid':id,':session':draft.session,':slot':slot,':offset':input.offset};
+  const result=await db.run(STUDIO_CHUNK_WRITE,{...params,':body':input.body,':now':Date.now()});
+  if(result.rowsAffected!==1){
+   const old=await db.get(STUDIO_CHUNK_ONE,params);
+   if(old?.body!==input.body)throw studioError('Фрагмент изменился. Начни загрузку заново.');
+  }
+  return {received:input.offset+count};
+ }
+ const {id,admin,p}=await requireMember(ctx);
+ if(action==='member_studio_status'){
+  const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
+  const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
+  const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
+  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,rows:batch.rows.map((v,i)=>({index:i+1,done:v.done,stage:v.stage,code:v.code}))}:null};
+ }
+ if(action==='member_studio_prepare')return studioLocked(id,async()=>{
+  if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
+  if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
+  if(await kv.get('state:'+id,{consistent:true}))throw studioError('В чате остался незавершённый выбор. Отмени его командой /cancel.','STUDIO_CHAT_DRAFT');
+  if(!studioSessionId(input.session))throw studioError('Неверный сеанс.');
+  if(await kv.get(studioLaunchKey(id,input.session),{consistent:true}))throw studioError('Этот сеанс уже использован.','STUDIO_DUPLICATE');
+  const previous=await cache.get(studioKey(id));
+  if(previous?.session===input.session&&previous.expires>Date.now())return {session:previous.session,quote:previous.quote};
+  let sources;try{sources=studioSources(input.sources);}catch{throw studioError('Выбери 1–5 фото до 10 МБ каждое и до 20 МБ суммарно.');}
+  const definitions=await publishedStyles(),settings=await studioSettingsFromInput(id,input,definitions);
+  if(sources.some(v=>v.kind==='history')){
+   const raw=await kv.get('account:v1:'+id,{consistent:true});
+   const work=memberWork(raw,sources[0].mid);
+   if(!work)throw studioError('Работа не найдена.');
+   sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
+  }
+  if(!admin&&p.creditMode)await tryWelcome(id);
+  const quote=await studioCurrentQuote(id,admin,p,settings,sources.length,definitions);
+  if(previous?.session)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':previous.session});
+  await db.run(STUDIO_CHUNK_PRUNE,{':before':Date.now()-STUDIO_SESSION_TTL*1000});
+  // Cleanup is scheduled before any bytes can be accepted; never send a provider request here.
+  await tasks.enqueue('watchGeneration',{studioCleanup:true,id,session:input.session},{delay:STUDIO_SESSION_TTL+60});
+  await saveStudioDraft(id,{session:input.session,expires:Date.now()+STUDIO_SESSION_TTL*1000,sources,settings,quote});
+  return {session:input.session,quote};
+ });
+ if(action==='member_studio_discard')return studioLocked(id,async()=>{
+  const draft=await studioDraft(id,input.session);
+  await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});
+  await cache.delete(studioKey(id));return {discarded:true};
+ });
+ if(action==='member_studio_seal')return studioLocked(id,async()=>{
+  const draft=await studioDraft(id,input.session),slot=input.slot,source=draft.sources[slot];
+  if(!Number.isInteger(slot)||slot<0||!source||source.kind!=='upload')throw studioError('Файл недоступен.');
+  if(source.fileId)return {ready:true};
+  if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
+  const bytes=new Uint8Array(source.bytes),params={':uid':id,':session':draft.session,':slot':slot};
+  let offset=0;
+  while(offset<bytes.length){
+   const rows=await db.all(STUDIO_CHUNK_READ,{...params,':offset':offset});
+   if(!rows.length)throw studioError('Загружены не все части файла.','STUDIO_INCOMPLETE');
+   for(const row of rows){
+    if(row.offset!==offset)throw studioError('Загружены не все части файла.','STUDIO_INCOMPLETE');
+    studioChunkInfo(source,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;
+   }
+  }
+  if(memberPreviewMime(bytes,STUDIO_UPLOAD_MAX)!==source.mime)throw studioError('Файл повреждён или формат не поддерживается.');
+  const claim='web:seal:'+id+':'+draft.session+':'+slot;
+  if(!await cache.add(claim,'1',{ttl:STUDIO_SESSION_TTL}))throw studioError('Загрузка уже начата или её результат неизвестен. Не повторяй отправку.','STUDIO_UPLOAD_UNKNOWN');
+  // Telegram file IDs are minted by our bot, never accepted from the client.
+  // A temporary private chat document makes the existing worker/archive path reusable.
+  const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[source.mime];
+  const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'source.'+ext,{type:source.mime}),disable_notification:true,caption:'Исходник из Mini App · обработка ещё не запущена.'});
+  const message=sent?.result||sent;
+  if(!message?.document?.file_id||!Number.isSafeInteger(message.message_id))throw studioError('Telegram не подтвердил загрузку.','STUDIO_UPLOAD_UNKNOWN');
+  source.fileId=message.document.file_id;source.mid=String(message.message_id);
+  await saveStudioDraft(id,draft);
+  try{await db.run(STUDIO_CHUNK_SLOT_DELETE,params);}catch{}
+  try{await api.deleteMessage({chat_id:id,message_id:message.message_id});}catch{}
+  return {ready:true};
+ });
+ if(action==='member_studio_start')return studioLocked(id,async()=>{
+  if(input.confirmed!==true)throw studioError('Подтверди запуск и стоимость.');
+  const key=studioLaunchKey(id,input.session);
+  if(!studioSessionId(input.session))throw studioError('Неверный сеанс.');
+  const known=await kv.get(key,{consistent:true});
+  if(known)return {started:known.status==='started',unknown:known.status!=='started',mid:known.mid};
+  const draft=await studioDraft(id,input.session);
+  if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
+  if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
+  if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
+  if(draft.sources.some(v=>!v.fileId))throw studioError('Загрузка не завершена.');
+  if(draft.sources[0].kind==='history'){
+   const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
+   if(!work||work.fileId!==draft.sources[0].fileId)throw studioError('Работа больше недоступна.');
+  }
+  const definitions=await publishedStyles(),settings=draft.settings;
+  if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
+  const quote=await studioCurrentQuote(id,admin,p,settings,draft.sources.length,definitions);
+  if(!sameStudioPrice(draft.quote,quote)||!quote.affordable)return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};
+  const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
+  const s={...settings,messageId:mid,fileId:draft.sources[0].fileId,mime:draft.sources[0].mime,priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
+  if(multi)s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));
+  await markArchiveNotice(id);
+  // Durable idempotency marker is persisted before account reservation/enqueue.
+  if(!await kv.add(key,{mid,status:'pending'},{ttl:86400}))return {started:false,unknown:true,mid};
+  let started=false,unknown=false;
+  if(multi){
+   const result=await startBatch(id,s,null);
+   if(!result.ok){if(['no_credits','price_changed','busy','invalid_batch'].includes(result.reason)){await kv.delete(key);return {started:false,reason:result.reason};}return {started:false,unknown:true,mid};}
+   started=true;unknown=!!result.unknown;
+  }else{
+   const lock='busy:'+id;
+   if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
+   let reserved=false,enqueueAttempted=false;
+   try{
+    const reservation=await reserveGeneration(id,mid,quote.price,quote.exclusive,quote.charged);
+    if(!reservation.ok){if(String(await cache.get(lock))===mid)await cache.delete(lock);await kv.delete(key);return {started:false,reason:reservation.reason};}
+    reserved=true;
+    await cache.set('lastjob:'+id,mid,{ttl:86400});await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
+    if(!await activeJob({cache,kv},id,mid))throw Error('STUDIO_CANCELLED');
+    enqueueAttempted=true;await tasks.enqueue('generate',{id,...s});started=true;
+   }catch{
+    if(!enqueueAttempted&&reserved){try{await releaseGeneration(id,mid);}catch{}}
+    if(!enqueueAttempted&&String(await cache.get(lock))===mid)await cache.delete(lock);
+    if(enqueueAttempted){try{await mark(id,mid,'Запуск не подтверждён','STUDIO_ENQUEUE_UNKNOWN');}catch{}}
+    unknown=true;
+   }
+   if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
+   if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,draft.sources[0].mid,'original',s.mime,s.fileId);}catch{}
+  }
+  if(started)await kv.set(key,{mid,status:'started'},{ttl:86400});
+  if(started||unknown){try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
+  return {started,unknown,mid};
+ });
+ throw studioError('Неизвестное действие.');
 }
