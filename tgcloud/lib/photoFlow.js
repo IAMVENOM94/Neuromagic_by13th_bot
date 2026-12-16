@@ -2,7 +2,8 @@ import {normalizeDraft,styleKeyboard,styles,getPreset,intensityKeyboard,visibleS
 export const PHOTO_MODES=Object.freeze({
  ready:{title:'🎨 Готовые стили',prompt:'Выбери авторский стиль обработки.'},
  custom:{title:'✍️ Ваш запрос',prompt:'Опиши своими словами, что нужно изменить.'},
- retouch:{title:'✨ Профессиональная ретушь',prompt:'Заметная журнальная ретушь с сохранением черт лица.'}
+ retouch:{title:'✨ Профессиональная ретушь',prompt:'Заметная журнальная ретушь с сохранением черт лица.'},
+ editor:{title:'🛠 Умный фоторедактор',prompt:'Измени только выбранные детали снимка.'}
 });
 export function validPhotoMode(mode){return Object.hasOwn(PHOTO_MODES,mode);}
 export function photoModeKeyboard(mid){
@@ -20,8 +21,9 @@ export function refinementDraft(work,callbackId){
 export function selectPhotoMode(source,mode){
  if(!validPhotoMode(mode)||!source?.fileId)throw Error('INVALID_PHOTO_MODE');
  const s=normalizeDraft({...source,mode,details:[],intensity:'medium'});
+ delete s.editorTool;delete s.priceQuote;delete s.styleSpec;
  delete s.style;delete s.preset;delete s.customConcept;delete s.personalStyleId;delete s.personalStyleName;delete s.personalPrompt;
- if(mode==='custom'){s.style='custom';s.step='details';}else if(mode==='retouch'){s.style='custom';s.details=[RETOUCH_BRIEF];s.step='confirm';}else s.step='style';
+ if(mode==='editor'){s.step='editor_tool';s.refinement=false;}else if(mode==='custom'){s.style='custom';s.step='details';}else if(mode==='retouch'){s.style='custom';s.details=[RETOUCH_BRIEF];s.step='confirm';}else s.step='style';
  return s;
 }
 export const CATALOG_STYLES=Object.freeze(Object.keys(styles).filter(k=>k!=='custom'));
@@ -49,13 +51,14 @@ export function newPhotoDraft({messageId,fileId,mime},previous,definitions=style
 }
 export function clearPhotoMode(source){
  const s={...source,step:'mode',details:[],intensity:'medium'};
- delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.personalStyleId;delete s.personalStyleName;delete s.personalPrompt;delete s.directEdit;s.refinement=false;return s;
+ delete s.editorTool;delete s.priceQuote;delete s.styleSpec;delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.personalStyleId;delete s.personalStyleName;delete s.personalPrompt;delete s.directEdit;s.refinement=false;return s;
 }
 export function photoScreen(s,definitions=styles){
+ if(s.step==='editor_tool')return {text:'✦ УМНЫЙ ФОТОРЕДАКТОР\n━━━━━━━━━━━━━━━━\n\n'+(batchItems(s.batchItems)?'Пакет: '+s.batchItems.length+' фото. Общая задача для всех.\n\n':'')+'Что нужно изменить? Выбери инструмент. Затем опиши желаемый результат. Остальные детали стараемся сохранить.\n\nДо подтверждения списаний нет.',keyboard:editorKeyboard(s.messageId)};
  if(s.step==='intensity'&&catalogChoice(s.style,s.preset,definitions))return {text:'✦ '+definitions[s.style].name+' · '+getPreset(s.style,s.preset,definitions)[1]+'\n\n🔥 Выбери интенсивность обработки:',keyboard:intensityKeyboard(s.messageId)};
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId,definitions)};
  if(['details','confirm'].includes(s.step)&&s.style==='custom')return null;
- return {text:(batchItems(s.batchItems)?'📚 Пакет: '+s.batchItems.length+' фото · общий стиль\n\n':'')+'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
+ return {text:(batchItems(s.batchItems)?'📚 Пакет: '+s.batchItems.length+' фото · общий стиль\n\n':'')+'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\n🛠 Умный фоторедактор\nЗамена отдельных деталей, фон, одежда и другие инструменты.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
 }
 
 export const PERSONAL_STYLE_LIMIT=20;
@@ -96,3 +99,33 @@ WHERE (SELECT count(*) FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch)
 ON CONFLICT(id) DO NOTHING`;
 export const BATCH_INPUT_CLEAR="DELETE FROM batch_inputs WHERE user_id=:uid AND batch_id=:batch";
 export const BATCH_INPUT_PRUNE="DELETE FROM batch_inputs WHERE created_at<:before";
+
+// Explicit tool selection only. Ordinary free-form requests remain untouched.
+export const EDITOR_TOOLS=Object.freeze({
+ bg:{title:'🏞 Замена фона',ask:'Опиши новый фон, окружение и настроение. Например: уютная кофейня, вечерний свет.',brief:'Replace the specified background only. Keep the subjects, face, body, outfit and pose unchanged; integrate natural lighting, contact shadows and edges.'},
+ clothes:{title:'👗 Замена одежды',ask:'Какую одежду, цвет и фасон нужно добавить? Например: тёмно-синий деловой костюм.',brief:'Change only the requested clothing and its specified accessories. Respect the original body proportions, pose and age; fit the garment naturally, without reshaping the body. Preserve face, hair and background.'},
+ hair:{title:'💇 Причёска и волосы',ask:'Опиши причёску, длину, цвет или укладку. Например: мягкие локоны, сохранить исходный цвет.',brief:'Modify only the explicitly requested hair attributes. Keep facial geometry, expression, age, body, clothing and background. Respect the natural hairline unless the user specifically requests a hairline change.'},
+ makeup:{title:'💄 Макияж',ask:'Опиши желаемый макияж. Например: лёгкий дневной макияж, натуральные губы.',brief:'Change only requested cosmetic appearance. Preserve recognizable facial geometry, expression, individual features and realistic skin texture. Use age-appropriate treatment; no facial reshaping or unsolicited beautification.'},
+ remove:{title:'🧹 Удаление объектов',ask:'Что удалить и где это находится? Например: стакан на столе справа.',brief:'Remove only the objects or visual distractions explicitly identified by the user. Reconstruct the affected background naturally, preserve nearby people, anatomy and all unaffected details.'},
+ add:{title:'✨ Добавление объектов',ask:'Что добавить и в какой части кадра? Например: букет белых роз на столе слева.',brief:'Add only the requested objects in the described location. Match perspective, scale, light, occlusion and contact shadows. Preserve unaffected people and composition.'},
+ light:{title:'☀️ Свет и цвет',ask:'Как скорректировать свет и цвет? Например: убрать жёлтый оттенок, сделать мягкий дневной свет.',brief:'Perform only the requested photographic lighting and color corrections. Preserve identity, geometry, objects, outfit and background; avoid unrelated retouch or stylistic transformations.'}
+});
+export function editorTool(id){return typeof id==='string'&&Object.hasOwn(EDITOR_TOOLS,id)?EDITOR_TOOLS[id]:null;}
+export function editorKeyboard(mid){
+ const rows=Object.entries(EDITOR_TOOLS).map(([id,t])=>[{text:t.title,callback_data:'et:'+mid+':'+id}]);
+ return {inline_keyboard:[...rows,[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]};
+}
+export function selectEditorTool(source,id){
+ if(!editorTool(id)||!source?.fileId||source.mode!=='editor')throw Error('EDITOR_INVALID');
+ const s=normalizeDraft({...source,style:'custom',step:'details',editorTool:id,details:[],refinement:false});
+ delete s.preset;delete s.customConcept;delete s.priceQuote;delete s.styleSpec;return s;
+}
+export function editorScope(s){
+ if(s?.mode!=='editor'||s.style!=='custom'||!editorTool(s.editorTool)||s.refinement===true)throw Error('EDITOR_INVALID');
+ return editorTool(s.editorTool).brief;
+}
+export function scopedEditorPrompt(s,basePrompt){
+ const scope=editorScope(s);
+ if(!normalizeDraft(s).details.length||typeof basePrompt!=='string'||!basePrompt)throw Error('EDITOR_EMPTY');
+ return 'EXPLICITLY SELECTED PHOTO EDITING TOOL: '+scope+'\n\n'+basePrompt;
+}
