@@ -1,10 +1,10 @@
-import {db,kv,cache,api,EndpointError} from 'sdk';
+import {db,kv,cache,api,fetch,EndpointError} from 'sdk';
 import {adminIds,normalizeAccount,qualityRows} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -109,29 +109,98 @@ export async function memberCabinetAction(input,ctx){
 import {encodeBase64} from './base64.js';
 // Bounded read-only previews. Never send a Telegram file ID, token, or URL
 // to the browser. The browser receives only validated image bytes for its owner.
+// Every preview request rechecks ownership, including continuation chunks.
+import {archiveSpec,effectiveArchiveConsent,consentValid} from './archiveModel.js';
 export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
- return readOwnedPreview(id,work);
+ return readOwnedPreview(id,work,'private',id,input.offset??0);
 }
-async function readOwnedPreview(id,work,category='private'){
+async function smallImage(body,limit=MEMBER_PREVIEW_LIMIT){
+ if(!body)return null;
+ const chunks=[];let total=0;
+ for await(const part of body){
+  if(!(part instanceof Uint8Array))return null;
+  total+=part.length;if(total>limit)return null;
+  chunks.push(part);
+ }
+ const bytes=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ return memberPreviewMime(bytes,limit)?bytes:null;
+}
+async function archivedPreview(owner,work){
+ try{
+  const spec=archiveSpec(owner,work.mid,'result','image/png');
+  const row=await db.get("SELECT status,epoch FROM archive_items WHERE id=:id AND user_id=:uid AND kind='result'",{':id':spec.id,':uid':owner});
+  if(row?.status!=='saved')return null;
+  const [config,stored,notice,archive]=await Promise.all([kv.get('private:config'),kv.get('archive:consent:'+owner,{consistent:true}),kv.get('archive:notice:v1:'+owner),kv.get('private:archive',{consistent:true})]);
+  const consent=effectiveArchiveConsent(stored,adminIds(config).includes(owner),!!notice);
+  if(!archive?.token||!consentValid(consent)||consent.epoch!==row.epoch)return null;
+  const meta=await fetch('https://cloud-api.yandex.net/v1/disk/resources?path='+encodeURIComponent(spec.path)+'&preview_size=M&preview_crop=false&fields=type,preview',{headers:{Authorization:'OAuth '+archive.token}});
+  if(!meta.ok)return null;
+  const data=await meta.json();
+  if(data?.type!=='file'||!validArchivePreviewUrl(data.preview))return null;
+  // Signed preview URL is used only server-side; never forward OAuth or expose the URL.
+  const image=await fetch(data.preview);
+  if(!image.ok)return null;
+  const bytes=await smallImage(image.body);
+  if(!bytes)return null;
+  const fresh=await kv.get('archive:consent:'+owner,{consistent:true});
+  if(!consentValid(effectiveArchiveConsent(fresh,adminIds(config).includes(owner),!!notice))||effectiveArchiveConsent(fresh,adminIds(config).includes(owner),!!notice).epoch!==row.epoch)return null;
+  return bytes;
+ }catch{return null;}
+}
+async function telegramThumbnail(file){
+ if(typeof file!=='string'||!file||file.length>1024)return null;
+ try{
+  const bytes=await api.getFileContent(file);
+  if(memberPreviewMime(bytes))return bytes;
+ }catch{}
+ try{
+  const result=await api.getFileStream(file);
+  if(Number.isFinite(result.file?.file_size)&&result.file.file_size>MEMBER_PREVIEW_LIMIT)return null;
+  return await smallImage(result.body);
+ }catch{return null;}
+}
+async function telegramOriginalChunk(file,offset){
+ // Old originals may be larger than an endpoint response. Read a bounded
+ // window and send it separately; do not persist image bytes in the KV.
+ try{
+  const result=await api.getFileStream(file),total=result.file?.file_size;
+  if(Number.isSafeInteger(total)){
+   if(total<12||total>MEMBER_ORIGINAL_LIMIT||offset>=total||!result.body)return null;
+   const bytes=new Uint8Array(Math.min(MEMBER_PREVIEW_CHUNK,total-offset));
+   let pos=0,written=0;
+   for await(const part of result.body){
+    if(!(part instanceof Uint8Array))return null;
+    const start=Math.max(0,offset-pos),end=Math.min(part.length,offset+bytes.length-pos);
+    if(end>start){bytes.set(part.subarray(start,end),written);written+=end-start;}
+    pos+=part.length;if(written===bytes.length)break;
+   }
+   if(written!==bytes.length)return null;
+   const info=previewChunk(bytes,offset,total);
+   return info?{available:true,...info,base64:encodeBase64(bytes)}:null;
+  }
+ }catch{}
+ // Some SDK versions do not provide the size on the streamed result.
+ try{
+  const bytes=await api.getFileContent(file);
+  if(!(bytes instanceof Uint8Array)||bytes.length>MEMBER_ORIGINAL_LIMIT)return null;
+  const part=bytes.subarray(offset,offset+MEMBER_PREVIEW_CHUNK),info=previewChunk(part,offset,bytes.length);
+  return info?{available:true,...info,base64:encodeBase64(part)}:null;
+ }catch{return null;}
+}
+async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
+ if(!validPreviewOffset(offset))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
-  const file=typeof work.previewFileId==='string'&&work.previewFileId.length<=1024&&work.previewFileId?work.previewFileId:work.fileId;
-  // Stream to a strict byte limit. Large legacy originals fall back to PNG in chat.
-  const result=await api.getFileStream(file);
-  if(!result?.body||Number.isFinite(result.file?.file_size)&&result.file.file_size>MEMBER_PREVIEW_LIMIT)return {available:false};
-  const chunks=[];let total=0;
-  for await(const part of result.body){
-   if(!(part instanceof Uint8Array))return {available:false};
-   total+=part.length;if(total>MEMBER_PREVIEW_LIMIT)return {available:false};chunks.push(part);
+  if(offset===0){
+   const bytes=await telegramThumbnail(work.previewFileId)||await archivedPreview(owner,work);
+   if(bytes)return {available:true,mime:memberPreviewMime(bytes),base64:encodeBase64(bytes)};
   }
-  const bytes=new Uint8Array(total);let offset=0;
-  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-  const mime=memberPreviewMime(bytes);if(!mime)return {available:false};
-  return {available:true,mime,base64:encodeBase64(bytes)};
+  return await telegramOriginalChunk(work.fileId,offset)||{available:false};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
@@ -149,7 +218,7 @@ async function catalogWork(style){
  const cfg=await kv.get('private:config',{consistent:true});
  if(!adminIds(cfg).includes(item.owner))return null;
  const work=memberWork(await kv.get('account:v1:'+item.owner,{consistent:true}),item.mid);
- return work?.style===style?work:null;
+ return work?.style===style?{...work,ownerId:item.owner}:null;
 }
 async function memberCatalog(){
  return Promise.all(CATALOG_STYLES.map(async style=>({
@@ -161,7 +230,7 @@ export async function readCatalogPreview(input,ctx){
  const {id}=await requireMember(ctx);
  if(!CATALOG_STYLES.includes(input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
  const work=await catalogWork(input.style);
- return work?readOwnedPreview(id,work,'catalog'):{available:false};
+ return work?readOwnedPreview(id,work,'catalog',work.ownerId,input.offset??0):{available:false};
 }
 export async function manageCatalogSample(input,ctx){
  const {id,admin}=await requireMember(ctx);
