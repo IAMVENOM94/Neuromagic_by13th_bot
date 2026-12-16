@@ -1255,7 +1255,7 @@ async function studioPrepare(){
   const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value});
   if(x.session!==session||!x.quote)throw Error('Не удалось получить стоимость.');
   studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
- }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');}
+ }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');$('studio-cancel-chat').hidden=e?.parameters?.code!=='STUDIO_CHAT_DRAFT';}
  finally{studioSetBusy(false);}
 }
 async function studioBase64(file,offset){
@@ -1340,7 +1340,8 @@ function initStudio(){
   const wrap=el('div','','studio-extra'),t=el('textarea','');t.maxLength=500;t.rows=2;t.placeholder='Дополнительное уточнение';t.setAttribute('aria-label','Дополнительное уточнение');t.oninput=studioInvalidate;
   const b=el('button','Убрать','secondary');b.type='button';b.onclick=()=>{wrap.remove();studioInvalidate();};wrap.append(t,b);root.append(wrap);studioInvalidate();
  };
- $('studio-prepare').onclick=studioPrepare;$('studio-start').onclick=studioStart;
+ $('studio-prepare').onclick=()=>{$('studio-cancel-chat').hidden=true;studioPrepare();};$('studio-start').onclick=studioStart;
+ $('studio-cancel-chat').onclick=()=>catalogConfirm('Отменить незапущенный черновик из старого меню? Активная генерация не будет остановлена.',async()=>{if(studioBusy||memberBusy)return;studioSetBusy(true);try{const x=await studioRpc({action:'member_studio_cancel_chat',confirmed:true});if(x.cancelled){$('studio-cancel-chat').hidden=true;studioStatus('Старый выбор отменён. Рассчитай стоимость заново.');}}catch(e){studioStatus(e?.message||'Отмена не подтверждена.');}finally{studioSetBusy(false);}});
  $('studio-quote-cancel').onclick=()=>{const session=studioSession;studioInvalidate();if(session)studioRpc({action:'member_studio_discard',session}).catch(()=>{});studioStatus('Измени настройки и рассчитай стоимость заново.');};
  $('studio-progress-refresh').onclick=()=>studioPoll(true);
  $('studio-progress-gallery').onclick=()=>{memberTab('works');loadMember();};
