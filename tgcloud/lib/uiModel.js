@@ -29,7 +29,10 @@ export const STYLE_INFO=Object.freeze({
  mafia:{title:'Мафия',description:'Характерный образ, кинематографическая атмосфера и уверенная подача.'},
  custom:{title:'Ваш запрос',description:'Опиши собственную идею, настроение, окружение и детали.'}
 });
-export function styleInfo(key){return Object.hasOwn(STYLE_INFO,key)?STYLE_INFO[key]:null;}
+export function styleInfo(key,definitions){
+ if(definitions&&Object.hasOwn(definitions,key)&&typeof definitions[key].description==='string')return {title:definitions[key].name,description:definitions[key].description||'Авторская коллекция студии.'};
+ return Object.hasOwn(STYLE_INFO,key)?STYLE_INFO[key]:null;
+}
 // Future service modules remain disabled until their actual engines are ready.
 export const STUDIO_SECTIONS=Object.freeze([
  Object.freeze({id:'photo',title:'🖼 Работа с фото',action:'create',enabled:true}),
