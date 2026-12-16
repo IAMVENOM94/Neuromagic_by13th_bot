@@ -1,6 +1,6 @@
 import {kv,fetch,db} from 'sdk';
 import {adminIds} from '../lib/accountModel.js';
-import {readAdminDashboard,readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle,memberStudio} from '../lib/nativeAdminData.js';
+import {readAdminDashboard,readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle,memberStudio,memberPayment} from '../lib/nativeAdminData.js';
 import {issueAdminGift,readGiftHistory} from '../lib/nativeAdminGift.js';
 import {readAdminInsights,changeAdminPause} from '../lib/nativeAdminOps.js';
 import {readCampaigns,managePromo,createCampaign,sendCampaignBatch} from '../lib/campaigns.js';
@@ -61,13 +61,14 @@ export default async function(input={}){
  if(!Number.isSafeInteger(batchSchema?.n))throw Error('BATCH_SCHEMA_INVALID');
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
  if(member.profile.id!==ids[0]||!Array.isArray(member.history)||!Array.isArray(member.operations)||!Array.isArray(member.purchases)||(!Array.isArray(member.catalog)||member.catalog.length>19)||!Array.isArray(member.personalStyles))throw Error('MEMBER_CABINET_INVALID');
- for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle,memberStudio]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
+ for(const fn of [readMemberCabinet,memberCabinetAction,readMemberPreview,readCatalogPreview,manageCatalogSample,managePersonalStyle,memberStudio,memberPayment]){let blocked=false;try{await fn({action:'member_work',userId:ids[0],mid:'missing'},{});}catch(e){blocked=e?.parameters?.code==='MEMBER_DENIED'||e?.message==='Открой кабинет из своего Telegram.';}if(!blocked)throw Error('MEMBER_AUTH_FAILED');}
  let previewProbe={checked:0,available:0,chunked:0,archive:0,telegramPreview:0,telegramOriginal:0};
  for(const work of [...member.history.filter(w=>!w.previewAvailable).slice(0,1),...member.history.filter(w=>w.previewAvailable).slice(0,1)]){
   previewProbe.checked++;
   try{const p=await readMemberPreview({mid:work.mid,offset:0},ctx);if(p.available&&typeof p.base64==='string'&&p.base64.length){previewProbe.available++;if(p.nextOffset!=null)previewProbe.chunked++;if(p.source==='archive_preview')previewProbe.archive++;if(p.source==='telegram_preview')previewProbe.telegramPreview++;if(p.source==='telegram_original')previewProbe.telegramOriginal++;}}catch{}
  }
   const studio=await memberStudio({action:'member_studio_status'},ctx);
+ const shop=await memberPayment({action:'member_payment_shop'},ctx);if(!Array.isArray(shop.packages)||typeof shop.enabled!=='boolean')throw Error('PAYMENT_SHOP_INVALID');
  if(typeof studio.active!=='boolean')throw Error('STUDIO_STATUS_INVALID');
  Object.assign(out,{studioSchemaReady:true,studioStatusReady:true,batchIntakeReady:true,memberCabinetReady:true,previewProbe});
  }
