@@ -3,7 +3,7 @@ import {PERSONAL_GET_SQL} from '../lib/nativeAdminModel.js';
 import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
-import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS,visibleStyle,selectablePreset } from '../lib/styles.js';
+import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS,visibleStyle,selectablePreset,stylePrice } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel,clearBatchIntake } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
@@ -208,7 +208,10 @@ export default async function(q){
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(definitions,s.style)){
   if(!visibleStyle(s.style,definitions)||(s.preset&&!selectablePreset(s.style,s.preset,definitions)))return ack('Стиль или образ скрыт. Выбери другой стиль.');
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
-  if((await economyPolicy()).paused)return ack('Генерация временно приостановлена администратором.');
+  const livePolicy=await economyPolicy();
+  if(livePolicy.paused)return ack('Генерация временно приостановлена администратором.');
+  const pricing=stylePrice(s.style,definitions),charged=!await isAdmin(id)&&livePolicy.creditMode;
+  if(!s.priceQuote||s.priceQuote.price!==pricing.price||s.priceQuote.exclusive!==pricing.exclusive||s.priceQuote.charged!==charged){await ack('Проверь актуальную стоимость.');return confirm(id,s,definitions[s.style].name);}
   if(s.style!=='custom')s.styleSpec={...definitions[s.style],description:definitions[s.style].description||''};
   else delete s.styleSpec;
   if(s.batchItems){
@@ -221,7 +224,7 @@ export default async function(q){
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
-  try{reservation=await reserveGeneration(id,mid);}
+  try{reservation=await reserveGeneration(id,mid,pricing.price,pricing.exclusive);}
   catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить баланс генераций. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
