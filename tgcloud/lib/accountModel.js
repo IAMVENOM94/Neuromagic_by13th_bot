@@ -23,7 +23,7 @@ export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=fal
  if(!Number.isSafeInteger(price)||price<1||price>5)return {ok:false,reason:'invalid_price',account:a};
  const q=quota(a,now);
  if(a.jobs.some(j=>j.mid===mid))return {ok:false,reason:'duplicate',account:a};
- const needsCredit=!admin&&creditMode;
+ const needsCredit=!admin&&(creditMode||exclusive);
  const free=needsCredit&&!exclusive?Math.min(price,a.testCredits):0;
  const wallet=needsCredit?price-free:0;
  if(wallet>0&&(!Number.isSafeInteger(paidAvailable)||paidAvailable<wallet))return {ok:false,reason:'no_credits',account:a};
