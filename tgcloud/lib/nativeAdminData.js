@@ -452,7 +452,7 @@ export async function memberStudio(input,ctx){
   if(multi)s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
-  if(!await kv.add(key,{mid,status:'pending'},{ttl:86400}))return {started:false,unknown:true,mid};
+  await kv.set(key,{mid,status:'pending'},{ttl:86400});
   let started=false,unknown=false;
   if(multi){
    const result=await startBatch(id,s,null);
