@@ -110,3 +110,11 @@ test('substyle edits and collection ordering are draft-only until publish; hidde
  reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:5,confirmed:true});
  assert.equal(visibleStyle('magic',styleDefinitions(reg)),true);
 });
+
+import {stylePrice} from './tgcloud/lib/styles.js';
+test('collection price and exclusivity become effective only after explicit publication',()=>{
+ const base=styleDefinitions(null);let reg=patchStyleRegistry(null,{action:'lab_style_save',id:'magic',expectedCatalogVersion:0,...base.magic,description:'Тест',price:4,exclusive:true});
+ assert.deepEqual(stylePrice('magic',styleDefinitions(reg)),{price:1,exclusive:false});assert.deepEqual(stylePrice('magic',styleDefinitions(reg,true)),{price:4,exclusive:true});
+ reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:1,confirmed:true});assert.deepEqual(stylePrice('magic',styleDefinitions(reg)),{price:4,exclusive:true});
+ assert.throws(()=>patchStyleRegistry(reg,{action:'lab_style_save',id:'magic',expectedCatalogVersion:2,...base.magic,description:'Тест',price:0}));assert.throws(()=>styleFields({...base.magic,price:6}));
+});
