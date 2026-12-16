@@ -539,7 +539,10 @@ export function patchStyleRegistry(raw,input){
   if(row.live)registry.entries[id]={...row,draft:null};else delete registry.entries[id];
  }else throw Error('STYLE_INVALID');
  registry.version++;
- return normalizeStyleRegistry(registry);
+ const next=normalizeStyleRegistry(registry);
+ // Bound KV storage even for many long prompts (UTF-8 can take up to 4 bytes per code unit).
+ if(JSON.stringify(next).length>24000)throw Error('STYLE_LIMIT');
+ return next;
 }
 // Workers receive a server-side snapshot at confirmation. If it is absent
 // (older tasks), the current published definition is used instead.
