@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=studio1');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=studio2');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,7 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=studio1/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=studio2/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
@@ -227,7 +227,7 @@ test('studio routes through verified user context, confirms quote before reserva
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'));
  assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
  assert.match(code,/memberWork\(raw,sources\[0\]\.mid\)/);
- assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.add(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
+ assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.set(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
  assert.ok(code.indexOf('sameStudioPrice(draft.quote,quote)')<code.indexOf("await tasks.enqueue('generate'"));
  assert.doesNotMatch(code,/input\.fileId|input\.userId|input\.chatId/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -244,4 +244,10 @@ test('native portrait creation selects a tool locally without closing the app or
  const member=js.slice(js.indexOf('function initMember(){'));
  assert.doesNotMatch(member,/\['member-create','create'\]|\['member-editor','editor'\]|\['member-batch','batch'\]/);
  assert.match(js,/studioChoosePersonal\(row.id\)/);assert.match(js,/studioUseWork\(w\)/);
+});
+
+test('portrait CTA remains local and opens the photo picker',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="studio-create-portrait"/);
+ assert.match(js,/\$\('studio-create-portrait'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;memberTab\('home'\);studioModeSet\('ready'\)/);
 });
