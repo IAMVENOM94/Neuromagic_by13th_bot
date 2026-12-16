@@ -11,7 +11,7 @@ import { decodeBase64 } from './base64.js';
 import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
-import { settleBudget,publishedStyles } from './economy.js';
+import { settleBudget } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
@@ -76,7 +76,7 @@ export async function unlock(id,mid){
 }
 export async function startBatch(id,s,panelId){
  const items=batchItems(s.batchItems),parent=String(s.messageId);
- if(!items||!validBatchId(parent)||!Object.hasOwn(withStyleSnapshot(await publishedStyles(),s.style,s.styleSpec),s.style))return {ok:false,reason:'invalid_batch'};
+ if(!items||!validBatchId(parent)||!Object.hasOwn(withStyleSnapshot(styles,s.style,s.styleSpec),s.style))return {ok:false,reason:'invalid_batch'};
  const children=batchChildIds(parent,items.length),lock='busy:'+id;
  if(!await cache.add(lock,parent,{ttl:900}))return {ok:false,reason:'busy'};
  let ready=false,created=false;
@@ -150,7 +150,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
   if(!await activeJob({cache,kv},id,mid))return;
   await mark(id,mid,'Отправка PNG в Telegram');
-  const definitions=withStyleSnapshot(await publishedStyles(),style,recipe?.styleSpec),styleName=definitions[style]?.name||'Портрет';
+  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=definitions[style]?.name||'Портрет';
   let repeat={};
   if(recipe?.fileId&&Object.hasOwn(definitions,recipe.style)){
    try{
