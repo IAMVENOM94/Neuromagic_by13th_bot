@@ -1,4 +1,5 @@
-import { api, kv, cache } from 'sdk';
+import {batchItems,validBatchId,BATCH_INPUT_PRUNE,BATCH_INPUT_CLEAR} from './photoFlow.js';
+import { api, kv, cache, db } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import {balanceLines} from './balanceModel.js';
 import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
@@ -37,6 +38,13 @@ export async function panel(id,s,text,keyboard,forceNew=false){
   await clearNavigation(id,newId);
  }
 }
+export async function beginBatchIntake(id){
+ if(await busy(id)||await state(id))return say(id,'Сначала заверши или отмени текущий выбор (/cancel).');
+ const mid='batch_'+Date.now().toString(36)+Math.floor(Math.random()*1e10).toString(36);
+ await db.run(BATCH_INPUT_PRUNE,{':uid':id,':before':Date.now()-7200000});
+ return panel(id,{messageId:mid,step:'batch_collect',details:[],intensity:'medium'},'📚 ПАКЕТНАЯ ОБРАБОТКА\n\nОтправь от 2 до 5 фотографий по одной или альбомом. Каждая до 10 МБ. Затем нажми «Далее».\nОдин стиль и уточнения для всех. Каждое фото — отдельная генерация.\n\nДо подтверждения списаний нет.',{inline_keyboard:[[{text:'Далее · выбрать стиль',callback_data:'bn:'+mid}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]},true);
+}
+export async function clearBatchIntake(id,s){if(s?.step==='batch_collect'&&validBatchId(s.messageId))await db.run(BATCH_INPUT_CLEAR,{':uid':id,':batch':s.messageId});}
 export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  s.step='confirm';
  if(s.style==='custom'&&typeof s.personalStyleName==='string'&&s.personalStyleName)styleName='✦ '+s.personalStyleName;
@@ -47,12 +55,17 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  await tryWelcome(id);
  const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
  const paid=!admin?await paidBalance(id).catch(()=>null):0;
+ const batch=batchItems(s.batchItems),count=batch?.length||1;
  const rows=[
-  !admin&&economy.creditMode&&a.testCredits===0&&paid===0?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:'✨ Создать портрет',callback_data:'g:'+mid}],
+  !admin&&economy.creditMode&&(a.testCredits+(paid??0)<count)?[{text:'⭐ Пополнить баланс',callback_data:'shop_stars'}]:[{text:batch?'✨ Обработать '+count+' фото':'✨ Создать портрет',callback_data:'g:'+mid}],
   [{text:'➕ Добавить уточнение',callback_data:'e:'+mid},{text:'🧹 Очистить',callback_data:'c:'+mid}],
   s.style==='custom'?[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}]:[{text:'🔥 Интенсивность',callback_data:'h:'+mid},{text:'🎨 Другой стиль',callback_data:'v:'+mid}],
   [{text:'❌ Отмена',callback_data:'x:'+mid}]
  ];
+ if(batch){
+  const free=Math.min(a.testCredits,count),paidNeeded=count-free;
+  return panel(id,s,'✦ ПАКЕТ · '+count+' ФОТО\n━━━━━━━━━━━━━━━━\n\nСтиль: '+styleName+'\nОбраз: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\nОбщие уточнения ('+details.length+'/'+MAX_DETAILS+'):\n'+lines+'\n\nСтоимость: '+(admin||!economy.creditMode?'без списания личных кредитов':count+' генераций (бесплатные/подарочные: '+free+', общий кошелёк: '+paidNeeded+')')+'\n'+(admin?'Доступ администратора':balanceLines(a,paid,false))+'\n\nКаждое фото обрабатывается отдельно. 9:16 · PNG. Запуск только после подтверждения.'+suffix,{inline_keyboard:rows},forceNew);
+ }
  await panel(id,s,'✦  ТВОЙ БУДУЩИЙ ОБРАЗ\n━━━━━━━━━━━━━━━━\n\n🎨 Стиль: '+styleName+'\n✨ Образ: '+(p?.[1]||'Индивидуальный')+(s.style==='custom'?'':'\nИнтенсивность: '+intensities[normalizeIntensity(s.intensity)].label)+'\n\n'+(s.style==='custom'?'Ваш запрос (':'Уточнения (')+details.length+'/'+MAX_DETAILS+'):\n'+lines+(isRefinement(s)?'\n\n✏️ Свободное редактирование: исходный текст без шаблонов.':details.length?'\n\n✏️ Свободные уточнения сохранены в исходной формулировке.':'')+(isRefinement(s)?'\n\n':'\n\n🔒 Лицо, возраст и пропорции сохраняем. Макияж и укладка в авторских образах подстраиваются под стиль, если не попросишь сохранить их.\n')+'9:16 • высокое качество • PNG\n\n'+(admin?'Доступ: '+remaining:balanceLines(a,paid,false))+'\n\n'+(admin?'👑 Бесплатно для администратора. Аварийная пауза и бюджет API сохраняются.':'Суточного лимита нет. Генерации расходуются по балансу.'+(economy.creditMode?'\n'+(a.testCredits>0?'Списывается 1 бесплатная или подарочная генерация. Баланс: '+a.testCredits:paid===null?'Баланс генераций недоступен.':paid>0?'Списывается 1 генерация с общего баланса: '+paid:'Нет доступных кредитов.'):''))+suffix,{inline_keyboard:rows},forceNew);
 }
 export async function askDetails(id,s,forceNew=false,suffix=''){
