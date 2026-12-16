@@ -1,4 +1,4 @@
-import {normalizeDraft,styleKeyboard,styles,getPreset,intensityKeyboard} from './styles.js';
+import {normalizeDraft,styleKeyboard,styles,getPreset,intensityKeyboard,visibleStyle,selectablePreset} from './styles.js';
 export const PHOTO_MODES=Object.freeze({
  ready:{title:'🎨 Готовые стили',prompt:'Выбери авторский стиль обработки.'},
  custom:{title:'✍️ Ваш запрос',prompt:'Опиши своими словами, что нужно изменить.'},
@@ -26,7 +26,7 @@ export function selectPhotoMode(source,mode){
 }
 export const CATALOG_STYLES=Object.freeze(Object.keys(styles).filter(k=>k!=='custom'));
 export function catalogChoice(style,preset,definitions=styles){
- if(style==='custom'||!Object.hasOwn(definitions,style)||typeof preset!=='string'||!getPreset(style,preset,definitions))return null;
+ if(style==='custom'||!visibleStyle(style,definitions)||typeof preset!=='string'||!selectablePreset(style,preset,definitions))return null;
  return {style,preset};
 }
 export function catalogWaitingDraft(style,preset,callbackId,definitions=styles){
