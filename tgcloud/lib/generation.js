@@ -84,7 +84,7 @@ export async function startBatch(id,s,panelId){
   if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
   await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now()},{ttl:86400});created=true;
   const pricing=stylePrice(s.style,withStyleSnapshot(styles,s.style,s.styleSpec));
-  const reservation=await reserveBatchGeneration(id,children,pricing.price,pricing.exclusive);
+  const reservation=await reserveBatchGeneration(id,children,pricing.price,pricing.exclusive,s.priceQuote?.charged);
   if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
   await cache.set('lastjob:'+id,parent,{ttl:86400});
   await cache.set(jobKey(id,parent),{stage:'Пакет: 0/'+children.length,updated:Date.now()},{ttl:86400});
