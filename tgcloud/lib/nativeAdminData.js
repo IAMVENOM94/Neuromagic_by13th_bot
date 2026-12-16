@@ -232,7 +232,7 @@ export async function catalogWork(style){
 async function memberCatalog(definitions){
  definitions=definitions||await publishedStyles();
  return Promise.all(Object.keys(definitions).filter(id=>id!=='custom'&&visibleStyle(id,definitions)).map(async style=>({
-  id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,
+  id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,price:definitions[style].price??1,exclusive:definitions[style].exclusive===true,
   presets:visiblePresetList(style,definitions).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
  })));
 }
