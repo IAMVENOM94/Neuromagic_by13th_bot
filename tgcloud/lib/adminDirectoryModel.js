@@ -25,6 +25,6 @@ export function safePurchases(rows){return rows.map(r=>({source:r.source,delta:r
 export function safeLastJob(raw){
  if(!raw||typeof raw.stage!=='string'||!Number.isSafeInteger(raw.updated))return null;
  // Only application-defined stage labels and sanitized error codes.
- const stages=['Запуск обработки','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Подготовка изображения в OpenAI','Проверка допуска','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Проверка приостановлена','Генерация сброшена'];
- return {stage:stages.includes(raw.stage)?raw.stage:'Другой этап',updated:raw.updated,code:typeof raw.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(raw.code)?raw.code:null};
+ const stages=['Запуск обработки','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Подготовка изображения в OpenAI','Проверка допуска','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Запуск не подтверждён','Пакет завершён','Проверка приостановлена','Генерация сброшена'];
+ return {stage:stages.includes(raw.stage)||/^Пакет: [0-5]\/[2-5]$/.test(raw.stage)?raw.stage:'Другой этап',updated:raw.updated,code:typeof raw.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(raw.code)?raw.code:null};
 }
