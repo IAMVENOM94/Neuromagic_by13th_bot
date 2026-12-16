@@ -67,7 +67,7 @@ export async function updateStudioSettings(input,ctx){
 import {adminIds,dayKey} from './accountModel.js';
 import {studioSettings,economyPolicy,reserveBudget,settleBudget} from './economy.js';
 import {effectiveImageModel,extractUsage,IMAGE_MODEL_ID} from './economyModel.js';
-import {styles,presetList,intensities,labPreviewSpec,labPhotoSpec,labRunAllowed,labRunActive,labPublicRun,labId,LAB_SLOTS,LAB_DAILY_LIMIT,LAB_START_WINDOW,LAB_POLL_WINDOW,styleDefinitions,STYLE_NEW_LIMIT} from './styles.js';
+import {styles,presetList,intensities,labPreviewSpec,labPhotoSpec,labRunAllowed,labRunActive,labPublicRun,labId,LAB_SLOTS,LAB_DAILY_LIMIT,LAB_START_WINDOW,LAB_POLL_WINDOW,styleDefinitions,STYLE_NEW_LIMIT,visibleStyle} from './styles.js';
 import {downloadSource} from './downloadSource.js';
 import {useVisionFile,uploadVisionFile,deleteVisionFile,terminalResponse} from './visionFile.js';
 import {encodeBase64,decodeBase64} from './base64.js';
@@ -98,7 +98,7 @@ async function labCurrent(id){
 async function labState(id){
  const [cfg,settings,source,session,daily,p,registry]=await Promise.all([labRead('private:config'),studioSettings(),labRead(labSourceKey(id)),labCurrent(id),labRead(labDailyKey(id)),economyPolicy(),readStyleRegistry()]);
  const definitions=styleDefinitions(registry,true),published=styleDefinitions(registry);
- const collection=Object.entries(definitions).filter(([key])=>key!=='custom').map(([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,published:Object.hasOwn(published,key),hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||''}));
+ const collection=Object.entries(definitions).filter(([key])=>key!=='custom').map(([key,v])=>({id:key,name:v.name,description:v.description??styleInfo(key)?.description??'',prompt:v.prompt,hidden:v.hidden===true,order:v.order??1000,variants:presetList(key,definitions).map(p=>({id:p[0],name:p[1],prompt:p[2],hidden:p[3]===true})),published:Object.hasOwn(published,key),publishedHidden:published[key]?.hidden===true,hasDraft:!!registry.entries[key]?.draft,publishedName:published[key]?.name||''}));
  return {activeModel:effectiveImageModel(settings,cfg?.model),version:settings.version,source:source?{messageId:source.messageId,at:source.at,mime:source.mime}:null,session,remaining:Math.max(0,LAB_DAILY_LIMIT-(Number.isSafeInteger(daily)?daily:0)),paused:p.paused||p.cap===0,catalogVersion:registry.version,collection,styleNewLimit:STYLE_NEW_LIMIT,styles:Object.entries(definitions).map(([id,s])=>({id,name:s.name,extra:settings.styleExtras[id]||'',hasDraft:!!registry.entries[id]?.draft,published:Object.hasOwn(published,id),presets:presetList(id,definitions).map(p=>({id:p[0],name:p[1]}))})),intensities:Object.entries(intensities).map(([id,v])=>({id,name:v.label}))};
 }
 export async function receiveLabPhoto(m){
