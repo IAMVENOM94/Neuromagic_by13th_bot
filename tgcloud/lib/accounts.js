@@ -67,9 +67,10 @@ export async function releaseGeneration(id,mid){
  if(paid&&(result.ok||alreadyReleased))await restorePaidPreflight(id,mid);
  return result.ok;
 }
-export async function recordDelivered(id,mid,doc,style,recipe){
- const fileId=doc?.document?.file_id||doc?.result?.document?.file_id;
- return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now()}));
+export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
+ const document=doc?.document||doc?.result?.document;
+ const fileId=document?.file_id;
+ return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now(),sourceFileId:recipe?.fileId,previewFileId:document?.thumbnail?.file_id||document?.thumb?.file_id||previewFileId}));
 }
 export const balanceText=(a,admin=false)=>admin?'Без личного лимита (админ)':'Генерации доступны по балансу';
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
