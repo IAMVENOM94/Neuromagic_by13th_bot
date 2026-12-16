@@ -1,3 +1,4 @@
+import {editorScope} from './photoFlow.js';
 import {db,kv,EndpointError,cache,api,fetch,tasks,FormData,InputFile} from 'sdk';
 import {requireStaff} from './nativeAdminData.js';
 import {salesWindow} from './adminOpsModel.js';
@@ -89,6 +90,7 @@ export async function saveAutoReviewSettings(input){
 }
 function reviewBrief(recipe,definitions=styles){
  const details=normalizeDetails(recipe.details).join('\n');
+ if(recipe.mode==='editor')return 'Selected photo editing tool: '+editorScope(recipe)+'\nOriginal user clarifications:\n'+details;
  if(isRefinement({...recipe,refinement:recipe.refinement===true}))return 'Edit the existing source canvas. User request:\n'+details;
  return 'Selected style: '+(definitions[recipe.style]?.name||recipe.style)+'\nBase artistic direction: '+(definitions[recipe.style]?.prompt||'')+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset,definitions)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;
 }
