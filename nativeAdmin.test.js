@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=pricing1');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=editor1');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,7 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=pricing1/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=editor1/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
@@ -193,3 +193,5 @@ test('variant analytics count only terminal metrics and preserve unknown histori
  const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE generation_metrics(id TEXT PRIMARY KEY,style TEXT,status TEXT,delivered INTEGER,created_at INTEGER); CREATE TABLE generation_variants(id TEXT PRIMARY KEY,preset TEXT); INSERT INTO generation_metrics VALUES('a','magic','completed',1,5),('b','magic','failed',0,6),('c','magic','completed',1,7),('d','magic','completed',1,1)");
  const ins=db.prepare(METRIC_VARIANT_INSERT);assert.equal(ins.run({id:'a',preset:'dragon'}).changes,1);assert.equal(ins.run({id:'a',preset:'wolf'}).changes,0);ins.run({id:'b',preset:'dragon'});ins.run({id:'unrecorded',preset:'wolf'});const rows=db.prepare(METRIC_VARIANT_GROUP).all({since:3,until:10});assert.equal(rows.length,2);assert.equal(rows.find(x=>x.preset==='dragon').terminal,2);assert.equal(rows.find(x=>x.preset==='dragon').delivered,1);assert.equal(rows.find(x=>x.preset==='unknown').terminal,1);assert.equal(metricVariant('invalid-preset!'),'unknown');db.close();
 });
+
+test('member editor handoff is an allowlisted chat action',()=>{assert.equal(memberMenuAction('editor').callback,'photo_editor');const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');assert.match(html,/id="member-editor"/);});
