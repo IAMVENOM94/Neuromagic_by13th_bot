@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=styles1');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=batch1');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,7 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=styles1/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=batch1/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
@@ -145,4 +145,26 @@ test('saved styles use verified account, free CRUD and existing confirmed genera
  assert.match(callback,/db.get\(PERSONAL_GET_SQL,\{':uid':id,':id':key\}\)/);
  const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.match(html,/id="personal-editor"/);
+});
+
+import {BATCH_INPUT_ADD,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR,BATCH_INPUT_PRUNE} from './tgcloud/lib/photoFlow.js';
+test('batch intake SQL limits concurrent album uploads, ignores duplicates and scopes all reads and deletes',()=>{
+ const d=new DatabaseSync(':memory:');
+ d.exec('CREATE TABLE batch_inputs(id TEXT PRIMARY KEY,user_id INTEGER,batch_id TEXT,mid TEXT,file_id TEXT,mime TEXT,created_at INTEGER)');
+ const add=d.prepare(BATCH_INPUT_ADD),list=d.prepare(BATCH_INPUT_LIST),clear=d.prepare(BATCH_INPUT_CLEAR);
+ const p={uid:42,batch:'batch_abc123'},row={...p,mid:'101',file:'private-file',mime:'image/jpeg',now:1};
+ assert.equal(add.run(row).changes,1);assert.equal(add.run(row).changes,0);
+ for(let i=2;i<=5;i++)assert.equal(add.run({...row,mid:String(100+i)}).changes,1);
+ assert.equal(add.run({...row,mid:'106'}).changes,0);
+ assert.equal(list.all(p).length,5);assert.equal(list.all({...p,uid:43}).length,0);
+ assert.equal(add.run({...row,uid:43,now:100}).changes,1);
+ assert.equal(clear.run({...p,uid:44}).changes,0);assert.equal(clear.run(p).changes,5);
+ assert.equal(list.all({...p,uid:43}).length,1);
+ assert.equal(d.prepare(BATCH_INPUT_PRUNE).run({before:101}).changes,1);
+ d.close();
+});
+test('member batch action uses fixed bot handoff and published Mini App entry',()=>{
+ assert.equal(memberMenuAction('batch').callback,'photo_batch');
+ const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.match(html,/id="member-batch"/);assert.match(js,/\['member-batch','batch'\]/);
 });
