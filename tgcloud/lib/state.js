@@ -39,6 +39,7 @@ export async function panel(id,s,text,keyboard,forceNew=false){
 }
 export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  s.step='confirm';
+ if(s.style==='custom'&&typeof s.personalStyleName==='string'&&s.personalStyleName)styleName='✦ '+s.personalStyleName;
  const p=getPreset(s.style,s.preset);
  const details=normalizeDetails(s.details);
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
