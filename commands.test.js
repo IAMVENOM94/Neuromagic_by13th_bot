@@ -9,6 +9,7 @@ test('command lists are role-specific and valid for Telegram',()=>{
  }
  assert.ok(!visitor.some(c=>c.command==='photo'));
  assert.ok(member.some(c=>c.command==='photo'));
+ assert.ok(member.some(c=>c.command==='batch'));assert.ok(!visitor.some(c=>c.command==='batch'));
  assert.ok(!member.some(c=>c.command==='admin'));
  assert.ok(admin.some(c=>c.command==='admin'));
  assert.ok(!commandText('member').includes('/gift'));
