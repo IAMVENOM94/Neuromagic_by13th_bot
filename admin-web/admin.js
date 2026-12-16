@@ -474,11 +474,12 @@ function openStyleEditor(id){
  $('style-editor-title').textContent=row?'Редактирование стиля':'Новый стиль';
  $('style-editor-info').textContent=id+' · '+(row?.published?'В каталоге: '+row.publishedName:'Не опубликован');
  $('style-name').value=row?.name||'';$('style-description').value=row?.description||'';$('style-prompt').value=row?.prompt||'';
- $('style-hidden').checked=row?.hidden===true;$('style-order').value=row?.order??1000;
+ $('style-hidden').checked=row?.hidden===true;$('style-order').value=row?.order??1000;$('style-price').value=row?.price??1;$('style-exclusive').checked=row?.exclusive===true;
  styleVariants=(row?.variants||[{id:'auto',name:'✨ На усмотрение ИИ',prompt:'Follow the published style and user creative direction. Choose a coherent visual concept.',hidden:false}]).map(v=>({...v}));styleVariantsDirty=false;renderVariants();
- $('style-cover-section').hidden=!row?.published;$('style-cover-status').textContent=row?.coverAvailable?'Обложка опубликована.':'Обложка ещё не назначена.';
+ $('style-cover-section').hidden=!row?.published;$('style-cover-status').textContent='Статус обложки не проверен.';
  const pick=$('style-cover-select');pick.replaceChildren();for(const w of row?.coverChoices||[]){const o=el('option',new Date(w.at).toLocaleString('ru-RU')+' · '+w.mid);o.value=w.mid;pick.append(o);}
- $('style-cover-save').disabled=!row?.coverChoices?.length;$('style-cover-remove').disabled=!row?.coverAvailable;
+ $('style-cover-save').disabled=!row?.coverChoices?.length;$('style-cover-remove').disabled=!row?.published;
+ if(row?.published&&$('style-cover-section').open)loadStyleCover();
  for(const key of ['style-test','style-publish','style-discard'])$(key).disabled=!row?.hasDraft;
 }
 function styleMutation(action,fields){
@@ -495,9 +496,10 @@ $('style-new').onclick=()=>{if(!labData||labBusy)return;let id;try{id='st_'+rand
 $('style-save').onclick=()=>{
  const name=$('style-name').value.trim(),description=$('style-description').value.trim(),prompt=$('style-prompt').value.trim();
  if(!name||name.length>60||description.length>400||!prompt||prompt.length>6000){$('style-status').textContent='Заполни название и промпт в пределах лимитов.';return;}
- const order=Number($('style-order').value),hidden=$('style-hidden').checked;
+ const order=Number($('style-order').value),hidden=$('style-hidden').checked,price=Number($('style-price').value),exclusive=$('style-exclusive').checked;
+ if(!Number.isInteger(price)||price<1||price>5){$('style-status').textContent='Укажи стоимость от 1 до 5 кредитов.';return;}
  if(!Number.isInteger(order)||order<0||order>1000||styleVariantsDirty&&styleVariants.some(v=>!v.name.trim()||!v.prompt.trim())){$('style-status').textContent='Проверь порядок и заполни название и промпт каждого подстиля.';return;}
- styleMutation('lab_style_save',{name,description,prompt,hidden,order,...(styleVariantsDirty?{variants:styleVariants}:{}),creating:!labData?.collection?.some(x=>x.id===styleEditId)});
+ styleMutation('lab_style_save',{name,description,prompt,hidden,order,price,exclusive,...(styleVariantsDirty?{variants:styleVariants}:{}),creating:!labData?.collection?.some(x=>x.id===styleEditId)});
 };
 $('style-test').onclick=()=>{
  if(!labData?.collection?.some(x=>x.id===styleEditId&&x.hasDraft))return;
@@ -505,6 +507,21 @@ $('style-test').onclick=()=>{
 };
 $('style-cover-save').onclick=()=>confirmStyle('Назначить эту фотографию публичной обложкой? Подтверди право показа и согласие изображённого человека.',()=>styleMutation('lab_style_cover',{mid:$('style-cover-select').value,confirmed:true}));
 $('style-cover-remove').onclick=()=>confirmStyle('Убрать опубликованную обложку?',()=>styleMutation('lab_style_cover_remove',{confirmed:true}));
+function loadStyleCover(){
+ const id=styleEditId;if(!id||$('style-cover-section').hidden||labBusy)return;
+ $('style-cover-status').textContent='Проверяем обложку…';
+ rpc('adminInsights',{action:'lab_style_cover_state',id},(e,x)=>{if(id!==styleEditId)return;$('style-cover-status').textContent=e||!x?'Не удалось проверить обложку.':x.coverAvailable?'Обложка опубликована.':'Обложка ещё не назначена.';});
+}
+$('style-cover-section').ontoggle=()=>{if($('style-cover-section').open)loadStyleCover();};
+function loadStyleStats(){
+ const days=Number($('style-stats-days').value);$('style-stats-list').replaceChildren(el('p','Загрузка статистики…','detail'));
+ labRequest('lab_style_stats',{days},x=>{
+  const root=$('style-stats-list');root.replaceChildren();
+  for(const row of x.rows||[]){const c=labData?.collection?.find(v=>v.id===row.style),v=c?.variants?.find(p=>p.id===row.preset);const title=(c?.name||(row.style==='custom'?'Свои запросы':row.style))+' · '+(v?.name||(row.preset==='unknown'?'Образ не записан':row.preset==='custom'?'Свой вариант':row.preset));root.append(logLine(title,number(row.delivered)+' PNG · '+number(row.terminal)+' завершённых запросов'));}
+  if(!root.children.length)root.append(el('p','Нет завершённых запросов за период.','detail'));
+ });
+}
+$('style-stats-refresh').onclick=loadStyleStats;
 function confirmStyle(text,run){if(typeof tg?.showConfirm==='function')tg.showConfirm(text,ok=>{if(ok)run();});else if(window.confirm(text))run();}
 $('style-publish').onclick=()=>confirmStyle('Опубликовать сохранённый черновик для всех пользователей? Несохранённые правки формы не публикуются.',()=>styleMutation('lab_style_publish',{confirmed:true}));
 $('style-discard').onclick=()=>confirmStyle('Отменить сохранённый черновик? Опубликованный вариант останется прежним.',()=>styleMutation('lab_style_discard',{confirmed:true}));
@@ -666,7 +683,7 @@ function loadQuality(page=qualityPage){
   $('quality-summary').replaceChildren(logLine('Средняя оценка: '+(x.stats.average==null?'нет оценок':Number(x.stats.average).toFixed(2)+' / 5'),number(x.stats.ratings)+' оценок · '+number(x.stats.low||0)+' оценок 1–2'));
   if(x.compensation)$('quality-summary').append(logLine('Автовозвраты: '+number(x.compensation.credits)+' генераций',number(x.compensation.count)+' подтверждённых операций за всё время'));
   $('quality-auto-refunds').replaceChildren();
-  for(const r of x.compensationRecent||[])$('quality-auto-refunds').append(logLine('Автовозврат +1 · задача '+r.reference,new Date(r.created_at).toLocaleString('ru-RU')));
+  for(const r of x.compensationRecent||[])$('quality-auto-refunds').append(logLine('Автовозврат +'+r.delta+' · задача '+r.reference,new Date(r.created_at).toLocaleString('ru-RU')));
   if(!(x.compensationRecent||[]).length)$('quality-auto-refunds').append(el('p','Автовозвратов пока нет.','detail'));
   $('quality-styles').replaceChildren();
   for(const s of x.styles)$('quality-styles').append(logLine(s.style,Number(s.average).toFixed(2)+' / 5 · '+s.ratings+' оценок'));
@@ -675,7 +692,7 @@ function loadQuality(page=qualityPage){
    const card=el('section','','ops-line');card.append(el('strong',qualityReasons[r.reason]||r.reason),el('p','ID '+r.user_id+' · задача '+r.mid+' · '+r.style+' · '+new Date(r.created_at).toLocaleString('ru-RU'),'detail'),el('p',r.rating?'Оценка: '+r.rating+' / 5':'Без оценки','detail'));
    if(r.comment)card.append(el('p',r.comment));
    card.append(el('p',r.effective_status==='compensated'?(r.compensation_source==='automatic_technical'?'Автоматический возврат за технический сбой':'Компенсация начислена'):r.effective_status==='closed'?'Закрыто без компенсации':'На рассмотрении','detail'));
-   if(r.effective_status==='open')for(const [label,decision] of [['🎁 Компенсировать 1 генерацию','compensate'],['Закрыть без компенсации','close']]){
+   if(r.effective_status==='open')for(const [label,decision] of [['🎁 Вернуть списанные кредиты','compensate'],['Закрыть без компенсации','close']]){
     if(!can(decision==='close'?'quality_close':'quality_compensate'))continue;
     const b=el('button',label,decision==='close'?'secondary':'');b.type='button';b.onclick=()=>resolveQuality(r,decision);card.append(b);
    }
@@ -695,7 +712,7 @@ function resolveQuality(row,decision){
    loadQuality();
   });
  };
- const text=decision==='compensate'?'Начислить 1 генерацию пользователю '+row.user_id+' за задачу '+row.mid+'?':'Закрыть жалобу '+row.mid+' без компенсации?';
+ const text=decision==='compensate'?'Вернуть списанные кредиты пользователю '+row.user_id+' за задачу '+row.mid+'?':'Закрыть жалобу '+row.mid+' без компенсации?';
  if(typeof tg?.showConfirm==='function')tg.showConfirm(text.slice(0,240),ok=>{if(ok)start();});else if(window.confirm(text))start();
 }
 $('quality-refresh').onclick=()=>loadQuality();
@@ -1040,7 +1057,7 @@ function renderStyleCatalog(){
   cover.append(el('span',catalogIcons[style.id]||'✦','catalog-symbol'),el('small',style.sampleAvailable?'Пример загружается…':'Пример ещё не опубликован','catalog-note'));
   if(style.sampleAvailable)queue.push({style:style.id,cover});
   const body=el('div','','catalog-body');
-  body.append(el('h3',style.title),el('p',style.description,'detail'));
+  body.append(el('h3',style.title),el('p',style.description,'detail'),el('p',(style.exclusive?'Эксклюзив · ':'')+(style.price??1)+' кр. за фото'+(style.exclusive?' · общий кошелёк':''),'catalog-price'));
   const select=el('select','');select.setAttribute('aria-label','Выбери образ: '+style.title);
   for(const p of style.presets){const opt=el('option',p.name);opt.value=p.id;select.append(opt);}
   if(style.presets.some(p=>p.id==='auto'))select.value='auto';
