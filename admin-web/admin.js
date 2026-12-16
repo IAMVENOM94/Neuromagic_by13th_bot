@@ -905,6 +905,7 @@ let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGaller
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
  if(name==='catalog'&&memberData)renderStyleCatalog();
+ if(name==='wallet'&&memberData&&!memberBusy)loadWalletShop();
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
 }
@@ -1369,7 +1370,7 @@ function renderMember(x){
  for(const p of x.purchases)$('member-purchases').append(logLine((p.amount==null?'Покупка':money(p.source,p.amount))+' · '+p.delta+' ген.',new Date(p.created_at).toLocaleString('ru-RU')));
  if(!x.purchases.length)$('member-purchases').append(el('p','Покупок пока нет.','detail'));
  $('member-cabinet').hidden=false;$('status').textContent='Данные обновлены: '+new Date().toLocaleTimeString('ru-RU');
- memberButtons(false);studioSyncAvailability();if(x.active)studioPoll(true);
+ memberButtons(false);studioSyncAvailability();if(document.querySelector('[data-member-tab="wallet"][aria-pressed="true"]'))loadWalletShop();if(x.active)studioPoll(true);
 }
 function loadMember(){
  if(memberBusy)return;
@@ -1383,13 +1384,73 @@ function loadMember(){
   try{renderMember(x);}catch{memberData=null;$('status').textContent='Не удалось отобразить кабинет.';memberButtons(true);$('member-refresh').disabled=false;}
  });
 }
+
+let walletShop=null,walletChoice=null,walletRequest=null,walletBusy=false,walletOrder=null,walletPollTimer=null,walletPollCount=0;
+function walletMessage(text){$('wallet-status').textContent=text;}
+function walletStateLabel(state){return ({credited:'Начислено',pending:'Ожидает подтверждения',issued:'Счёт создан',expired:'Срок счёта истёк'})[state]||'Неизвестный статус';}
+function walletRender(){
+ const root=$('wallet-packages');root.replaceChildren();
+ if(!walletShop?.enabled)root.append(el('p','Продажи Stars сейчас недоступны.','detail'));
+ for(const item of walletShop?.packages||[]){
+  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=walletBusy||memberBusy;
+  b.append(el('strong',item.credits+' кредитов'),el('span',item.stars+' ⭐'),el('small',(item.stars/item.credits).toFixed(1)+' ⭐ за кредит'));
+  b.onclick=()=>{if(walletBusy||memberBusy)return;walletChoice=item;walletRequest=personalId();$('wallet-confirm-text').textContent=item.credits+' кредитов · '+item.stars+' ⭐';$('wallet-confirm').hidden=false;walletMessage('Проверь сумму перед оплатой.');};root.append(b);
+ }
+ const recent=$('wallet-recent');recent.replaceChildren();
+ if(walletShop?.recent?.length)recent.append(el('h3','Последние счета Stars'));
+ for(const o of walletShop?.recent||[]){const row=el('div','','wallet-order');row.append(el('strong',o.credits+' кр. · '+o.stars+' ⭐'),el('small',walletStateLabel(o.status)));if(o.status==='pending'){const b=el('button','Проверить','secondary');b.type='button';b.onclick=()=>{walletOrder=o.id;walletPollCount=0;checkWalletOrder();};row.append(b);}recent.append(row);}
+}
+async function loadWalletShop(){
+ if(walletBusy||memberBusy||!memberData)return;
+ walletBusy=true;walletMessage('Загружаем актуальные тарифы…');
+ try{walletShop=await studioRpc({action:'member_payment_shop'});walletMessage('');}catch{walletMessage('Тарифы не загрузились. Обнови данные.');}
+ finally{walletBusy=false;walletRender();}
+}
+async function checkWalletOrder(){
+ clearTimeout(walletPollTimer);
+ if(!walletOrder||walletBusy||memberBusy)return;
+ walletBusy=true;
+ try{
+  const x=await studioRpc({action:'member_payment_status',order:walletOrder});
+  const o=x.order;
+  walletMessage(o.status==='credited'?'Оплата подтверждена! Начислено '+o.credits+' кредитов.':walletStateLabel(o.status)+'. Не оплачивай повторно, если звёзды списаны.');
+  if(o.status==='credited'){walletOrder=null;walletChoice=null;walletRequest=null;$('wallet-confirm').hidden=true;walletBusy=false;loadMember();return;}
+  if(['pending','issued'].includes(o.status)&&walletPollCount++<5)walletPollTimer=setTimeout(checkWalletOrder,5000);
+ }catch{walletMessage('Статус платежа пока неизвестен. Проверь позже, не оплачивай повторно.');}
+ finally{walletBusy=false;}
+}
+async function walletPay(){
+ if(walletBusy||memberBusy||!walletChoice||!walletRequest)return;
+ if(typeof tg?.openInvoice!=='function'){walletMessage('Обнови Telegram для оплаты внутри приложения.');return;}
+ walletBusy=true;$('wallet-pay').disabled=true;walletMessage('Создаём защищённый счёт…');
+ try{
+  const x=await studioRpc({action:'member_payment_invoice',confirmed:true,request:walletRequest,packageId:walletChoice.id,tariffVersion:walletShop.tariffVersion,credits:walletChoice.credits,stars:walletChoice.stars});
+  walletOrder=x.order.id;walletPollCount=0;
+  if(!x.link){walletBusy=false;checkWalletOrder();return;}
+  if(!/^https:\/\/t\.me\/(?:\$|invoice\/)[A-Za-z0-9_-]+$/.test(x.link))throw Error('PAY_LINK');
+  $('wallet-confirm').hidden=true;
+  tg.openInvoice(x.link,status=>{
+   walletBusy=false;$('wallet-pay').disabled=false;
+   walletMessage(status==='cancelled'?'Оплата отменена. Проверяем состояние счёта.':'Проверяем подтверждение платежа…');
+   checkWalletOrder();
+  });
+  return;
+ }catch(e){walletMessage(e?.parameters?.code==='PAY_PRICE'?'Тариф изменился. Обнови цены и выбери пакет заново.':'Счёт не подтверждён. Если уже было списание, не оплачивай повторно.');}
+ walletBusy=false;$('wallet-pay').disabled=false;
+}
+function initWalletShop(){
+ $('member-shop').onclick=()=>{memberTab('wallet');$('wallet-packages').scrollIntoView({block:'start',behavior:'smooth'});};
+ $('wallet-pay').onclick=walletPay;$('wallet-cancel').onclick=()=>{if(walletBusy)return;walletChoice=null;walletRequest=null;$('wallet-confirm').hidden=true;};
+ $('wallet-refresh').onclick=()=>{if(walletBusy||memberBusy)return;if(walletOrder)checkWalletOrder();else loadMember();};
+}
+
 function initMember(){
  document.title='Нейромагия · AI-фотостудия';document.body.classList.add('member-mode');
  $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Твоя '),el('em','фотостудия'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
- for(const [id,menu] of [['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
- initStudio();initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ for(const [id,menu] of [['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
+ initStudio();initWalletShop();initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
