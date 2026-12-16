@@ -8,9 +8,10 @@ import {deleteUiMessage} from './chatCleanup.js';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered } from './accounts.js';
+import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
 import { settleBudget } from './economy.js';
-import {diagnosticCode,responseCode,errorHint,providerCode,imageResult} from './generationDiagnostics.js';
+import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -30,12 +31,22 @@ export async function mark(id,mid,stage,code){
 export async function unlock(id,mid){
  if(String(await cache.get('busy:'+id))===String(mid)) await cache.delete('busy:'+id);
 }
-export async function fail(id,mid,code){
+export async function fail(id,mid,code,evidence){
  if(!await activeJob({cache,kv},id,mid))return;
+ let compensation='';
+ if(evidence?.reason){
+  try{
+   const rec=await kv.get(responseKey(id,mid),{consistent:true});
+   if(rec?.responseId===evidence.responseId&&/^resp_[A-Za-z0-9_-]{1,200}$/.test(rec.responseId)&&await activeJob({cache,kv},id,mid)){
+    await kv.set(responseKey(id,mid),{responseId:rec.responseId,terminal:true},{ttl:86400});
+    compensation=await compensateTechnicalFailure(id,String(mid),evidence.reason);
+   }
+  }catch{compensation='unconfirmed';}
+ }
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
  try{await recordGenerationError(id,mid,code);}catch{}
- await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
+ await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+(compensation==='credited'||compensation==='already'?'\n🎁 Компенсация подтверждена: 1 генерация возвращена на общий баланс. /wallet — история.':compensation==='unconfirmed'?'\nНе удалось подтвердить автоматический возврат. Обратись в поддержку.':'')+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
@@ -47,7 +58,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  const image=imageResult(data);
  if(status==='completed'&&image){
   let bytes;
-  try{bytes=decodeBase64(image.result);if(bytes.length<8 || bytes[0]!==137 || bytes[1]!==80 || bytes[2]!==78 || bytes[3]!==71)throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'));}
+  try{bytes=decodeBase64(image.result);if(bytes.length<8||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'),{reason:confirmedInvalidPng(data,bytes),responseId:data.id});}
   const review=await qualityReviewGate(id,mid,recipe);
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
   if(!await activeJob({cache,kv},id,mid))return;
@@ -94,7 +105,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    await kv.set(k,{responseId:rec.responseId,terminal:true},{ttl:86400});
   }
  }catch{}
- await fail(id,mid,responseCode(data));
+ await fail(id,mid,responseCode(data),{reason:confirmedTechnicalFailure(data),responseId:data?.id});
 }
 export function httpCode(e,stage){return diagnosticCode(e,stage);}
 export async function apiError(r){let data;try{data=await r.json();}catch{}const c=providerCode(data);const s=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:500;return Error('HTTP_'+s+(c?'_'+c:''));}
