@@ -122,7 +122,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './tgcloud/lib/nativeAdminModel.js';
 test('personal style storage enforces ownership, create idempotency, revisions and per-account limit',()=>{
  const db=new DatabaseSync(':memory:');
- db.exec('CREATE TABLE personal_styles(user_id INTEGER,id TEXT,name TEXT,prompt TEXT,version INTEGER,updated_at INTEGER,UNIQUE(user_id,id))');
+ db.exec('CREATE TABLE personal_styles(key TEXT PRIMARY KEY,user_id INTEGER,id TEXT,name TEXT,prompt TEXT,version INTEGER,updated_at INTEGER)');
  const create=db.prepare(PERSONAL_CREATE_SQL),update=db.prepare(PERSONAL_UPDATE_SQL),del=db.prepare(PERSONAL_DELETE_SQL),get=db.prepare(PERSONAL_GET_SQL),list=db.prepare(PERSONAL_LIST_SQL);
  const row={uid:42,id:'a'.repeat(32),name:'Лунный портрет',prompt:'Лунный свет. Сохрани лицо.',now:1};
  assert.equal(create.run(row).changes,1);assert.equal(create.run(row).changes,0);
