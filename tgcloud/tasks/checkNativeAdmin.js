@@ -33,6 +33,9 @@ export default async function(input={}){
   return {effectiveImageModel:after.effectiveModel,baseModel:after.baseModel,modelAccessVerified:true,settingsChanged:view.effectiveModel!==model,paidGeneration:false};
  }
 
+ // Separate bounded checks avoid exhausting the shared KV API quota.
+ const scope=input.scope||'all',ctx={initData:{user:{id:ids[0]}}},out={};
+ if(scope==='all'||scope==='auth'){
  let denied=false;
  try{await readAdminDashboard({userId:ids[0]},{});}catch(e){if(e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.')denied=true;else throw e;}
  if(!denied)throw Error('ADMIN_AUTH_FAILED');
@@ -40,12 +43,18 @@ export default async function(input={}){
   let blocked=false;try{await fn({target:ids[0],count:1},{});}catch(e){blocked=e?.parameters?.code==='ADMIN_DENIED'||e?.message==='Доступ только администраторам.';}
   if(!blocked)throw Error('GIFT_AUTH_FAILED');
  }
+  out.unauthenticatedDenied=denied;out.giftAuthReady=true;
+ }
+ if(scope==='all'||scope==='dashboard'){
  // Simulated authenticated context from the trusted CLI smoke test, never a public input.
  const result=await readAdminDashboard({page:0},{initData:{user:{id:ids[0]}}});
  if(!Number.isSafeInteger(result.userCount)||!Array.isArray(result.users)||result.users.length>20)throw Error('ADMIN_DATA_INVALID');
  const stats=await readAdminInsights({days:7},{initData:{user:{id:ids[0]}}});
  if(!Number.isSafeInteger(stats.errorCount)||!Array.isArray(stats.recent)||!result.control?.audit)throw Error('ADMIN_INSIGHTS_INVALID');
- const ctx={initData:{user:{id:ids[0]}}};
+  if(result.access?.role!=='owner')throw Error('ADMIN_STAFF_INVALID');
+  Object.assign(out,{nativeAdminReady:true,insightsReady:true,userCount:result.userCount,rows:result.users.length});
+ }
+ if(scope==='all'||scope==='member'){
  const batchSchema=await db.get('SELECT count(*) AS n FROM batch_inputs WHERE user_id=:uid',{':uid':ids[0]});
  if(!Number.isSafeInteger(batchSchema?.n))throw Error('BATCH_SCHEMA_INVALID');
  const member=await readMemberCabinet({action:'member_profile',userId:1},ctx);
@@ -56,6 +65,9 @@ export default async function(input={}){
   previewProbe.checked++;
   try{const p=await readMemberPreview({mid:work.mid,offset:0},ctx);if(p.available&&typeof p.base64==='string'&&p.base64.length){previewProbe.available++;if(p.nextOffset!=null)previewProbe.chunked++;if(p.source==='archive_preview')previewProbe.archive++;if(p.source==='telegram_preview')previewProbe.telegramPreview++;if(p.source==='telegram_original')previewProbe.telegramOriginal++;}}catch{}
  }
+  Object.assign(out,{batchIntakeReady:true,memberCabinetReady:true,previewProbe});
+ }
+ if(scope==='all'||scope==='analytics'){
  const campaigns=await readCampaigns({},ctx),metrics=await readMetrics({days:7},ctx);
  if(!Array.isArray(campaigns.promos)||!Array.isArray(metrics.rows)||!Number.isSafeInteger(campaigns.audience))throw Error('ADMIN_CAMPAIGNS_INVALID');
  const coverage=await backfillAdminIdentity(configuredUsers(cfg,policy(await kv.get('economy:policy:v1',{consistent:true}))));
@@ -63,18 +75,26 @@ export default async function(input={}){
  if(directory.count!==1||card.user.id!==ids[0]||!Array.isArray(card.wallet))throw Error('ADMIN_DIRECTORY_INVALID');
  const analytics=await readAnalytics({days:7},ctx),report=await checkReport({days:7},ctx);
  if(analytics.trend.length!==7||!report.ready||report.bytes<1000)throw Error('ADMIN_REPORT_INVALID');
+  Object.assign(out,{campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,reportReady:report.ready,identityCoverage:coverage});
+ }
+ if(scope==='all'||scope==='lab'){
  const settings=await readStudioSettings({},ctx);
  if(settings.tariffs.length!==4||settings.styles.length!==7||typeof settings.effectiveModel!=='string')throw Error('ADMIN_SETTINGS_INVALID');
  const lab=await adminLab({action:'lab_state'},ctx),preview=await adminLab({action:'lab_preview',style:'magic',preset:'auto',intensity:'medium',details:'',extra:'',compareStyle:false,modelA:settings.effectiveModel,modelB:settings.effectiveModel},ctx);
  if(!Array.isArray(lab.styles)||lab.styles.length<8||lab.styles.length>20||!Array.isArray(lab.collection)||!Number.isSafeInteger(lab.catalogVersion)||preview.samePrompt!==true||!preview.promptA.includes('IDENTITY LOCK'))throw Error('ADMIN_LAB_INVALID');
+  const variants=await adminLab({action:'lab_style_stats',days:30},ctx);
+  if(!Array.isArray(variants.rows)||lab.collection.some(x=>!Number.isInteger(x.price)||x.price<1||x.price>5||typeof x.exclusive!=='boolean'))throw Error('STYLE_PRICING_INVALID');
+  Object.assign(out,{styleRegistryReady:true,styleRegistryVersion:lab.catalogVersion,styleCollectionCount:lab.collection.length,settingsReady:true,labReady:true,stylePricingReady:true,styleStatsReady:true});
+ }
+ if(scope==='all'||scope==='ops'){
  const quality=await adminQuality({action:'quality_list',filter:'open'},ctx);
  if(!Array.isArray(quality.rows)||!Number.isSafeInteger(quality.count)||!quality.automatic||!Number.isSafeInteger(quality.automatic.settings.limit)||!Array.isArray(quality.automatic.rows))throw Error('ADMIN_QUALITY_INVALID');
  const notice=await adminNotices({action:'notice_list'},ctx),scheduler=await runAdminNotices({dryRun:true});
  if(!Array.isArray(notice.rows)||!Number.isSafeInteger(notice.unread)||scheduler.sent!==0)throw Error('ADMIN_NOTICE_INVALID');
  const staff=await adminStaff({action:'staff_list'},ctx),tech=await supportErrors({},ctx);
- if(result.access?.role!=='owner'||!staff.owners.includes(ids[0])||!Array.isArray(staff.staff)||!Array.isArray(tech.errors))throw Error('ADMIN_STAFF_INVALID');
- // Backup verification is performed by a separate read-only CLI invocation.
- // Test denial and read paths only: never pause the production studio during deploy.
- // Never log individual user IDs, names, balances or credentials.
- return {styleRegistryReady:true,styleRegistryVersion:lab.catalogVersion,styleCollectionCount:lab.collection.length,batchIntakeReady:true,memberCabinetReady:true,previewProbe,nativeAdminReady:true,giftAuthReady:true,insightsReady:true,campaignsReady:true,metricsReady:true,directoryReady:true,analyticsReady:true,settingsReady:true,labReady:true,qualityReady:true,noticeReady:true,staffReady:true,backupsCheckedSeparately:true,reportReady:report.ready,identityCoverage:coverage,pauseAuthReady:true,unauthenticatedDenied:denied,userCount:result.userCount,rows:result.users.length};
+ if(!staff.owners.includes(ids[0])||!Array.isArray(staff.staff)||!Array.isArray(tech.errors))throw Error('ADMIN_STAFF_INVALID');
+  Object.assign(out,{qualityReady:true,noticeReady:true,staffReady:true});
+ }
+ if(!Object.keys(out).length)throw Error('ADMIN_CHECK_SCOPE_INVALID');
+ return out;
 }
