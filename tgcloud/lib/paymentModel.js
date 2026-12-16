@@ -54,6 +54,6 @@ export function validNativeInvoiceLink(url){
 export function nativeStarsStatus(order,event,uid,now=Date.now()){
  if(!order||order.user_id!==uid)return null;
  const credited=event?.id==='purchase:stars:'+order.id&&event.user_id===uid&&event.delta===order.credits&&event.kind==='purchase'&&event.source==='stars';
- const status=credited?'credited':order.status==='paid'||String(order.status).startsWith('approved:')?'pending':order.status==='issued'&&now-order.created_at<=3600000?'issued':'expired';
+ const status=credited?'credited':order.status==='paid'||String(order.status).startsWith('approved:')?'pending':order.status==='issued'&&Number.isSafeInteger(order.created_at)&&order.created_at<=now&&now-order.created_at<=3600000?'issued':'expired';
  return {id:order.id,packageId:order.package_id,credits:order.credits,stars:order.stars,status};
 }
