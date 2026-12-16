@@ -116,7 +116,7 @@ export function editorKeyboard(mid){
  return {inline_keyboard:[...rows,[{text:'⬅️ Способ обработки',callback_data:'m:'+mid+':back'}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]};
 }
 export function selectEditorTool(source,id){
- if(!editorTool(id)||!source?.fileId||source.mode!=='editor')throw Error('EDITOR_INVALID');
+ if(!editorTool(id)||!source?.fileId||source.mode!=='editor'||source.step!=='editor_tool')throw Error('EDITOR_INVALID');
  const s=normalizeDraft({...source,style:'custom',step:'details',editorTool:id,details:[],refinement:false});
  delete s.preset;delete s.customConcept;delete s.priceQuote;delete s.styleSpec;return s;
 }
