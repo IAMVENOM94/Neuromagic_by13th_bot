@@ -1,4 +1,5 @@
-import { api, cache, tasks, kv } from 'sdk';
+import {PERSONAL_GET_SQL} from '../lib/nativeAdminModel.js';
+import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
@@ -11,7 +12,7 @@ import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,sh
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft} from '../lib/photoFlow.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
@@ -82,6 +83,18 @@ export default async function(q){
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
  if(q.data==='create'){await ack();return photoMenu(id,screenId);}
+ if(String(q.data||'').startsWith('personal:')){
+  const key=q.data.slice(9);
+  if(!validPersonalStyleId(key))return ack('Стиль недоступен.');
+  if(await busy(id))return ack('Предыдущая обработка выполняется.');
+  if(await state(id))return ack('Сначала заверши или отмени текущий выбор.');
+  const row=await db.get(PERSONAL_GET_SQL,{':uid':id,':id':key});
+  if(!row)return ack('Этот стиль удалён или недоступен.');
+  let draft;try{draft=personalWaitingDraft(row,q.id);}catch{return ack('Не удалось выбрать стиль.');}
+  await ack();
+  await panel(id,draft,'✦ '+draft.personalStyleName+'\n\n📸 Пришли фотографию JPG/PNG/WEBP до 10 МБ.\n\nПромпт будет загружен из твоего стиля. Генерация только после подтверждения.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+  await markArchiveNotice(id);return;
+ }
  if(String(q.data||'').startsWith('catalog:')){
   const parts=q.data.split(':'),choice=parts.length===3?catalogChoice(parts[1],parts[2]):null;
   if(!choice)return ack('Этот образ больше недоступен.');
