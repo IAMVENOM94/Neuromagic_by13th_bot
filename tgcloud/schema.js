@@ -130,3 +130,8 @@ export const batchInputs=table('batch_inputs',{
 export const generationVariants=table('generation_variants',{
  id:text('id').primaryKey(),preset:text('preset').notNull()
 });
+
+// Short-lived upload chunks, erased on seal/discard/expiry.
+export const studioUploadChunks=table('studio_upload_chunks',{
+ id:text('id').primaryKey(),userId:integer('user_id').notNull(),sessionId:text('session_id').notNull(),slot:integer('slot').notNull(),offset:integer('offset').notNull(),body:text('body').notNull(),createdAt:integer('created_at').notNull()
+},t=>({owner:index('studio_upload_owner').on(t.userId,t.sessionId,t.slot,t.offset),date:index('studio_upload_date').on(t.createdAt)}));
