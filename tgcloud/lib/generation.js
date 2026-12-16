@@ -11,7 +11,7 @@ import { decodeBase64 } from './base64.js';
 import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
-import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './batchDeliveryModel.js';
+import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './pollRecovery.js';
 import { settleBudget } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;

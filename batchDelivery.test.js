@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './tgcloud/lib/batchDeliveryModel.js';
+import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './tgcloud/lib/pollRecovery.js';
 test('recover only existing failed or stalled delivery, never an active sender or finished result',()=>{
  const rec={responseId:'resp_x',style:'magic'},job={stage:'Отправка PNG в Telegram',updated:1000},done={stage:'Ошибка'},receipt={fileId:'file',messageId:123};
  assert.equal(deliveryRecoveryAllowed(job,null,rec,null,false,180000),false);

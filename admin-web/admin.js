@@ -1342,11 +1342,12 @@ async function studioStart(){
   else{studioInvalidate();studioStatus((e?.message||'Загрузка не подтверждена.')+' Обработка не запускалась. Подготовь фото заново.');}
  }finally{studioSetBusy(false);if(memberData?.active||studioUncertain)studioPoll(true);}
 }
+let studioRecoverMid=null,studioRecoverChecks=0;
 function studioRenderProgress(x){
  const panel=$('studio-progress');panel.hidden=!x.active&&!x.job&&!x.batch&&!studioUncertain;
  $('studio-progress-title').textContent=x.batch?'Пакет · получено '+x.batch.success+' из '+x.batch.total+' PNG':x.job?.stage||'Статус пока неизвестен';
  const root=$('studio-progress-list');root.replaceChildren();
- if(x.batch){root.append(el('p','Завершено задач: '+x.batch.finished+'/'+x.batch.total+' · Не получено: '+(x.batch.total-x.batch.success),'detail'));for(const row of x.batch.rows||[]){const item=logLine('Фото '+row.index,row.stage+(row.code?' · '+row.code:''));if(row.mid&&row.recoverable){const b=el('button','Восстановить готовый PNG','secondary');b.type='button';b.onclick=()=>catalogConfirm('Проверить существующий результат и доставить PNG без новой генерации? Если предыдущая отправка всё-таки прошла, файл может прийти повторно.',async()=>{if(b.disabled)return;b.disabled=true;try{await studioRpc({action:'member_studio_recover_png',mid:row.mid,confirmed:true});studioStatus('Проверка готового результата запрошена. Новая генерация не запускается.');}catch(e){studioStatus(e?.message||'Восстановление не подтверждено.');}finally{b.disabled=false;}});item.append(b);}else if(row.mid&&row.done&&row.stage==='Готово'){const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:row.mid},false);item.append(b);}root.append(item);}}
+ if(x.batch){root.append(el('p','Завершено задач: '+x.batch.finished+'/'+x.batch.total+' · Не получено: '+(x.batch.total-x.batch.success),'detail'));for(const row of x.batch.rows||[]){const item=logLine('Фото '+row.index,row.stage+(row.code?' · '+row.code:''));if(row.mid&&row.recoverable){const b=el('button','Восстановить готовый PNG','secondary');b.type='button';b.onclick=()=>catalogConfirm('Проверить существующий результат и доставить PNG без новой генерации? Если предыдущая отправка всё-таки прошла, файл может прийти повторно.',async()=>{if(b.disabled)return;b.disabled=true;try{await studioRpc({action:'member_studio_recover_png',mid:row.mid,confirmed:true});studioRecoverMid=row.mid;studioRecoverChecks=12;studioStatus('Проверка готового результата запрошена. Новая генерация не запускается.');studioPoll(true);}catch(e){studioStatus(e?.message||'Восстановление не подтверждено.');}finally{b.disabled=false;}});item.append(b);}else if(row.mid&&row.done&&row.stage==='Готово'){const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:row.mid},false);item.append(b);}root.append(item);}}
  else if(x.job?.code)root.append(el('p','Код: '+x.job.code,'detail'));
  $('member-job').textContent=x.active?'Обработка: '+(x.job?.stage||'выполняется'):'Готов к новой обработке';
 }
@@ -1360,9 +1361,17 @@ function studioPoll(immediate=false){
    const wasActive=studioLastActive||memberData?.active;studioLastActive=x.active;studioRenderProgress(x);
    if(memberData)memberData.active=x.active;
    if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' фото готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' фото. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
+   if(studioRecoverMid){
+    const recovered=x.batch?.rows?.find(r=>r.mid===studioRecoverMid);
+    if(recovered?.done&&recovered.stage==='Готово'&&recovered.code!=='PNG_HISTORY_UNCONFIRMED'){
+     studioRecoverMid=null;studioRecoverChecks=0;studioStatus('PNG восстановлен. Проверь чат и галерею.');if(!memberBusy)loadMember();
+    }else if(--studioRecoverChecks<=0){
+     studioRecoverMid=null;studioRecoverChecks=0;studioStatus('Восстановление пока не подтверждено. Проверь статус позднее. Не запускай новую генерацию.');
+    }
+   }
    studioSyncAvailability();
-   if(x.active||studioUncertain)studioPoll();
-  }catch{if(memberData?.active||studioUncertain)studioPoll();}
+   if(x.active||studioUncertain||studioRecoverMid)studioPoll();
+  }catch{if(studioRecoverMid&&--studioRecoverChecks<=0){studioRecoverMid=null;studioRecoverChecks=0;studioStatus('Не удалось подтвердить восстановление. Проверь статус позднее.');}if(memberData?.active||studioUncertain||studioRecoverMid)studioPoll();}
   finally{studioPolling=false;}
  },immediate?100:10000);
 }
@@ -1392,7 +1401,7 @@ function initStudio(){
  $('studio-quote-cancel').onclick=()=>{const session=studioSession;studioInvalidate();if(session)studioRpc({action:'member_studio_discard',session}).catch(()=>{});studioStatus('Измени настройки и рассчитай стоимость заново.');};
  $('studio-progress-refresh').onclick=()=>studioPoll(true);
  $('studio-progress-gallery').onclick=()=>{memberTab('works');loadMember();};
- document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(studioTimer);else if(memberData?.active||studioUncertain)studioPoll(true);});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(studioTimer);else if(memberData?.active||studioUncertain||studioRecoverMid)studioPoll(true);});
  studioModeSet('ready');studioRenderSources();
 }
 
