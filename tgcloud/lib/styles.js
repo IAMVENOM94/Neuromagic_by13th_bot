@@ -340,8 +340,8 @@ const presets = {
 };
 
 export const size='1008x1792';
-export const presetList=style=>Object.hasOwn(presets,style)?presets[style]:[];
-export const getPreset=(style,id)=>presetList(style).find(p=>p[0]===id);
+export const presetList=(style,definitions=styles)=>Object.hasOwn(presets,style)?presets[style]:validManagedStyleId(style)&&Object.hasOwn(definitions,style)?[['auto','✨ На усмотрение ИИ','Follow the published style and user creative direction. Choose a coherent visual concept.']]:[];
+export const getPreset=(style,id,definitions=styles)=>presetList(style,definitions).find(p=>p[0]===id);
 
 export const intensities=Object.freeze({
  low:{label:'🌫 Лёгкая',prompt:'Subtle interpretation of the selected visual concept: restrained costume changes, soft effects and natural lighting. Keep original pose, framing and recognizable features particularly close. The selected style must still be visible.'},
@@ -410,8 +410,8 @@ export const UNIVERSAL_ANATOMY_RULE=[
 export function isRefinement(s){
  return s?.style==='custom'&&s.refinement!==false&&(s.refinement===true||String(s.messageId||'').startsWith('edit'));
 }
-export function acceptsFreeformDetails(s){
- return !!s&&Object.hasOwn(styles,s.style)&&['details','confirm'].includes(s.step);
+export function acceptsFreeformDetails(s,definitions=styles){
+ return !!s&&Object.hasOwn(definitions,s.style)&&['details','confirm'].includes(s.step);
 }
 export function buildRefinementPrompt(details){
  const edits=normalizeDetails(details);
@@ -419,14 +419,14 @@ export function buildRefinementPrompt(details){
  // Direct editing: no studio prefix, preset, keyword rules or prompt rewriting.
  return edits.join('\n');
 }
-export function buildPrompt(style,details='',preset='',intensity='medium',operatorExtra=''){
- if(!Object.hasOwn(styles,style))throw Error('Unknown style');
- const p=getPreset(style,preset)||getPreset(style,'auto');
+export function buildPrompt(style,details='',preset='',intensity='medium',operatorExtra='',definitions=styles){
+ if(!Object.hasOwn(definitions,style))throw Error('Unknown style');
+ const p=getPreset(style,preset,definitions)||getPreset(style,'auto',definitions);
  const extra=normalizeDetails(details).join('\n');
  const strength=intensities[normalizeIntensity(intensity)];
  return [
   style==='custom'?'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Apply only the user-defined creative direction.':'IMAGE EDITING BRIEF. Use the source photograph as the identity and anatomy reference. Follow the selected intensity for all artistic changes.',
-  styles[style].prompt,
+  definitions[style].prompt,
   style!=='custom'&&typeof operatorExtra==='string'&&operatorExtra.trim()? 'Additional studio aesthetic direction (creative defaults only; never override identity, age, anatomy, explicit user requests, or safety constraints): '+operatorExtra.trim().slice(0,600):'',
   p?'Selected visual concept: '+p[2]:'',
   style==='custom'?'CUSTOM REQUEST: Do not add a preset aesthetic, costume, fantasy effects or setting unless requested. Interpret any explicit edit in ordinary language, including additions, removals, replacements, local repairs, styling, retouching and composition changes. Execute the requested scope fully; preserve only unspecified elements.': 'TRANSFORMATION INTENSITY: '+strength.prompt,
@@ -443,13 +443,13 @@ export function buildPrompt(style,details='',preset='',intensity='medium',operat
   style==='custom'&&extra? 'FREE-FORM EDIT EXECUTION: The supplied image is the current canvas, which may be an original photo or a previously generated result. Treat the user edit list below as the primary visual task, not optional suggestions. Understand the meaning of arbitrary natural-language instructions without requiring predefined keywords or a preset. Apply every compatible requested change, including local and global edits, changes to objects, colors, clothing, background, hairstyle, makeup, lighting, framing and correction of generated anatomy. Preservation defaults apply only to elements not requested to change; do not preserve an error that the user explicitly asks to correct. Maintain recognizable facial identity, age-appropriate treatment and plausible anatomy. Where requests conflict, the latest explicit instruction wins; honor explicit preservation requests. Match the requested magnitude: subtle when requested, clearly visible when requested, and fully realized for replacements or removals. Do not silently substitute a generic enhancement, unchanged image or unrelated artistic effect. Before finalizing, compare the edited image to the supplied canvas and check each requested change individually; correct missing changes within this generation while retaining unaffected content.\n\nUSER EDIT LIST (apply all compatible items in order):\n'+extra:''
  ].filter(Boolean).join('\n\n');
 }
-export function styleKeyboard(messageId){
- return {inline_keyboard:[...Object.entries(styles).filter(([id])=>id!=='custom').map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
+export function styleKeyboard(messageId,definitions=styles){
+ return {inline_keyboard:[...Object.entries(definitions).filter(([id])=>id!=='custom').map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
 }
-export function presetKeyboard(style,mid){
- const entries=presetList(style).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
+export function presetKeyboard(style,mid,definitions=styles){
+ const entries=presetList(style,definitions).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
  const rows=[];for(let i=0;i<entries.length;i+=2)rows.push(entries.slice(i,i+2));
- const auto=getPreset(style,'auto');
+ const auto=getPreset(style,'auto',definitions);
  if(auto)rows.push([{text:auto[1],callback_data:'p:'+mid+':auto'}]);
  rows.push([{text:'✏️ Свой вариант',callback_data:'e:'+mid}],[{text:'⬅️ К стилям',callback_data:'v:'+mid}]);
  return {inline_keyboard:rows};
@@ -464,13 +464,15 @@ export const LAB_START_WINDOW=30*60*1000;
 export const LAB_POLL_WINDOW=50*60*1000;
 export const LAB_ACTIVE_STATES=Object.freeze(['queued','preparing','submitting','submitted','delivering','poll_paused']);
 export const labId=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
-export function labPreviewSpec(input,settings,activeModel){
+export function labPreviewSpec(input,settings,activeModel,registry={version:0,entries:{}}){
+ const published=styleDefinitions(registry),drafts=styleDefinitions(registry,true),definitions=input?.catalogDraft===true?drafts:published;
  const model=x=>typeof x==='string'&&/^gpt-image-[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(x);
- if(!input||!Object.hasOwn(styles,input.style)||!Object.hasOwn(intensities,input.intensity)||typeof input.preset!=='string'||(input.preset!==''&&!getPreset(input.style,input.preset))||typeof input.details!=='string'||input.details.length>1000||typeof input.extra!=='string'||input.extra.length>600||typeof input.compareStyle!=='boolean'||!model(input.modelA)||!model(input.modelB))throw Error('LAB_INVALID');
+ if(!input||!Object.hasOwn(definitions,input.style)||!Object.hasOwn(intensities,input.intensity)||typeof input.preset!=='string'||(input.preset!==''&&!getPreset(input.style,input.preset,definitions))||typeof input.details!=='string'||input.details.length>1000||typeof input.extra!=='string'||input.extra.length>600||typeof input.compareStyle!=='boolean'||!model(input.modelA)||!model(input.modelB))throw Error('LAB_INVALID');
  const saved=input.style==='custom'?'':settings.styleExtras[input.style]||'',draft=input.style==='custom'?'':input.extra.trim();
- const a=buildPrompt(input.style,input.details,input.preset,input.intensity,input.compareStyle?saved:draft);
- const b=buildPrompt(input.style,input.details,input.preset,input.intensity,draft);
- return {version:settings.version,style:input.style,preset:input.preset,intensity:input.intensity,modelA:input.modelA,modelB:input.modelB,activeModel,compareStyle:input.compareStyle,promptA:a,promptB:b,size,quality:'high',samePrompt:a===b};
+ const aDefs=input.catalogDraft===true&&input.compareStyle&&Object.hasOwn(published,input.style)?published:definitions;
+ const a=buildPrompt(input.style,input.details,input.preset,input.intensity,input.compareStyle?saved:draft,aDefs);
+ const b=buildPrompt(input.style,input.details,input.preset,input.intensity,draft,definitions);
+ return {version:settings.version,catalogVersion:registry.version,catalogDraft:input.catalogDraft===true,style:input.style,preset:input.preset,intensity:input.intensity,modelA:input.modelA,modelB:input.modelB,activeModel,compareStyle:input.compareStyle,promptA:a,promptB:b,size,quality:'high',samePrompt:a===b};
 }
 export function labRunAllowed(session,slot,record,now=Date.now()){
  return !!session&&labId(session.id)&&LAB_SLOTS.includes(slot)&&!record&&Number.isSafeInteger(session.createdAt)&&now>=session.createdAt&&now-session.createdAt<LAB_START_WINDOW;
@@ -490,4 +492,58 @@ export function labPublicRun(r,now=Date.now()){
  let status=r.status;
  if(LAB_ACTIVE_STATES.includes(status)&&!labRunActive(r,now))status='expired';
  return {status,model:r.model,createdAt:r.createdAt,updatedAt:r.updatedAt,...(Number.isSafeInteger(r.elapsedMs)?{elapsedMs:r.elapsedMs}:{}),...(Number.isSafeInteger(r.baseTokens)?{baseTokens:r.baseTokens}:{}),...(Number.isSafeInteger(r.imageTokens)?{imageTokens:r.imageTokens}:{}),...(typeof r.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(r.code)?{code:r.code}:{}),...(Number.isSafeInteger(r.messageId)?{messageId:r.messageId}:{})};
+}
+
+// A stable public style ID never changes when its displayed name changes.
+// New styles start as private drafts; published values remain separate.
+export const STYLE_REGISTRY_KEY='studio:style-registry:v1';
+export const STYLE_NEW_LIMIT=12;
+export const validManagedStyleId=id=>typeof id==='string'&&/^st_[a-f0-9]{8}$/.test(id);
+export const authorStyleId=id=>typeof id==='string'&&id!=='custom'&&(Object.hasOwn(styles,id)||validManagedStyleId(id));
+export function styleFields(raw){
+ const name=typeof raw?.name==='string'?raw.name.trim():'',description=typeof raw?.description==='string'?raw.description.trim():'',prompt=typeof raw?.prompt==='string'?raw.prompt.trim():'';
+ if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||description.length>400||!prompt||prompt.length>6000||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(prompt+description))throw Error('STYLE_INVALID');
+ return {name,description,prompt};
+}
+export function normalizeStyleRegistry(raw){
+ if(raw==null)return {version:0,entries:{}};
+ if(!Number.isSafeInteger(raw.version)||raw.version<0||!raw.entries||typeof raw.entries!=='object'||Array.isArray(raw.entries))throw Error('STYLE_REGISTRY_INVALID');
+ const pairs=Object.entries(raw.entries);
+ if(pairs.length>7+STYLE_NEW_LIMIT||pairs.filter(([id])=>validManagedStyleId(id)).length>STYLE_NEW_LIMIT)throw Error('STYLE_REGISTRY_INVALID');
+ return {version:raw.version,entries:Object.fromEntries(pairs.map(([id,row])=>{
+  if(!authorStyleId(id)||!row||(!row.draft&&!row.live))throw Error('STYLE_REGISTRY_INVALID');
+  return [id,{draft:row.draft?styleFields(row.draft):null,live:row.live?styleFields(row.live):null}];
+ }))};
+}
+export function styleDefinitions(raw,includeDraft=false){
+ const registry=normalizeStyleRegistry(raw);
+ const out={...styles};
+ for(const [id,row] of Object.entries(registry.entries)){
+  const value=includeDraft?(row.draft||row.live):row.live;
+  if(value)out[id]=value;
+ }
+ return out;
+}
+export function patchStyleRegistry(raw,input){
+ const registry=normalizeStyleRegistry(raw),id=input?.id;
+ if(!authorStyleId(id)||!Number.isSafeInteger(input.expectedCatalogVersion)||input.expectedCatalogVersion!==registry.version||registry.version>=Number.MAX_SAFE_INTEGER)throw Error('STYLE_STALE');
+ const row=registry.entries[id]||{draft:null,live:null};
+ if(input.action==='lab_style_save'){
+  if(!Object.hasOwn(registry.entries,id)&&validManagedStyleId(id)&&Object.keys(registry.entries).filter(validManagedStyleId).length>=STYLE_NEW_LIMIT)throw Error('STYLE_LIMIT');
+  registry.entries[id]={...row,draft:styleFields(input)};
+ }else if(input.action==='lab_style_publish'){
+  if(input.confirmed!==true||!row.draft)throw Error('STYLE_INVALID');
+  registry.entries[id]={draft:null,live:row.draft};
+ }else if(input.action==='lab_style_discard'){
+  if(input.confirmed!==true||!row.draft)throw Error('STYLE_INVALID');
+  if(row.live)registry.entries[id]={...row,draft:null};else delete registry.entries[id];
+ }else throw Error('STYLE_INVALID');
+ registry.version++;
+ return normalizeStyleRegistry(registry);
+}
+// Workers receive a server-side snapshot at confirmation. If it is absent
+// (older tasks), the current published definition is used instead.
+export function withStyleSnapshot(definitions,id,snapshot){
+ if(id==='custom'||!authorStyleId(id)||!snapshot)return definitions;
+ return {...definitions,[id]:styleFields(snapshot)};
 }
