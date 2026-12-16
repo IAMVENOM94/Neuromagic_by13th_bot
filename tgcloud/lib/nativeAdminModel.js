@@ -39,7 +39,7 @@ export function staffChangeSpec(input,actor,owners,now=Date.now()){
 }
 
 // Shared native hosting, but an independent, user-scoped access path.
-export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=editor1';
+export const MEMBER_WEB_URL=ADMIN_WEB_URL+'?view=profile&v=studio1';
 export function verifiedMemberId(ctx){
  const u=ctx?.initData?.user;
  return Number.isSafeInteger(u?.id)&&u.id>0&&u.is_bot!==true?u.id:null;
@@ -86,3 +86,36 @@ SELECT :uid||':'||:id,:uid,:id,:name,:prompt,1,:now WHERE (SELECT count(*) FROM 
 ON CONFLICT(key) DO NOTHING`;
 export const PERSONAL_UPDATE_SQL="UPDATE personal_styles SET name=:name,prompt=:prompt,version=version+1,updated_at=:now WHERE user_id=:uid AND id=:id AND version=:version";
 export const PERSONAL_DELETE_SQL="DELETE FROM personal_styles WHERE user_id=:uid AND id=:id AND version=:version";
+
+// Mini App inputs are untrusted; only server-owned upload slots and history IDs are accepted.
+export const STUDIO_UPLOAD_CHUNK=192*1024,STUDIO_UPLOAD_MAX=10*1024*1024,STUDIO_TOTAL_MAX=20*1024*1024,STUDIO_SESSION_TTL=1800;
+export const studioSessionId=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+export function studioSources(raw){
+ if(!Array.isArray(raw)||raw.length<1||raw.length>5)throw Error('STUDIO_INVALID');
+ let total=0;const items=raw.map(x=>{
+  if(x?.kind==='history'&&qualityMid(x.mid))return {kind:'history',mid:x.mid};
+  if(x?.kind!=='upload'||!['image/jpeg','image/png','image/webp'].includes(x.mime)||!Number.isSafeInteger(x.bytes)||x.bytes<12||x.bytes>STUDIO_UPLOAD_MAX)throw Error('STUDIO_INVALID');
+  total+=x.bytes;return {kind:'upload',mime:x.mime,bytes:x.bytes};
+ });
+ if(total>STUDIO_TOTAL_MAX||items.length>1&&items.some(x=>x.kind!=='upload'))throw Error('STUDIO_INVALID');
+ return items;
+}
+export function studioChunkInfo(slot,offset,encoded){
+ if(slot?.kind!=='upload'||!Number.isSafeInteger(offset)||offset<0||offset>=slot.bytes||offset%STUDIO_UPLOAD_CHUNK!==0||typeof encoded!=='string'||encoded.length>4*Math.ceil(STUDIO_UPLOAD_CHUNK/3)||encoded.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('STUDIO_CHUNK_INVALID');
+ const count=encoded.length/4*3-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0);
+ if(count!==Math.min(STUDIO_UPLOAD_CHUNK,slot.bytes-offset))throw Error('STUDIO_CHUNK_INVALID');
+ return count;
+}
+export const STUDIO_CHUNK_WRITE=`INSERT INTO studio_upload_chunks(id,user_id,session_id,slot,offset,body,created_at)
+VALUES(:uid||':'||:session||':'||:slot||':'||:offset,:uid,:session,:slot,:offset,:body,:now)
+ON CONFLICT(id) DO NOTHING`;
+export const STUDIO_CHUNK_READ="SELECT offset,body FROM studio_upload_chunks WHERE user_id=:uid AND session_id=:session AND slot=:slot AND offset>=:offset ORDER BY offset LIMIT 4";
+export const STUDIO_CHUNK_ONE="SELECT body FROM studio_upload_chunks WHERE user_id=:uid AND session_id=:session AND slot=:slot AND offset=:offset";
+export const STUDIO_CHUNK_DELETE="DELETE FROM studio_upload_chunks WHERE user_id=:uid AND session_id=:session";
+export const STUDIO_CHUNK_SLOT_DELETE=STUDIO_CHUNK_DELETE+" AND slot=:slot";
+export const STUDIO_CHUNK_PRUNE="DELETE FROM studio_upload_chunks WHERE created_at<:before";
+export function studioQuote(price,exclusive,count,admin,creditMode,free,paid){
+ const charged=!admin&&(creditMode||exclusive),total=charged?price*count:0,bonus=charged&&!exclusive?Math.min(free,total):0,wallet=total-bonus;
+ return {price,exclusive,charged,count,total,free:bonus,paid:wallet,affordable:!charged||(Number.isSafeInteger(paid)&&paid>=wallet)};
+}
+export function sameStudioPrice(a,b){return !!a&&!!b&&['price','exclusive','charged','count','total'].every(k=>a[k]===b[k]);}
