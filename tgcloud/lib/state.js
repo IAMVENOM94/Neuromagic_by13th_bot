@@ -1,3 +1,5 @@
+import {ARCHIVE_NOTICE} from './archiveModel.js';
+import {markArchiveNotice} from './archive.js';
 import {batchItems,validBatchId,BATCH_INPUT_PRUNE,BATCH_INPUT_CLEAR} from './photoFlow.js';
 import { api, kv, cache, db } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
@@ -42,7 +44,8 @@ export async function beginBatchIntake(id){
  if(await busy(id)||await state(id))return say(id,'Сначала заверши или отмени текущий выбор (/cancel).');
  const mid='batch_'+Date.now().toString(36)+Math.floor(Math.random()*1e10).toString(36);
  await db.run(BATCH_INPUT_PRUNE,{':before':Date.now()-7200000});
- return panel(id,{messageId:mid,step:'batch_collect',details:[],intensity:'medium'},'📚 ПАКЕТНАЯ ОБРАБОТКА\n\nОтправь от 2 до 5 фотографий по одной или альбомом. Каждая до 10 МБ. Затем нажми «Далее».\nОдин стиль и уточнения для всех. Каждое фото — отдельная генерация.\n\nДо подтверждения списаний нет.',{inline_keyboard:[[{text:'Далее · выбрать стиль',callback_data:'bn:'+mid}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]},true);
+ const result=await panel(id,{messageId:mid,step:'batch_collect',details:[],intensity:'medium'},'📚 ПАКЕТНАЯ ОБРАБОТКА\n\nОтправь от 2 до 5 фотографий по одной или альбомом. Каждая до 10 МБ. Затем нажми «Далее».\nОдин стиль и уточнения для всех. Каждое фото — отдельная генерация.\n\nДо подтверждения списаний нет. Для обработки фото будут переданы OpenAI.\n\n'+ARCHIVE_NOTICE,{inline_keyboard:[[{text:'Далее · выбрать стиль',callback_data:'bn:'+mid}],[{text:'❌ Отмена',callback_data:'x:'+mid}]]},true);
+ await markArchiveNotice(id);return result;
 }
 export async function clearBatchIntake(id,s){if(s?.step==='batch_collect'&&validBatchId(s.messageId))await db.run(BATCH_INPUT_CLEAR,{':uid':id,':batch':s.messageId});}
 export async function confirm(id,s,styleName,forceNew=false,suffix=''){
