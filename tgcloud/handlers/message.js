@@ -1,4 +1,6 @@
-import { cache, kv, fetch } from 'sdk';
+import {batchOverview} from '../lib/generation.js';
+import {isBatchParent} from '../lib/resetModel.js';
+import { cache, kv, fetch, db } from 'sdk';
 import {receiveLabPhoto,qualityCommand} from '../lib/nativeAdminOps.js';
 import {redeemPromo,newsPreference} from '../lib/campaigns.js';
 import {groupPromo,publishPromo} from '../lib/promo.js';
@@ -24,10 +26,10 @@ import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
-import {newPhotoDraft,refinementDraft} from '../lib/photoFlow.js';
+import {newPhotoDraft,refinementDraft,batchPhoto,validBatchId,BATCH_INPUT_ADD,BATCH_INPUT_LIST} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, acceptsFreeformDetails } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, removePanel, askDetails } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, beginBatchIntake,clearBatchIntake } from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private')return;
@@ -73,6 +75,7 @@ async function handleMessage(m) {
  if(m.text==='/admin_web')return openAdminMiniApp(id);
  if (!await allowed(m.from.id)) return publicMenu(id);
  if(m.text==='/photo')return photoMenu(id);
+ if(m.text==='/batch')return beginBatchIntake(id);
  if(m.text==='/archive')return archiveMenu(id);
  if(m.text==='/delete_files')return deletionPrompt(id);
  if(m.text==='/archive_retry')return retryArchive(id);
@@ -116,12 +119,16 @@ async function handleMessage(m) {
  if (m.text === '/status') {
   const lock=await busy(id);
   const mid=lock || await cache.get('lastjob:'+id);
+  if(isBatchParent(mid)){
+   const overview=await batchOverview(id,String(mid));
+   if(overview)return say(id,overview.text+'\n\n'+(lock?'Пакет активен.':'Ожидание завершено или сброшено. Неподтверждённые задачи не повторяются автоматически.'));
+  }
   const j=mid ? await cache.get('job:'+id+':'+mid) : null;
   if (!j) return say(id,lock?'⏳ Есть блокировка старой задачи. Её этап не был записан. Не запускай повторную платную генерацию вслепую.':'Нет данных о последней обработке.');
   const sec=Math.max(0,Math.floor((Date.now()-j.updated)/1000));
   return say(id,'Этап: '+j.stage+'\nПоследнее обновление: '+sec+' сек. назад.'+(j.code?'\nКод: '+j.code:'')+'\n'+(lock?'Блокировка активна.':'Блокировка не активна.')+(lock && ['Запрос отправляется в OpenAI','Отправка запроса OpenAI','OpenAI: получен ответ, ожидаем ID'].includes(j.stage)&&sec>=90?'\nПодтверждение OpenAI задерживается. /diagnose — данные для администратора. Не отправляй новое фото.':'')+(!lock && !['Готово','Ошибка','Ошибка постановки в очередь','Генерация сброшена'].includes(j.stage)?'\nРезультат не подтверждён.':''));
  }
- if (m.text === '/cancel') { await removePanel(id,await state(id)); await clear(id); return say(id,'Выбор сброшен. Уже начатую генерацию остановить нельзя.'); }
+ if (m.text === '/cancel') { const current=await state(id);try{await clearBatchIntake(id,current);}catch{}await removePanel(id,current); await clear(id); return say(id,'Выбор сброшен. Уже начатую генерацию остановить нельзя.'); }
  if (await busy(id)) return say(id,'⏳ Предыдущая обработка ещё выполняется.',{reply_markup:{inline_keyboard:[[{text:'🔄 Полный сброс генерации',callback_data:'generation_reset'}]]}});
  const photo=m.photo?.[m.photo.length-1];
  const doc=m.document;
@@ -130,6 +137,15 @@ async function handleMessage(m) {
   const file=photo || doc;
   if ((file.file_size || 0)>10*1024*1024) return say(id,'Пришли изображение до 10 МБ.');
   const previous=await state(id);
+  if(previous?.step==='batch_collect'&&validBatchId(previous.messageId)){
+   const item=batchPhoto({mid:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type});
+   if(!item)return say(id,'Не удалось принять фото.');
+   const p={':uid':id,':batch':previous.messageId};
+   const saved=await db.run(BATCH_INPUT_ADD,{...p,':mid':item.mid,':file':item.fileId,':mime':item.mime,':now':Date.now()});
+   const rows=await db.all(BATCH_INPUT_LIST,p);
+   return say(id,(saved.rowsAffected===1?'Фото принято. ':'Фото уже есть или достигнут лимит. ')+rows.length+'/5',{reply_markup:{inline_keyboard:[[{text:'Далее · выбрать стиль',callback_data:'bn:'+previous.messageId}]]}});
+  }
+  if(previous?.batchItems)return say(id,'Пакет уже собран. Подтверди его или отмени через /cancel.');
   await removePanel(id,previous);
   const draft=newPhotoDraft({messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type},previous);
   const notified=await archiveNoticeSeen(id).catch(()=>false);
