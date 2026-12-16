@@ -33,7 +33,7 @@ test('member cabinet accepts verified context only and projects own history with
  assert.deepEqual(memberHistory(raw),[{mid:'a1',style:'magic',preset:'auto',at:10}]);
  assert.equal(JSON.stringify(memberHistory(raw)).includes('private-file-id'),false);
  assert.equal(memberMenuAction('__proto__'),null);assert.equal(memberMenuAction('admin'),null);assert.equal(memberMenuAction('shop').callback,'shop');
- assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=studio2');
+ assert.equal(MEMBER_WEB_URL,ADMIN_WEB_URL+'?view=profile&v=wallet1');
 });
 test('member UI is reachable and actions use authenticated endpoint with fixed own chat',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
@@ -113,7 +113,7 @@ test('gallery layout has fixed image aspect and equally aligned actions, and nev
  assert.match(css,/\.portrait-preview,\.catalog-cover\{[^}]*aspect-ratio:9\/16/);
  assert.match(js,/action:'member_preview',mid:item.mid/);
  assert.match(js,/loadPrivatePreview\(/);assert.match(js,/x.nextOffset!==end/);
- assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=studio2/);
+ assert.match(html,/img-src data: blob:/);assert.match(html,/admin\.js\?v=wallet1/);
  assert.match(data,/consent\.epoch!==row\.epoch/);assert.match(data,/const image=await fetch\(data\.preview\);/);
  assert.doesNotMatch(data,/return[^\n]*archive\.token|return[^\n]*data\.preview/);
 });
@@ -224,7 +224,7 @@ test('upload fragments are replay-safe, scoped to user and session and can be ex
  assert.equal(d.prepare(STUDIO_CHUNK_PRUNE).run({before:2}).changes,1);d.close();
 });
 test('studio routes through verified user context, confirms quote before reservation and does not take arbitrary file IDs',()=>{
- const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'));
+ const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'),source.indexOf('import {nativeStarsShop'));
  assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
  assert.match(code,/memberWork\(raw,sources\[0\]\.mid\)/);
  assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.set(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
@@ -250,4 +250,19 @@ test('portrait CTA remains local and opens the photo picker',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.match(html,/id="studio-create-portrait"/);
  assert.match(js,/\$\('studio-create-portrait'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;memberTab\('home'\);studioModeSet\('ready'\)/);
+});
+
+import {nativeStarsOrderId,nativeStarsInvoiceSpec,validNativeInvoiceLink,nativeStarsStatus} from './tgcloud/lib/paymentModel.js';
+test('native Stars orders use exact server prices and owner-scoped settlement',()=>{
+ const id=nativeStarsOrderId(42,'a'.repeat(32)),o={id,user_id:42,package_id:'start',stars:120,credits:5,created_at:100,status:'issued'};
+ const spec=nativeStarsInvoiceSpec(o);assert.equal(spec.currency,'XTR');assert.equal(spec.payload,id);assert.equal(spec.prices[0].amount,120);assert.equal(spec.chat_id,undefined);
+ assert.equal(nativeStarsStatus(o,null,43,200),null);assert.equal(nativeStarsStatus({...o,status:'paid'},null,42,200).status,'pending');
+ const event={id:'purchase:stars:'+id,user_id:42,delta:5,kind:'purchase',source:'stars'};
+ assert.equal(nativeStarsStatus(o,event,42,200).status,'credited');assert.equal(nativeStarsStatus(o,{...event,delta:4},42,200).status,'issued');
+ assert.ok(validNativeInvoiceLink('https://t.me/$abc123'));assert.ok(!validNativeInvoiceLink('https://evil.example/$abc'));assert.throws(()=>nativeStarsOrderId(42,'invalid'));
+});
+test('native wallet opens invoice inside Mini App without client credit grants',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),code=readFileSync(new URL('./tgcloud/lib/payments.js',import.meta.url),'utf8');
+ assert.match(js,/tg.openInvoice\(x.link/);assert.match(js,/member_payment_status/);assert.match(code,/api.createInvoiceLink\(nativeStarsInvoiceSpec\(order\)\)/);
+ const native=code.slice(code.indexOf('export async function nativeStarsInvoice'));assert.match(native,/canBuyStars/);assert.match(native,/pkg.stars!==input.stars/);assert.doesNotMatch(native,/creditVerifiedOrder|SETTLE_SQL/);
 });
