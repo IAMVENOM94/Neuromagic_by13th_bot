@@ -50,7 +50,7 @@ import {hasStudioAccess} from './launchModel.js';
 import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
 import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
 import {balanceSummary} from './balanceModel.js';
-import {styles,getPreset,presetList} from './styles.js';
+import {styles,getPreset,presetList,visiblePresetList,visibleStyle} from './styles.js';
 import {styleInfo} from './uiModel.js';
 import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields} from './photoFlow.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
@@ -231,14 +231,14 @@ async function catalogWork(style){
 }
 async function memberCatalog(definitions){
  definitions=definitions||await publishedStyles();
- return Promise.all(Object.keys(definitions).filter(id=>id!=='custom').map(async style=>({
+ return Promise.all(Object.keys(definitions).filter(id=>id!=='custom'&&visibleStyle(id,definitions)).map(async style=>({
   id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,
-  presets:presetList(style,definitions).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
+  presets:visiblePresetList(style,definitions).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
  })));
 }
 export async function readCatalogPreview(input,ctx){
  const {id}=await requireMember(ctx);
- if(input?.style==='custom'||!Object.hasOwn(await publishedStyles(),input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
+ if(input?.style==='custom'||!visibleStyle(input?.style,await publishedStyles()))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
  const work=await catalogWork(input.style);
  return work?readOwnedPreview(id,work,'catalog',work.ownerId,input.offset??0):{available:false};
 }
