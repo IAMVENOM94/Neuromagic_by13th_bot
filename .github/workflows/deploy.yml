@@ -119,7 +119,6 @@ jobs:
           grep -q 'id="member-editor"' /tmp/nm-admin.html
           grep -q 'id="studio-file"' /tmp/nm-admin.html
           grep -q 'member_studio_start' /tmp/nm-admin.js
-          grep -q 'studio-nav' /tmp/nm-admin.css
           grep -q 'member-editor' /tmp/nm-admin.js
           grep -q 'id="style-manager"' /tmp/nm-admin.html
           grep -q 'id="style-variants"' /tmp/nm-admin.html
@@ -133,6 +132,7 @@ jobs:
           grep -q 'loadPrivatePreview' /tmp/nm-admin.js
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=studio1" -o /tmp/nm-admin.css
           grep -q 'portrait-action' /tmp/nm-admin.css
+          grep -q 'studio-nav' /tmp/nm-admin.css
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
