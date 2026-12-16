@@ -1,13 +1,14 @@
+import {batchItems,validBatchId} from './photoFlow.js';
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
 import {qualityReviewGate} from './generationMetrics.js';
 import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
-import {activeJob,resetRows} from './resetModel.js';
+import {activeJob,resetRows,batchParent,isBatchParent,batchChildIds,batchRunKey,batchDoneKey,resetKey} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
 import { styles } from './styles.js';
 import { decodeBase64 } from './base64.js';
-import { recordDelivered } from './accounts.js';
+import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
 import { settleBudget } from './economy.js';
@@ -28,8 +29,89 @@ export async function mark(id,mid,stage,code){
  }catch{}
 
 }
+export async function batchOverview(id,parent){
+ if(!isBatchParent(parent))return null;
+ const group=await kv.get(batchRunKey(id,parent),{consistent:true});
+ if(!group?.ready||!Array.isArray(group.children)||group.children.length<2||group.children.length>5||!group.children.every(mid=>batchParent(mid)===parent))return null;
+ const rows=await Promise.all(group.children.map(async mid=>{
+  const [done,job]=await Promise.all([kv.get(batchDoneKey(id,mid),{consistent:true}),cache.get(jobKey(id,mid))]);
+  return {mid,done:!!done,stage:done?.stage||job?.stage||'Ожидает запуска',code:done?.code||job?.code||''};
+ }));
+ const finished=rows.filter(x=>x.done).length,success=rows.filter(x=>x.done&&x.stage==='Готово').length;
+ const text='📚 Пакетная обработка · '+finished+'/'+rows.length+' завершено\nГотово PNG: '+success+'\n\n'+rows.map((row,i)=>(i+1)+'. '+row.stage+(row.code?' · '+row.code:'')).join('\n');
+ return {rows,finished,success,total:rows.length,text};
+}
+async function finishBatchChild(id,mid,parent){
+ if(!await activeJob({cache,kv},id,mid))return;
+ const claim='batch:finish:'+id+':'+mid;
+ if(!await cache.add(claim,'1',{ttl:900}))return;
+ try{
+  const job=await cache.get(jobKey(id,mid));
+  await kv.set(batchDoneKey(id,mid),{stage:job?.stage||'Ошибка',code:job?.code||'',at:Date.now()},{ttl:86400});
+ }catch(e){try{await cache.delete(claim);}catch{}throw e;}
+ const overview=await batchOverview(id,parent);
+ if(!overview||String(await cache.get('busy:'+id))!==parent||await kv.get(resetKey(id,parent),{consistent:true}))return;
+ const all=overview.finished===overview.total;
+ if(all&&!await cache.add('batch:final:'+id+':'+parent,'1',{ttl:900}))return;
+ if(!all&&await cache.get('batch:final:'+id+':'+parent))return;
+ const stage=all?'Пакет завершён':'Пакет: '+overview.finished+'/'+overview.total;
+ await cache.set(jobKey(id,parent),{stage,updated:Date.now()},{ttl:86400});
+ if(all&&String(await cache.get('busy:'+id))===parent)await cache.delete('busy:'+id);
+ const panelId=await cache.get(progressKey(id,parent));
+ try{
+  if(panelId)await api.editMessageText({chat_id:id,message_id:panelId,text:overview.text+(all?'\n\nГотовые PNG в чате. Ошибки и неподтверждённые задачи не перезапускаются автоматически.':'\n\nСтатус обновляется автоматически.'),reply_markup:{inline_keyboard:all?[]:resetRows()}});
+  else if(all)await api.sendMessage({chat_id:id,text:overview.text});
+ }catch{}
+}
 export async function unlock(id,mid){
+ const parent=batchParent(mid);
+ if(parent)return finishBatchChild(id,String(mid),parent);
  if(String(await cache.get('busy:'+id))===String(mid)) await cache.delete('busy:'+id);
+}
+export async function startBatch(id,s,panelId){
+ const items=batchItems(s.batchItems),parent=String(s.messageId);
+ if(!items||!validBatchId(parent)||!Object.hasOwn(styles,s.style))return {ok:false,reason:'invalid_batch'};
+ const children=batchChildIds(parent,items.length),lock='busy:'+id;
+ if(!await cache.add(lock,parent,{ttl:900}))return {ok:false,reason:'busy'};
+ let reserved=false,ready=false,created=false;
+ try{
+  if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
+  await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now()},{ttl:86400});created=true;
+  const reservation=await reserveBatchGeneration(id,children);
+  if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
+  reserved=true;
+  await cache.set('lastjob:'+id,parent,{ttl:86400});
+  await cache.set(jobKey(id,parent),{stage:'Пакет: 0/'+children.length,updated:Date.now()},{ttl:86400});
+  for(const mid of children)await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
+  if(panelId)await cache.set(progressKey(id,parent),panelId,{ttl:86400});
+  if(String(await cache.get(lock))!==parent||await kv.get(resetKey(id,parent),{consistent:true}))throw Error('BATCH_CANCELLED');
+  await kv.set(batchRunKey(id,parent),{children,ready:true,createdAt:Date.now()},{ttl:86400});
+  ready=true;
+ }catch{
+  // No enqueue has occurred yet. Only still-reserved jobs can be restored.
+  if(created&&!ready){
+   for(const mid of children)try{await releaseGeneration(id,mid);}catch{}
+   try{await kv.delete(batchRunKey(id,parent));}catch{}
+  }
+  return {ok:false,reason:'storage'};
+ }finally{
+  if(!ready&&String(await cache.get(lock))===parent)await cache.delete(lock);
+ }
+ try{if(panelId)await api.editMessageText({chat_id:id,message_id:panelId,text:'📚 Пакетная обработка · 0/'+children.length+'\n\nКаждый снимок обрабатывается отдельно. /status — состояние.',reply_markup:{inline_keyboard:resetRows()}});}catch{}
+ // Watchdogs never resubmit a paid POST. A last watchdog closes ambiguous
+ // waiting states before the parent lock expires.
+ try{await tasks.enqueue('watchGeneration',{id,mid:parent,batchFinal:true},{delay:720});}catch{}
+ let unknown=0;
+ for(let i=0;i<children.length;i++){
+  const mid=children[i],item=items[i];
+  if(!await activeJob({cache,kv},id,mid))continue;
+  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false};
+  try{await tasks.enqueue('generate',child,{delay:i*3});}
+  catch{unknown++;try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}}
+  try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*3});}catch{}
+  try{await queueArchive(id,item.mid,'original',item.mime,item.fileId);}catch{}
+ }
+ return {ok:true,count:children.length,unknown};
 }
 export async function fail(id,mid,code,evidence){
  if(!await activeJob({cache,kv},id,mid))return;
@@ -78,7 +160,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    if(Array.isArray(photos)){const sizes=photos.filter(p=>typeof p?.file_id==='string'&&(!Number.isFinite(p.file_size)||p.file_size<=384*1024));const preferred=sizes.filter(p=>Math.max(p.width||0,p.height||0)<=900);previewFileId=(preferred[preferred.length-1]||sizes[0])?.file_id;}
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe,previewFileId);
    const msg=delivered?.message_id??delivered?.result?.message_id;
