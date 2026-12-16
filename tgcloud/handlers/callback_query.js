@@ -3,16 +3,16 @@ import { api, cache, tasks, kv, db } from 'sdk';
 import {qualityCallback} from '../lib/nativeAdminOps.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
 import { styles, styleKeyboard, presetKeyboard, presetList, getPreset, intensities, intensityKeyboard, normalizeDraft, normalizeDetails, MAX_DETAILS } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, panel, askDetails, removePanel,beginBatchIntake,clearBatchIntake } from '../lib/state.js';
 import {resetPrompt,resetGeneration} from '../lib/resetGeneration.js';
 import {activeJob,resetRows} from '../lib/resetModel.js';
-import { progressKey, mark } from '../lib/generation.js';
+import { progressKey, mark,startBatch } from '../lib/generation.js';
 import { showEconomy, showShop, showStarsShop, showRubShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews,starsRecoveryCommand} from '../lib/payments.js';
 import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
-import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft} from '../lib/photoFlow.js';
+import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft,batchDraft,validBatchId,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR} from '../lib/photoFlow.js';
 import {showPhotoDraft} from '../lib/photoFlowUi.js';
 import {ARCHIVE_NOTICE} from '../lib/archiveModel.js';
 import {archiveMenu,changeArchive,retryArchive,markArchiveNotice,queueArchive,deletionPrompt,requestArchiveDeletion} from '../lib/archive.js';
@@ -83,6 +83,24 @@ export default async function(q){
  }
  if(String(q.data||'').startsWith('work:')){await ack();return resendWork(id,String(q.data).slice(5));}
  if(q.data==='create'){await ack();return photoMenu(id,screenId);}
+ if(q.data==='photo_batch'){await ack();return beginBatchIntake(id);}
+ if(String(q.data||'').startsWith('bn:')){
+  const parent=q.data.slice(3);
+  if(!validBatchId(parent)||await busy(id))return ack('Выбор устарел или обработка уже выполняется.');
+  const mutex='batch:intake:close:'+id+':'+parent;
+  if(!await cache.add(mutex,'1',{ttl:30}))return ack('Выбор уже открывается.');
+  try{
+   const current=await state(id);
+   if(current?.step!=='batch_collect'||current.messageId!==parent)return ack('Этот пакет уже закрыт или отменён.');
+   const rows=await db.all(BATCH_INPUT_LIST,{':uid':id,':batch':parent});
+   if(rows.length<2)return ack('Нужно минимум две фотографии.');
+   const draft=batchDraft(parent,rows);await ack();
+   await removePanel(id,current);
+   await showPhotoDraft(id,draft,{forceNew:true});
+   try{await db.run(BATCH_INPUT_CLEAR,{':uid':id,':batch':parent});}catch{}
+   return;
+  }finally{try{await cache.delete(mutex);}catch{}}
+ }
  if(String(q.data||'').startsWith('personal:')){
   const key=q.data.slice(9);
   if(!validPersonalStyleId(key))return ack('Стиль недоступен.');
@@ -108,6 +126,7 @@ export default async function(q){
  if(['photo_ready','photo_custom','photo_retouch'].includes(q.data)){
   if(await busy(id))return ack('Предыдущая обработка выполняется. /status — состояние.');
   const mode=q.data.slice(6),previous=await state(id);
+  if(previous?.step==='batch_collect')return ack('Сначала нажми «Далее» или отмени сбор фотографий.');
   await ack();
   if(previous?.fileId){await removePanel(id,previous);const draft=selectPhotoMode(previous,mode);delete draft.panelId;return showPhotoDraft(id,draft,{forceNew:true});}
   await removePanel(id,previous);
@@ -183,10 +202,17 @@ export default async function(q){
   if((s.style==='custom'||s.customConcept)&&!s.details.length)return ack('Сначала опиши свой образ');
   await ack();return confirm(id,s,styles[s.style].name);
  }
- if(op==='x'){await ack();await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
+ if(op==='x'){await ack();try{await clearBatchIntake(id,s);}catch{}await removePanel(id,s);await clear(id);return say(id,'Выбор отменён.');}
  if(op==='g'&&s.step==='confirm'&&Object.hasOwn(styles,s.style)){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   if((await economyPolicy()).paused)return ack('Генерация временно приостановлена администратором.');
+  if(s.batchItems){
+   await ack();const result=await startBatch(id,s,q.message.message_id);
+   if(!result.ok)return say(id,result.reason==='no_credits'?'Для всего пакета недостаточно генераций. Пополни баланс и подтверди снова.':result.reason==='busy'?'Обработка уже запущена.':result.reason==='duplicate'?'Этот пакет уже учтён. Нового списания нет.':'Запуск пакета не подтверждён. Проверь /status и /wallet перед повтором.');
+   const latest=await state(id);if(latest&&String(latest.messageId)===mid)await clear(id);
+   if(result.unknown)await say(id,'Не все фоновые запуски подтверждены. Не повторяй пакет: статус обновляется, автоматических платных повторов нет.');
+   return;
+  }
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
