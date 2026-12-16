@@ -1,0 +1,32 @@
+services:
+  storefront:
+    build:
+      context: ..
+      dockerfile: storefront/Dockerfile
+    command: ["node", "storefront/website.mjs"]
+    restart: unless-stopped
+    environment:
+      WEBSITE_ORIGIN: https://${SITE_DOMAIN:?Set SITE_DOMAIN}
+      TELEGRAM_LOGIN_CLIENT_ID: ${TELEGRAM_LOGIN_CLIENT_ID:?Set Telegram Login client ID}
+      TELEGRAM_LOGIN_CLIENT_SECRET: ${TELEGRAM_LOGIN_CLIENT_SECRET:?Set Telegram Login client secret}
+      WEBSITE_DB: /data/website.sqlite
+    volumes:
+      - website_db:/data
+    expose:
+      - "8787"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - website_caddy_data:/data
+      - website_caddy_config:/config
+volumes:
+  website_db:
+  website_caddy_data:
+  website_caddy_config:
