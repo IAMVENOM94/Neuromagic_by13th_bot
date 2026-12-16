@@ -340,7 +340,11 @@ const presets = {
 };
 
 export const size='1008x1792';
-export const presetList=(style,definitions=styles)=>Object.hasOwn(presets,style)?presets[style]:validManagedStyleId(style)&&Object.hasOwn(definitions,style)?[['auto','✨ На усмотрение ИИ','Follow the published style and user creative direction. Choose a coherent visual concept.']]:[];
+const basePresets=style=>Object.hasOwn(presets,style)?presets[style]:validManagedStyleId(style)?[['auto','✨ На усмотрение ИИ','Follow the published style and user creative direction. Choose a coherent visual concept.']]:[];
+export const presetList=(style,definitions=styles)=>!Object.hasOwn(definitions,style)?[]:Array.isArray(definitions[style].variants)?definitions[style].variants.map(v=>[v.id,v.name,v.prompt,v.hidden===true]):basePresets(style);
+export const visiblePresetList=(style,definitions=styles)=>presetList(style,definitions).filter(p=>p[3]!==true);
+export const visibleStyle=(id,definitions=styles)=>Object.hasOwn(definitions,id)&&definitions[id].hidden!==true;
+export const selectablePreset=(style,id,definitions=styles)=>visiblePresetList(style,definitions).some(p=>p[0]===id);
 export const getPreset=(style,id,definitions=styles)=>presetList(style,definitions).find(p=>p[0]===id);
 
 export const intensities=Object.freeze({
@@ -444,10 +448,10 @@ export function buildPrompt(style,details='',preset='',intensity='medium',operat
  ].filter(Boolean).join('\n\n');
 }
 export function styleKeyboard(messageId,definitions=styles){
- return {inline_keyboard:[...Object.entries(definitions).filter(([id])=>id!=='custom').map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
+ return {inline_keyboard:[...Object.entries(definitions).filter(([id])=>id!=='custom'&&visibleStyle(id,definitions)).map(([id,s])=>[{text:s.name,callback_data:'s:'+messageId+':'+id}]),[{text:'⬅️ Способ обработки',callback_data:'m:'+messageId+':back'}],[{text:'❌ Отмена',callback_data:'x:'+messageId}]]};
 }
 export function presetKeyboard(style,mid,definitions=styles){
- const entries=presetList(style,definitions).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
+ const entries=visiblePresetList(style,definitions).filter(p=>p[0]!=='auto').map(p=>({text:p[1],callback_data:'p:'+mid+':'+p[0]}));
  const rows=[];for(let i=0;i<entries.length;i+=2)rows.push(entries.slice(i,i+2));
  const auto=getPreset(style,'auto',definitions);
  if(auto)rows.push([{text:auto[1],callback_data:'p:'+mid+':auto'}]);
@@ -503,7 +507,18 @@ export const authorStyleId=id=>typeof id==='string'&&id!=='custom'&&(Object.hasO
 export function styleFields(raw){
  const name=typeof raw?.name==='string'?raw.name.trim():'',description=typeof raw?.description==='string'?raw.description.trim():'',prompt=typeof raw?.prompt==='string'?raw.prompt.trim():'';
  if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||description.length>400||!prompt||prompt.length>6000||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(prompt+description))throw Error('STYLE_INVALID');
- return {name,description,prompt};
+ const hidden=raw.hidden===true,order=raw.order??1000;
+ if(!Number.isSafeInteger(order)||order<0||order>1000)throw Error('STYLE_INVALID');
+ const result={name,description,prompt,...(hidden?{hidden:true}:{}),...(order!==1000?{order}:{})};
+ if(raw.variants!==undefined){
+  if(!Array.isArray(raw.variants)||!raw.variants.length||raw.variants.length>40)throw Error('STYLE_INVALID');
+  const seen=new Set();result.variants=raw.variants.map(v=>{
+   if(!v||typeof v.id!=='string'||!/^[a-z0-9_]{1,16}$/.test(v.id)||seen.has(v.id)||typeof v.name!=='string'||!v.name.trim()||v.name.trim().length>60||/[\x00-\x1f\x7f]/.test(v.name)||typeof v.prompt!=='string'||!v.prompt.trim()||v.prompt.trim().length>1500||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v.prompt)||v.id==='auto'&&v.hidden===true)throw Error('STYLE_INVALID');
+   seen.add(v.id);return {id:v.id,name:v.name.trim(),prompt:v.prompt.trim(),...(v.hidden===true?{hidden:true}:{})};
+  });
+  if(!seen.has('auto'))throw Error('STYLE_INVALID');
+ }
+ return result;
 }
 export function normalizeStyleRegistry(raw){
  if(raw==null)return {version:0,entries:{}};
@@ -522,7 +537,7 @@ export function styleDefinitions(raw,includeDraft=false){
   const value=includeDraft?(row.draft||row.live):row.live;
   if(value)out[id]=value;
  }
- return out;
+ return Object.fromEntries(Object.entries(out).sort((a,b)=>(a[1].order??1000)-(b[1].order??1000)));
 }
 export function patchStyleRegistry(raw,input){
  const registry=normalizeStyleRegistry(raw),id=input?.id;
@@ -531,7 +546,15 @@ export function patchStyleRegistry(raw,input){
  if(input.action==='lab_style_save'){
   if(input.creating===true&&(!validManagedStyleId(id)||Object.hasOwn(registry.entries,id)))throw Error('STYLE_STALE');
   if(!Object.hasOwn(registry.entries,id)&&validManagedStyleId(id)&&Object.keys(registry.entries).filter(validManagedStyleId).length>=STYLE_NEW_LIMIT)throw Error('STYLE_LIMIT');
-  registry.entries[id]={...row,draft:styleFields(input)};
+  const before=styleDefinitions(registry,true),previous=before[id];
+  const fields=styleFields({...previous,...input});
+  // Existing substyle IDs are retained even when hidden. Old history and
+  // confirmed jobs can still resolve their original variant.
+  if(fields.variants){
+   const ids=new Set(fields.variants.map(v=>v.id));
+   if(presetList(id,before).some(p=>!ids.has(p[0])))throw Error('STYLE_INVALID');
+  }
+  registry.entries[id]={...row,draft:fields};
  }else if(input.action==='lab_style_publish'){
   if(input.confirmed!==true||!row.draft)throw Error('STYLE_INVALID');
   registry.entries[id]={draft:null,live:row.draft};
