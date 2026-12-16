@@ -37,3 +37,39 @@ test('lab worker uses separate storage and only one generation POST path; fronte
  assert.match(part,/context\.r\.status!=='queued'/);
  assert.doesNotMatch(part,/debitPaid\(|recordDelivered\(|queueArchive\(|recordMetric\(/);
 });
+
+import {styleDefinitions,patchStyleRegistry,normalizeStyleRegistry,withStyleSnapshot,styleFields,styles} from './tgcloud/lib/styles.js';
+test('new collection stays private until explicit publication and can be tested using production builder',()=>{
+ const id='st_1234abcd',draft={action:'lab_style_save',id,expectedCatalogVersion:0,creating:true,name:'Лунное сияние',description:'Ночная коллекция',prompt:'Distinctive silver fog and moonlight.'};
+ const empty=normalizeStyleRegistry(null),created=patchStyleRegistry(empty,draft);
+ assert.equal(empty.version,0);assert.equal(created.version,1);
+ assert.equal(Object.hasOwn(styleDefinitions(created),id),false);assert.equal(styleDefinitions(created,true)[id].name,draft.name);
+ const settings=defaultStudioSettings(),input={...form,style:id,extra:'',compareStyle:true,catalogDraft:true};
+ const preview=labPreviewSpec(input,settings,form.modelA,created);
+ assert.match(preview.promptB,/Distinctive silver fog and moonlight/);
+ assert.match(preview.promptB,/IDENTITY LOCK/);assert.match(preview.promptB,/UNIVERSAL ANATOMY/);
+ assert.throws(()=>labPreviewSpec({...input,catalogDraft:false},settings,form.modelA,created));
+ assert.throws(()=>patchStyleRegistry(created,{action:'lab_style_publish',id,expectedCatalogVersion:1}));
+ const live=patchStyleRegistry(created,{action:'lab_style_publish',id,expectedCatalogVersion:1,confirmed:true});
+ assert.equal(styleDefinitions(live)[id].name,draft.name);
+ assert.equal(preview.promptB,buildPrompt(id,input.details,'auto','medium','',styleDefinitions(live)));
+});
+test('rename and revise existing styles preserves IDs, presets, active snapshot and original user text',()=>{
+ const original=styleDefinitions(null).magic;
+ let reg=patchStyleRegistry(null,{action:'lab_style_save',id:'magic',expectedCatalogVersion:0,name:'Новое название',description:'Лес',prompt:'New luminous forest.'});
+ assert.equal(styleDefinitions(reg).magic.name,original.name);
+ const preview=labPreviewSpec({...form,catalogDraft:true,compareStyle:true},defaultStudioSettings(),form.modelA,reg);
+ assert.ok(preview.promptA.includes(original.prompt));assert.match(preview.promptB,/New luminous forest/);
+ reg=patchStyleRegistry(reg,{action:'lab_style_publish',id:'magic',expectedCatalogVersion:1,confirmed:true});
+ assert.equal(styleDefinitions(reg).magic.name,'Новое название');
+ assert.equal(Object.keys(styleDefinitions(reg)).length,Object.keys(styles).length);
+ const frozen=withStyleSnapshot(styleDefinitions(reg),'magic',{...original,description:''});
+ const prompt=buildPrompt('magic',['Журнальная ретушь лиц.','Сохрани одежду.'],'wolf','high','',frozen);
+ assert.ok(prompt.includes(original.prompt));assert.ok(prompt.endsWith('Журнальная ретушь лиц.\nСохрани одежду.'));
+ assert.throws(()=>patchStyleRegistry(reg,{action:'lab_style_save',id:'magic',expectedCatalogVersion:1,name:'stale',prompt:'x'}));
+ assert.throws(()=>styleFields({name:'bad\nname',prompt:'test'}));
+ assert.throws(()=>patchStyleRegistry(reg,{action:'lab_style_save',id:'custom',expectedCatalogVersion:2,name:'test',prompt:'test'}));
+ const next=patchStyleRegistry(reg,{action:'lab_style_save',id:'magic',expectedCatalogVersion:2,name:'Черновик',prompt:'test'});
+ const discarded=patchStyleRegistry(next,{action:'lab_style_discard',id:'magic',expectedCatalogVersion:3,confirmed:true});
+ assert.equal(styleDefinitions(discarded).magic.name,'Новое название');assert.equal(discarded.entries.magic.draft,null);
+});
