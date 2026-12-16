@@ -69,3 +69,28 @@ export function errorHint(code){
  if(code.startsWith('PNG_'))return 'Не удалось подготовить или отправить готовый PNG.';
  return 'Точная причина пока не подтверждена. Передай код администратору.';
 }
+
+// Only explicit terminal provider evidence qualifies. Network errors, generic
+// failure codes, policy refusals and ambiguous delivery are never sufficient.
+export function confirmedTechnicalFailure(data){
+ if(!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||'')||!['failed','completed'].includes(data?.status))return '';
+ const output=Array.isArray(data.output)?data.output:[];
+ const calls=output.filter(x=>x?.type==='image_generation_call');
+ const content=output.filter(x=>x?.type==='message').flatMap(x=>Array.isArray(x.content)?x.content:[]);
+ if(imageResult(data)||content.some(x=>x?.type==='refusal'))return '';
+ const errors=[data,...calls].map(x=>x?.error?.code||x?.error?.type||x?.incomplete_details?.reason||x?.code).filter(Boolean);
+ const technical=new Set(['server_error','image_generation_failed']);
+ if(!errors.length||errors.some(x=>!technical.has(x)))return '';
+ if(data.status!=='failed'&&!calls.some(x=>x.status==='failed'&&technical.has(x.error?.code||x.error?.type||x.code)))return '';
+ return 'OPENAI_CONFIRMED_TECHNICAL_FAILURE';
+}
+export function confirmedInvalidPng(data,bytes){
+ if(data?.status!=='completed'||!/^resp_[A-Za-z0-9_-]{1,200}$/.test(data?.id||'')||!imageResult(data))return '';
+ const content=(data.output||[]).filter(x=>x?.type==='message').flatMap(x=>Array.isArray(x.content)?x.content:[]);
+ if(content.some(x=>x?.type==='refusal')||data.error||data.incomplete_details)return '';
+ const b64=imageResult(data).result;
+ if(typeof b64==='string'&&(b64.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)))return 'PNG_INVALID_ENCODING';
+ const signature=[137,80,78,71,13,10,26,10];
+ if(bytes instanceof Uint8Array&&(bytes.length<8||signature.some((v,i)=>bytes[i]!==v)))return 'PNG_INVALID_SIGNATURE';
+ return '';
+}
