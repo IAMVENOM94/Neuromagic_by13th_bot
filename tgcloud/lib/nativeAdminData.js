@@ -115,8 +115,8 @@ export async function readMemberPreview(input,ctx){
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
  return readOwnedPreview(id,work);
 }
-async function readOwnedPreview(id,work){
- const lock='member:web:preview:'+id,token=String(Date.now())+':'+Math.random();
+async function readOwnedPreview(id,work,category='private'){
+ const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
   const file=typeof work.previewFileId==='string'&&work.previewFileId.length<=1024&&work.previewFileId?work.previewFileId:work.fileId;
@@ -161,7 +161,7 @@ export async function readCatalogPreview(input,ctx){
  const {id}=await requireMember(ctx);
  if(!CATALOG_STYLES.includes(input?.style))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
  const work=await catalogWork(input.style);
- return work?readOwnedPreview(id,work):{available:false};
+ return work?readOwnedPreview(id,work,'catalog'):{available:false};
 }
 export async function manageCatalogSample(input,ctx){
  const {id,admin}=await requireMember(ctx);
