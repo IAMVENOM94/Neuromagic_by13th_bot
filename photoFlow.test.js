@@ -151,3 +151,19 @@ test('catalog accepts the existing seven author styles and carries the chosen pr
  assert.equal(draft.fileId,'file-photo');assert.equal(draft.details.length,0);
  assert.throws(()=>catalogWaitingDraft('custom','auto','cb1'));
 });
+
+import {personalStyleFields,personalWaitingDraft,validPersonalStyleId} from './tgcloud/lib/photoFlow.js';
+test('personal prompt survives the photo handoff without keyword templates or generation',()=>{
+ const row={id:'a'.repeat(32),name:'Лунный портрет',prompt:'Сохрани лицо.\nЛунный свет и серебристый туман.'};
+ const wait=personalWaitingDraft(row,'cb123');
+ const draft=newPhotoDraft(file,wait);
+ assert.equal(draft.style,'custom');assert.equal(draft.step,'confirm');assert.equal(draft.personalStyleName,row.name);
+ assert.deepEqual(draft.details,[row.prompt]);
+ assert.ok(buildPrompt(draft.style,draft.details).endsWith(row.prompt));
+ assert.deepEqual(personalStyleFields(row),{name:row.name,prompt:row.prompt});
+ assert.equal(validPersonalStyleId('__proto__'),false);
+ assert.throws(()=>personalStyleFields({...row,prompt:'x'.repeat(501)}));
+ assert.throws(()=>personalStyleFields({...row,name:'a\nb'}));
+ assert.equal(clearPhotoMode(draft).personalStyleId,undefined);
+ assert.equal(selectPhotoMode(draft,'custom').personalStyleId,undefined);
+});
