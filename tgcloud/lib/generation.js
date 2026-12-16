@@ -6,12 +6,12 @@ import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows,batchParent,isBatchParent,batchChildIds,batchRunKey,batchDoneKey,resetKey} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
-import { styles } from './styles.js';
+import { styles,withStyleSnapshot } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
-import { settleBudget } from './economy.js';
+import { settleBudget,publishedStyles } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
@@ -76,7 +76,7 @@ export async function unlock(id,mid){
 }
 export async function startBatch(id,s,panelId){
  const items=batchItems(s.batchItems),parent=String(s.messageId);
- if(!items||!validBatchId(parent)||!Object.hasOwn(styles,s.style))return {ok:false,reason:'invalid_batch'};
+ if(!items||!validBatchId(parent)||!Object.hasOwn(withStyleSnapshot(await publishedStyles(),s.style,s.styleSpec),s.style))return {ok:false,reason:'invalid_batch'};
  const children=batchChildIds(parent,items.length),lock='busy:'+id;
  if(!await cache.add(lock,parent,{ttl:900}))return {ok:false,reason:'busy'};
  let ready=false,created=false;
@@ -110,7 +110,7 @@ export async function startBatch(id,s,panelId){
  for(let i=0;i<children.length;i++){
   const mid=children[i],item=items[i];
   if(!await activeJob({cache,kv},id,mid))continue;
-  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false};
+  const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,style:s.style,preset:s.preset,details:s.details,intensity:s.intensity,customConcept:!!s.customConcept,refinement:false,styleSpec:s.styleSpec};
   try{if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});}
   catch{unknown++;try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}}
   try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5});}catch{}
@@ -150,8 +150,9 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
   if(!await activeJob({cache,kv},id,mid))return;
   await mark(id,mid,'Отправка PNG в Telegram');
+  const definitions=withStyleSnapshot(await publishedStyles(),style,recipe?.styleSpec),styleName=definitions[style]?.name||'Портрет';
   let repeat={};
-  if(recipe?.fileId&&Object.hasOwn(styles,recipe.style)){
+  if(recipe?.fileId&&Object.hasOwn(definitions,recipe.style)){
    try{
     await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});
     repeat={reply_markup:{inline_keyboard:[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]}};
@@ -160,12 +161,12 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(!await activeJob({cache,kv},id,mid))return;
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   let previewFileId;
-  try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styles[style].name});
+  try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styleName});
    const photos=sent?.photo||sent?.result?.photo;
    if(Array.isArray(photos)){const sizes=photos.filter(p=>typeof p?.file_id==='string'&&(!Number.isFinite(p.file_size)||p.file_size<=384*1024));const preferred=sizes.filter(p=>Math.max(p.width||0,p.height||0)<=900);previewFileId=(preferred[preferred.length-1]||sizes[0])?.file_id;}
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styles[style].name+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   try{await markMetricDelivered(id,String(mid));}catch{}
   try{await recordDelivered(id,mid,delivered,style,recipe,previewFileId);
    const msg=delivered?.message_id??delivered?.result?.message_id;
