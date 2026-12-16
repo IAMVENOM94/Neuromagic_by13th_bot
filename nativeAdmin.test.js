@@ -44,3 +44,36 @@ test('member UI is reachable and actions use authenticated endpoint with fixed o
  assert.doesNotMatch(data,/input\.fileId|chat_id:input\./);
  const entry=readFileSync(new URL('./tgcloud/lib/uiModel.js',import.meta.url),'utf8');assert.match(entry,/web_app:\{url:MEMBER_WEB_URL\}/);
 });
+
+import {completeAccount} from './tgcloud/lib/accountModel.js';
+import {memberPreviewMime,MEMBER_PREVIEW_LIMIT} from './tgcloud/lib/nativeAdminModel.js';
+test('gallery versions link only exact own source file and old works remain compatible',()=>{
+ let a=completeAccount(null,'root',{fileId:'original',style:'magic',at:10,previewFileId:'private-preview'});
+ a=completeAccount(a,'v2',{fileId:'edit2',sourceFileId:'original',style:'custom',at:20});
+ a=completeAccount(a,'v3',{fileId:'edit3',sourceFileId:'edit2',style:'custom',at:30});
+ a=completeAccount(a,'v4',{fileId:'branch',sourceFileId:'original',style:'custom',at:40});
+ a=completeAccount(a,'independent',{fileId:'new',sourceFileId:'another-users-file',style:'custom',at:50});
+ const byId=Object.fromEntries(memberHistory(a).map(w=>[w.mid,w]));
+ assert.equal(byId.root.version,1);assert.equal(byId.root.previewAvailable,true);
+ assert.equal(byId.v2.rootMid,'root');assert.equal(byId.v2.parentMid,'root');assert.equal(byId.v2.version,2);
+ assert.equal(byId.v3.parentMid,'v2');assert.equal(byId.v3.version,3);
+ assert.equal(byId.v4.parentMid,'root');assert.equal(byId.v4.version,4);
+ assert.equal(byId.independent.rootMid,'independent');assert.equal(byId.independent.version,1);
+ assert.doesNotMatch(JSON.stringify(byId),/private-preview|another-users-file|sourceFileId/);
+ assert.equal(memberWork(a,'v2').fileId,'edit2');
+ assert.equal(memberPreviewMime(Uint8Array.of(255,216,255,1,1,1,1,1,1,1,1,1)),'image/jpeg');
+ assert.equal(memberPreviewMime(new Uint8Array(MEMBER_PREVIEW_LIMIT+1)),null);
+ assert.equal(memberPreviewMime(new Uint8Array(20)),null);
+});
+test('gallery previews use owner-scoped bounded reads, never public Telegram URLs',()=>{
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const code=data.slice(data.indexOf('export async function readMemberPreview'));
+ assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
+ assert.match(code,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(code,/total>MEMBER_PREVIEW_LIMIT/);
+ assert.doesNotMatch(code,/input\.fileId|api\.sendDocument|api\.telegram\.org/);
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.match(js,/action:'member_preview',mid:item.mid/);
+ assert.match(js,/memberVersionFilter=root;renderMemberGallery/);
+ assert.doesNotMatch(js,/localStorage|sessionStorage/);
+});
