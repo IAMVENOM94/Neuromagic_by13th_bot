@@ -997,19 +997,50 @@ function pumpMemberPreviews(){
  memberPreviewActive=true;
  loadPrivatePreview({action:'member_preview',mid:item.mid},item.target,current,()=>{memberPreviewActive=false;pumpMemberPreviews();});
 }
+let galleryOnlyFavorites=false,galleryFavoriteBusy=false;
+function memberGalleryFilters(){
+ const select=$('member-gallery-style'),value=select.value,styles=new Map();
+ for(const w of memberData.history){if(!styles.has(w.style))styles.set(w.style,memberData.catalog?.find(s=>s.id===w.style)?.title||w.title.split(' · ')[0]);}
+ select.replaceChildren(el('option','Все стили'));select.firstChild.value='';
+ for(const [id,title] of styles){const option=el('option',title);option.value=id;select.append(option);}
+ select.value=styles.has(value)?value:'';
+ $('member-gallery-all').setAttribute('aria-pressed',String(!galleryOnlyFavorites));$('member-gallery-favorites').setAttribute('aria-pressed',String(galleryOnlyFavorites));
+}
+async function toggleGalleryFavorite(w,button){
+ if(galleryFavoriteBusy||memberBusy||!memberData)return;
+ const favorites=new Set(memberData.favorites||[]),enabled=!favorites.has(w.mid);galleryFavoriteBusy=true;button.disabled=true;
+ $('member-gallery-status').textContent='Сохраняем…';
+ try{
+  const x=await studioRpc({action:'member_favorite_set',mid:w.mid,enabled});
+  if(!Array.isArray(x.favorites))throw Error('FAVORITES_UNKNOWN');
+  memberData.favorites=x.favorites;$('member-gallery-status').textContent=enabled?'Добавлено в избранное.':'Убрано из избранного.';renderMemberGallery();
+ }catch{$('member-gallery-status').textContent='Изменение не подтверждено. Обнови данные.';}
+ finally{galleryFavoriteBusy=false;button.disabled=memberBusy;}
+}
+function initGalleryFilters(){
+ let timer;
+ $('member-gallery-search').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{memberVersionFilter=null;renderMemberGallery();},250);};
+ $('member-gallery-style').onchange=()=>{memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-all').onclick=()=>{galleryOnlyFavorites=false;memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-favorites').onclick=()=>{galleryOnlyFavorites=true;memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-clear').onclick=()=>{$('member-gallery-search').value='';$('member-gallery-style').value='';galleryOnlyFavorites=false;memberVersionFilter=null;renderMemberGallery();};
+}
 function renderMemberGallery(){
  if(!memberData)return;
  resetMemberGallery();
- const seq=memberGallerySeq,all=memberData.history;
+ const seq=memberGallerySeq,all=memberData.history;memberGalleryFilters();
+ const favorites=new Set(memberData.favorites||[]),query=$('member-gallery-search').value.trim().toLocaleLowerCase('ru-RU'),style=$('member-gallery-style').value;
+ const matches=w=>(!galleryOnlyFavorites||favorites.has(w.mid))&&(!style||w.style===style)&&(!query||w.title.toLocaleLowerCase('ru-RU').includes(query));
  const groups=new Map();
  for(const w of all){const key=w.rootMid||w.mid;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(w);}
  if(memberVersionFilter&&!groups.has(memberVersionFilter))memberVersionFilter=null;
  $('member-gallery-back').hidden=!memberVersionFilter;
  $('member-gallery-back').onclick=()=>{memberVersionFilter=null;renderMemberGallery();};
  $('member-gallery-title').textContent=memberVersionFilter?'История версий':'Галерея портретов';
- $('member-work-summary').textContent=memberVersionFilter?'Выбери любую сохранённую версию.':'Готовых портретов: '+number(memberData.completed)+' · В истории: '+number(all.length);
+ $('member-gallery-filters').hidden=!!memberVersionFilter;
  $('member-works').replaceChildren();
- const items=memberVersionFilter?groups.get(memberVersionFilter):Array.from(groups.values()).map(rows=>rows[0]);
+ const items=memberVersionFilter?groups.get(memberVersionFilter):Array.from(groups.values()).map(rows=>rows.find(matches)).filter(Boolean);
+ $('member-work-summary').textContent=memberVersionFilter?'Выбери любую сохранённую версию.':'Показано: '+number(items.length)+' · В истории: '+number(all.length)+' · Избранное: '+number(favorites.size);
  const queue=(target,mid)=>{if(target.dataset.queued)return;target.dataset.queued='1';memberPreviewQueue.push({target,mid,seq});pumpMemberPreviews();};
  if(typeof IntersectionObserver==='function')memberGalleryObserver=new IntersectionObserver(entries=>{
   for(const entry of entries)if(entry.isIntersecting&&seq===memberGallerySeq){memberGalleryObserver?.unobserve(entry.target);queue(entry.target,entry.target.dataset.mid);}
@@ -1025,12 +1056,13 @@ function renderMemberGallery(){
   if(!memberVersionFilter&&count>1){const versions=el('button','Версии · '+count,'version-chip');versions.type='button';versions.onclick=()=>{memberVersionFilter=root;renderMemberGallery();};version.append(versions);}
   else version.append(el('span',w.version?'Версия '+w.version:'Оригинал · PNG','detail'));
   body.append(version);
-  const b=el('button',memberVersionFilter?'Выбрать версию':'Получить PNG','secondary portrait-action');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
+  const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
+  const b=el('button','Получить PNG','secondary portrait-action');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
   const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);body.append(edit);
   card.append(body);$('member-works').append(card);
   if(memberGalleryObserver)memberGalleryObserver.observe(preview);else queue(preview,w.mid);
  }
- if(!items.length)$('member-works').append(el('p','Работ пока нет. Создай свой первый портрет.','detail'));
+ if(!items.length)$('member-works').append(el('p',all.length?'Нет работ по выбранным фильтрам.':'Работ пока нет. Создай свой первый портрет.','detail'));
  memberButtons(memberBusy);
 }
 let catalogSeq=0,catalogLoading=false;
@@ -1602,7 +1634,7 @@ function initMember(){
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
  $('member-chat-profile').onclick=()=>memberSend({action:'member_menu',menu:'profile'},true);
- initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();initGalleryFilters();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);

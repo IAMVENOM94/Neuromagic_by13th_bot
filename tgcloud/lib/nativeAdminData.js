@@ -66,15 +66,17 @@ async function requireMember(ctx){
  if(!hasStudioAccess(cfg,p,id))throw memberError('Студия пока недоступна для этого аккаунта.','MEMBER_DENIED');
  return {id,admin:adminIds(cfg).includes(id),p};
 }
+import {memberFavoriteIds,updateMemberFavorites} from './nativeAdminModel.js';
+const favoriteKey=id=>'member:favorites:v1:'+id;
 export async function readMemberCabinet(input,ctx){
  const {id,admin,p}=await requireMember(ctx);
  // All data keys are derived exclusively from verified Telegram context.
- const [raw,paid,operations,purchases,active,last]=await Promise.all([
+ const [raw,paid,operations,purchases,active,last,favorites]=await Promise.all([
   kv.get('account:v1:'+id,{consistent:true}),
   db.get(BALANCE_SQL,{':uid':id}),
   db.all(USER_WALLET_SQL,{':uid':id}),
   db.all(PURCHASE_HISTORY_SQL,{':uid':id}),
-  cache.get('busy:'+id),cache.get('lastjob:'+id)
+  cache.get('busy:'+id),cache.get('lastjob:'+id),kv.get(favoriteKey(id),{consistent:true})
  ]);
  if(!Number.isSafeInteger(paid?.balance)||paid.balance<0)throw memberError('Баланс временно недоступен.','MEMBER_BALANCE');
  const a=normalizeAccount(raw),u=ctx.initData.user,definitions=await publishedStyles();
@@ -83,7 +85,7 @@ export async function readMemberCabinet(input,ctx){
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
+ favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
@@ -94,6 +96,18 @@ async function memberPreferences(id){
 export async function memberCabinetAction(input,ctx){
  const {id,admin}=await requireMember(ctx);
  const action=input?.action;
+ if(action==='member_favorite_set'){
+  if(typeof input.enabled!=='boolean'||typeof input.mid!=='string')throw memberError('Некорректная работа.','MEMBER_FAVORITE_INVALID');
+  const lock='member:favorite:lock:'+id,token=String(Date.now())+':'+Math.random();
+  if(!await cache.add(lock,token,{ttl:15}))throw memberError('Повтори через несколько секунд.','MEMBER_FAVORITE_BUSY');
+  try{
+   const [raw,stored]=await Promise.all([kv.get('account:v1:'+id,{consistent:true}),kv.get(favoriteKey(id),{consistent:true})]);
+   if(!memberWork(raw,input.mid))throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+   const favorites=updateMemberFavorites(raw,stored,input.mid,input.enabled);
+   await kv.set(favoriteKey(id),favorites);
+   return {favorites:memberFavoriteIds(raw,await kv.get(favoriteKey(id),{consistent:true}))};
+  }finally{try{if(await cache.get(lock)===token)await cache.delete(lock);}catch{}}
+ }
  if(action==='member_preferences')return memberPreferences(id);
  if(action==='member_archive_set'||action==='member_news_set'){
   if(input.confirmed!==true||typeof input.enabled!=='boolean')throw memberError('Подтверди изменение настройки.','MEMBER_PREF_INVALID');

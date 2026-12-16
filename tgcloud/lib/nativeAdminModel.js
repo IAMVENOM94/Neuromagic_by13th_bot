@@ -119,3 +119,13 @@ export function studioQuote(price,exclusive,count,admin,creditMode,free,paid){
  return {price,exclusive,charged,count,total,free:bonus,paid:wallet,affordable:!charged||(Number.isSafeInteger(paid)&&paid>=wallet)};
 }
 export function sameStudioPrice(a,b){return !!a&&!!b&&['price','exclusive','charged','count','total','free','paid'].every(k=>a[k]===b[k]);}
+
+// Favorites are scoped to the currently retained works, never arbitrary client IDs.
+export function memberFavoriteIds(raw,stored){
+ const allowed=new Set(memberHistory(raw).map(w=>w.mid));
+ return [...new Set(Array.isArray(stored)?stored.filter(mid=>typeof mid==='string'&&allowed.has(mid)):[])];
+}
+export function updateMemberFavorites(raw,stored,mid,enabled){
+ if(typeof enabled!=='boolean'||!memberWork(raw,mid))throw Error('MEMBER_FAVORITE_INVALID');
+ const ids=new Set(memberFavoriteIds(raw,stored));if(enabled)ids.add(mid);else ids.delete(mid);return [...ids];
+}

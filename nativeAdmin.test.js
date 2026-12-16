@@ -298,3 +298,16 @@ test('native profile keeps settings and support owner-scoped with explicit confi
  for(const a of ['member_preferences','member_archive_set','member_news_set','member_archive_delete','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
  assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/submitArchiveDeletion\(id\)/);assert.match(data,/cache.add\('payhelp:'\+id/);assert.match(data,/input.confirmed!==true/);assert.match(html,/<section\b[^>]*\bid="member-pref-confirm"[^>]*\bhidden(?=\s|>)[^>]*>/);assert.match(html,/id="member-support-text" maxlength="1500"/);
 });
+
+import {memberFavoriteIds,updateMemberFavorites} from './tgcloud/lib/nativeAdminModel.js';
+test('favorites accept only retained owned works and are idempotent',()=>{
+ let a=completeAccount(null,'root',{fileId:'original',style:'magic',at:10});
+ a=completeAccount(a,'v2',{fileId:'edit',sourceFileId:'original',style:'custom',at:20});
+ assert.deepEqual(memberFavoriteIds(a,['root','root','other']),['root']);
+ assert.deepEqual(updateMemberFavorites(a,['root'],'v2',true),['root','v2']);
+ assert.deepEqual(updateMemberFavorites(a,['root'],'root',true),['root']);
+ assert.deepEqual(updateMemberFavorites(a,['root'],'root',false),[]);
+ assert.throws(()=>updateMemberFavorites(a,[],'other',true));assert.throws(()=>updateMemberFavorites(a,[],'root','true'));
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.ok(js.includes('member_favorite_set'));assert.ok(html.includes('id="member-gallery-search"'));assert.ok(html.includes('id="member-gallery-favorites"'));
+});
