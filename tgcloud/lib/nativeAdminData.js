@@ -484,3 +484,14 @@ export async function memberStudio(input,ctx){
  });
  throw studioError('Неизвестное действие.');
 }
+
+import {nativeStarsShop,nativeStarsInvoice,nativeStarsOrderStatus} from './payments.js';
+export async function memberPayment(input,ctx){
+ const {id}=await requireMember(ctx);
+ if(input.action==='member_payment_shop')return nativeStarsShop(id);
+ if(input.action==='member_payment_status'){const order=await nativeStarsOrderStatus(id,input.order);if(!order)throw memberError('Заказ не найден.','PAY_ORDER');return {order};}
+ if(input.action==='member_payment_invoice'){
+  try{return await nativeStarsInvoice(id,input);}catch(e){const code=['PAY_CONFIRM','PAY_PRICE','PAY_DISABLED','PAY_BUSY','PAY_ORDER','PAY_LINK'].includes(e?.message)?e.message:'PAY_UNKNOWN';throw memberError(code==='PAY_PRICE'?'Тариф изменился. Обнови цены.':code==='PAY_DISABLED'?'Покупки Stars сейчас недоступны.':'Счёт не подтверждён. Не повторяй оплату, если уже было списание.',code);}
+ }
+ throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+}
