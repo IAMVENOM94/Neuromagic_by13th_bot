@@ -27,10 +27,10 @@ import {miniappCommand} from '../lib/miniappConfig.js';
 import {reconcileSbp} from '../lib/externalPayments.js';
 import { economyCommand,showShop,starsLaunchCommand } from '../lib/economy.js';
 import { showProfile, showHistory, showBalance, showAdmin, isAdmin, account, balanceText, grantCreditsCommand, tryWelcome, showWelcome } from '../lib/accounts.js';
-import {newPhotoDraft,refinementDraft,batchPhoto,validBatchId,BATCH_INPUT_ADD,BATCH_INPUT_LIST} from '../lib/photoFlow.js';
+import {newPhotoDraft,waitingDraft,refinementDraft,batchPhoto,validBatchId,BATCH_INPUT_ADD,BATCH_INPUT_LIST} from '../lib/photoFlow.js';
 import {showPhotoDraft,beginBatchIntake} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, acceptsFreeformDetails } from '../lib/styles.js';
-import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, clearBatchIntake } from '../lib/state.js';
+import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, clearBatchIntake ,panel} from '../lib/state.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private')return;
@@ -77,6 +77,12 @@ async function handleMessage(m) {
  if (!await allowed(m.from.id)) return publicMenu(id);
  if(m.text==='/photo')return photoMenu(id);
  if(m.text==='/batch')return beginBatchIntake(id);
+ if(m.text==='/editor'){
+  const previous=await state(id);
+  if(await busy(id)||previous)return say(id,'Сначала заверши или отмени текущий выбор (/cancel).');
+  const draft=waitingDraft('editor',String(m.message_id));
+  return panel(id,draft,'🛠 Умный фоторедактор\n\nПришли фотографию JPG/PNG/WEBP до 10 МБ. Затем выбери инструмент. Для обработки изображение будет передано OpenAI.',{inline_keyboard:[[{text:'❌ Отмена',callback_data:'x:'+draft.messageId}]]},true);
+ }
  if(m.text==='/archive')return archiveMenu(id);
  if(m.text==='/delete_files')return deletionPrompt(id);
  if(m.text==='/archive_retry')return retryArchive(id);
