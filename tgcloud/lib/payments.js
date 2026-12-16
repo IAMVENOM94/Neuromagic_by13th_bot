@@ -10,7 +10,7 @@ import {effectivePackages,selectNewPackage} from './economyModel.js';
 import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {checkoutRub,recordRub} from './rubTelegram.js';
-import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle,STARS_TEST_PACKAGE,starsTestOrderId} from './paymentModel.js';
+import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle,STARS_TEST_PACKAGE,starsTestOrderId,nativeStarsOrderId,nativeStarsInvoiceSpec,validNativeInvoiceLink,nativeStarsStatus} from './paymentModel.js';
 import {recoveryCandidates,recoverableStars} from './starsRecoveryModel.js';
 import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL,ISSUE_STARS_TEST_SQL,RECOVER_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -199,4 +199,38 @@ export async function starsRecoveryCommand(id,admin=false){
   const r=await recoverStarsHistory({uid:admin?0:id});
   return send(id,!r.historyComplete?'Журнал слишком большой для автоматической сверки. Обратись /paysupport.':'⭐ Сверка платежей Stars\nПроверено: '+r.checked+'\nВосстановлено покупок: '+r.restored+'\nУже начислено: '+r.already+'\nТребуют проверки: '+r.review+'\n\nПовторной оплаты нет. /wallet — баланс.');
  }catch{return send(id,'Не удалось получить журнал Telegram. Сохрани чек и обратись /paysupport. Не оплачивай повторно.');}
+}
+
+export async function nativeStarsShop(id){
+ const [cfg,p,s]=await Promise.all([kv.get('private:config',{consistent:true}),economyPolicy(),studioSettings()]);
+ const enabled=canBuyStars(cfg,p,id);
+ return {enabled,tariffVersion:s.tariffVersion,packages:enabled?effectivePackages(s,'stars').map(v=>({id:v.id,credits:v.credits,stars:v.stars})):[]};
+}
+export async function nativeStarsOrderStatus(id,orderId){
+ if(!validOrderId(orderId)||!orderId.startsWith('nm_'+id+'_web_'))return null;
+ const order=await getOrder(orderId);
+ if(order?.user_id!==id)return null;
+ return nativeStarsStatus(order,await getCredit(orderId),id);
+}
+export async function nativeStarsInvoice(id,input){
+ if(input?.confirmed!==true)throw Error('PAY_CONFIRM');
+ const orderId=nativeStarsOrderId(id,input.request);
+ if(!Number.isSafeInteger(input.tariffVersion)||!Number.isSafeInteger(input.stars)||!Number.isSafeInteger(input.credits))throw Error('PAY_PRICE');
+ const [cfg,policy,s]=await Promise.all([kv.get('private:config',{consistent:true}),economyPolicy(),studioSettings()]);
+ if(!canBuyStars(cfg,policy,id))throw Error('PAY_DISABLED');
+ const pkg=selectNewPackage(s,input.packageId+':'+input.tariffVersion,'stars');
+ if(!pkg||pkg.stars!==input.stars||pkg.credits!==input.credits)throw Error('PAY_PRICE');
+ const lock='web:stars:'+id;
+ if(!await cache.add(lock,orderId,{ttl:30}))throw Error('PAY_BUSY');
+ try{
+  await db.run(sql`INSERT INTO payment_orders(id,user_id,package_id,credits,stars,created_at,status) VALUES(${orderId},${id},${pkg.id},${pkg.credits},${pkg.stars},${Date.now()},'issued') ON CONFLICT(id) DO NOTHING`);
+  const order=await getOrder(orderId);
+  if(!order||order.user_id!==id||order.package_id!==pkg.id||order.stars!==pkg.stars||order.credits!==pkg.credits)throw Error('PAY_ORDER');
+  const status=nativeStarsStatus(order,await getCredit(orderId),id);
+  if(status.status!=='issued')return {order:status};
+  // The existing checkout and successful_payment handlers remain the only settlement authority.
+  const link=await api.createInvoiceLink(nativeStarsInvoiceSpec(order));
+  if(!validNativeInvoiceLink(link))throw Error('PAY_LINK');
+  return {order:status,link};
+ }finally{try{if(await cache.get(lock)===orderId)await cache.delete(lock);}catch{}}
 }
