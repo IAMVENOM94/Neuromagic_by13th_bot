@@ -280,3 +280,15 @@ test('native wallet opens invoice inside Mini App without client credit grants',
  assert.match(html,/id="member-referral-link" readonly/);assert.match(html,/id="member-promo-apply"/);
  assert.doesNotMatch(js,/\['member-referral','referral'\]/);
  });
+
+import {nativeRubOrderId,nativeRubInvoiceSpec,nativeRubStatus} from './tgcloud/lib/rubTelegramModel.js';
+test('native RUB invoice uses existing provider receipt spec and verified owner ledger',()=>{
+ const id=nativeRubOrderId(42,'a'.repeat(32));const o={id,user_id:42,package_id:'start',credits:5,amount_minor:14900,currency:'RUB',provider:'telegram_yookassa',status:'issued',created_at:100};
+ const c={providerToken:'123:LIVE:fake_test',receiptMode:'external',enabled:true};
+ const spec=nativeRubInvoiceSpec(o,c);assert.equal(spec.currency,'RUB');assert.equal(spec.payload,id);assert.equal(spec.prices[0].amount,14900);assert.equal(spec.chat_id,undefined);assert.equal(spec.start_parameter,undefined);
+ assert.equal(nativeRubStatus(o,null,43,200),null);assert.equal(nativeRubStatus(o,null,42,200).status,'issued');assert.equal(nativeRubStatus({...o,status:'paid'},null,42,200).status,'pending');
+ const event={id:'purchase:rub:'+id,user_id:42,delta:5,kind:'purchase',source:'rub'};assert.equal(nativeRubStatus(o,event,42,200).status,'credited');assert.equal(nativeRubStatus(o,{...event,delta:4},42,200).status,'issued');
+ assert.throws(()=>nativeRubOrderId(42,'bad'));assert.throws(()=>nativeRubInvoiceSpec(o,{...c,enabled:false}));
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),server=readFileSync(new URL('./tgcloud/lib/rubTelegram.js',import.meta.url),'utf8');
+ assert.match(html,/id="wallet-method-rub"/);assert.match(js,/member_payment_rub_invoice/);assert.match(server,/api.createInvoiceLink\(nativeRubInvoiceSpec\(fresh,c,admin\)\)/);
+});

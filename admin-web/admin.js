@@ -905,7 +905,7 @@ let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGaller
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
  if(name==='catalog'&&memberData)renderStyleCatalog();
- if(name==='wallet'&&memberData&&!memberBusy)loadWalletShop();
+ if(name==='wallet'&&memberData&&!memberBusy){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
 }
@@ -1370,7 +1370,7 @@ function renderMember(x){
  for(const p of x.purchases)$('member-purchases').append(logLine((p.amount==null?'Покупка':money(p.source,p.amount))+' · '+p.delta+' ген.',new Date(p.created_at).toLocaleString('ru-RU')));
  if(!x.purchases.length)$('member-purchases').append(el('p','Покупок пока нет.','detail'));
  $('member-cabinet').hidden=false;$('status').textContent='Данные обновлены: '+new Date().toLocaleTimeString('ru-RU');
- memberButtons(false);studioSyncAvailability();if(document.querySelector('[data-member-tab="wallet"][aria-pressed="true"]'))loadWalletShop();if(x.active)studioPoll(true);
+ memberButtons(false);studioSyncAvailability();if(document.querySelector('[data-member-tab="wallet"][aria-pressed="true"]')){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}if(x.active)studioPoll(true);
 }
 function loadMember(){
  if(memberBusy)return;
@@ -1392,7 +1392,7 @@ function walletRender(){
  const root=$('wallet-packages');root.replaceChildren();
  if(!walletShop?.enabled)root.append(el('p','Продажи Stars сейчас недоступны.','detail'));
  for(const item of walletShop?.packages||[]){
-  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=walletBusy||memberBusy||walletUncertain;
+  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=walletBusy||memberBusy||walletUncertain||rubUncertain;
   b.append(el('strong',item.credits+' кредитов'),el('span',item.stars+' ⭐'),el('small',(item.stars/item.credits).toFixed(1)+' ⭐ за кредит'));
   b.onclick=()=>{if(walletBusy||memberBusy||walletUncertain)return;walletChoice=item;walletRequest=personalId();$('wallet-confirm-text').textContent=item.credits+' кредитов · '+item.stars+' ⭐';$('wallet-confirm').hidden=false;walletMessage('Проверь сумму перед оплатой.');};root.append(b);
  }
@@ -1420,7 +1420,7 @@ async function checkWalletOrder(){
  finally{walletBusy=false;}
 }
 async function walletPay(){
- if(walletBusy||memberBusy||walletUncertain||!walletChoice||!walletRequest)return;
+ if(walletBusy||memberBusy||walletUncertain||rubUncertain||!walletChoice||!walletRequest)return;
  if(typeof tg?.openInvoice!=='function'){walletMessage('Обнови Telegram для оплаты внутри приложения.');return;}
  walletBusy=true;$('wallet-pay').disabled=true;walletMessage('Создаём защищённый счёт…');
  try{
@@ -1438,10 +1438,68 @@ async function walletPay(){
  }catch(e){walletMessage(e?.parameters?.code==='PAY_PRICE'?'Тариф изменился. Обнови цены и выбери пакет заново.':'Счёт не подтверждён. Если уже было списание, не оплачивай повторно.');}
  walletBusy=false;$('wallet-pay').disabled=false;
 }
+let walletMethod='stars',rubShop=null,rubChoice=null,rubRequest=null,rubBusy=false,rubOrder=null,rubTimer=null,rubPollCount=0,rubUncertain=false;
+function rubMessage(text){$('wallet-rub-status').textContent=text;}
+function rubRender(){
+ const root=$('wallet-rub-packages');root.replaceChildren();
+ if(!rubShop?.enabled)root.append(el('p','Оплата ЮKassa сейчас недоступна.','detail'));
+ for(const item of rubShop?.packages||[]){
+  const b=el('button','','wallet-package secondary');b.type='button';b.disabled=rubBusy||memberBusy||rubUncertain||walletBusy||walletUncertain;
+  b.append(el('strong',item.credits+' кредитов'),el('span',number(item.rub)+' ₽'),el('small',(item.rub/item.credits).toFixed(1)+' ₽ за кредит'));
+  b.onclick=()=>{if(rubBusy||memberBusy||rubUncertain||walletBusy||walletUncertain)return;rubChoice=item;rubRequest=personalId();$('wallet-rub-confirm-text').textContent=item.credits+' кредитов · '+number(item.rub)+' ₽';$('wallet-rub-confirm').hidden=false;rubMessage('Проверь сумму перед оплатой.');};root.append(b);
+ }
+ const recent=$('wallet-rub-recent');recent.replaceChildren();
+ if(rubShop?.recent?.length)recent.append(el('h3','Последние счета ЮKassa'));
+ for(const o of rubShop?.recent||[]){const row=el('div','','wallet-order');row.append(el('strong',o.credits+' кр. · '+number(o.rub)+' ₽'),el('small',walletStateLabel(o.status)));if(['pending','issued'].includes(o.status)){const b=el('button','Проверить','secondary');b.type='button';b.onclick=()=>{if(rubBusy)return;rubOrder=o.id;rubPollCount=0;checkRubOrder();};row.append(b);}recent.append(row);}
+}
+async function loadRubShop(){
+ if(rubBusy||memberBusy||!memberData)return;
+ rubBusy=true;rubMessage('Загружаем рублёвые тарифы…');
+ try{rubShop=await studioRpc({action:'member_payment_rub_shop'});rubMessage('');}catch{rubShop=null;rubMessage('Не удалось загрузить тарифы ЮKassa.');}
+ finally{rubBusy=false;rubRender();}
+}
+async function checkRubOrder(){
+ clearTimeout(rubTimer);if(!rubOrder||rubBusy||memberBusy)return;rubBusy=true;
+ try{
+  const x=await studioRpc({action:'member_payment_rub_status',order:rubOrder}),o=x.order;
+  rubMessage(o.status==='credited'?'Оплата подтверждена! Начислено '+o.credits+' кредитов.':walletStateLabel(o.status)+'. Не оплачивай повторно, если деньги списаны.');
+  if(o.status==='credited'){rubUncertain=false;rubOrder=null;rubChoice=null;rubRequest=null;$('wallet-rub-confirm').hidden=true;rubBusy=false;loadMember();return;}
+  if(o.status==='expired'){rubUncertain=false;rubOrder=null;}else if(['pending','issued'].includes(o.status)&&rubPollCount++<5)rubTimer=setTimeout(checkRubOrder,5000);
+ }catch{rubMessage('Статус платежа неизвестен. Проверь позже, не оплачивай повторно.');}
+ finally{rubBusy=false;rubRender();}
+}
+async function rubPay(){
+ if(rubBusy||memberBusy||rubUncertain||walletBusy||walletUncertain||!rubChoice||!rubRequest)return;
+ if(typeof tg?.openInvoice!=='function'){rubMessage('Обнови Telegram для оплаты внутри приложения.');return;}
+ rubBusy=true;$('wallet-rub-pay').disabled=true;rubMessage('Создаём защищённый счёт ЮKassa…');
+ try{
+  const x=await studioRpc({action:'member_payment_rub_invoice',confirmed:true,request:rubRequest,packageId:rubChoice.id,tariffVersion:rubShop.tariffVersion,credits:rubChoice.credits,rub:rubChoice.rub});
+  rubOrder=x.order.id;rubPollCount=0;
+  if(!x.link){rubUncertain=true;rubBusy=false;$('wallet-rub-pay').disabled=false;rubRender();checkRubOrder();return;}
+  if(!/^https:\/\/t\.me\/(?:\$|invoice\/)[A-Za-z0-9_-]+$/.test(x.link))throw Error('PAY_LINK');
+  $('wallet-rub-confirm').hidden=true;
+  tg.openInvoice(x.link,status=>{
+   rubBusy=false;rubUncertain=status!=='cancelled'&&status!=='failed';$('wallet-rub-pay').disabled=false;rubRender();
+   rubMessage(status==='cancelled'?'Оплата отменена. Проверяем счёт.':'Проверяем подтверждение платежа…');checkRubOrder();
+  });return;
+ }catch(e){rubMessage(e?.parameters?.code==='PAY_PRICE'?'Тариф изменился. Обнови цены.':'Счёт не подтверждён. Не оплачивай повторно, если было списание.');}
+ rubBusy=false;$('wallet-rub-pay').disabled=false;
+}
+function setWalletMethod(method){
+ if(walletBusy||rubBusy)return;
+ walletMethod=method;
+ $('wallet-method-stars').setAttribute('aria-pressed',String(method==='stars'));
+ $('wallet-method-rub').setAttribute('aria-pressed',String(method==='rub'));
+ $('wallet-stars-panel').hidden=method!=='stars';$('wallet-rub-panel').hidden=method!=='rub';
+ if(method==='rub')loadRubShop();else loadWalletShop();
+}
 function initWalletShop(){
  $('member-shop').onclick=()=>{memberTab('wallet');$('wallet-packages').scrollIntoView({block:'start',behavior:'smooth'});};
  $('wallet-pay').onclick=walletPay;$('wallet-cancel').onclick=()=>{if(walletBusy)return;walletChoice=null;walletRequest=null;$('wallet-confirm').hidden=true;};
  $('wallet-refresh').onclick=()=>{if(walletBusy||memberBusy)return;if(walletOrder)checkWalletOrder();else loadMember();};
+ $('wallet-method-stars').onclick=()=>setWalletMethod('stars');$('wallet-method-rub').onclick=()=>setWalletMethod('rub');
+ $('wallet-rub-pay').onclick=rubPay;$('wallet-rub-cancel').onclick=()=>{if(rubBusy)return;rubChoice=null;rubRequest=null;$('wallet-rub-confirm').hidden=true;};
+ $('wallet-rub-refresh').onclick=()=>{if(rubBusy||memberBusy)return;if(rubOrder)checkRubOrder();else loadMember();};
 }
 
 let memberReferralBusy=false,memberPromoBusy=false;

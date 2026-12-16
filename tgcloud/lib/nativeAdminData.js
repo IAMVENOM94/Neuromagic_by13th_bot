@@ -508,8 +508,14 @@ export async function memberStudio(input,ctx){
 }
 
 import {nativeStarsShop,nativeStarsInvoice,nativeStarsOrderStatus} from './payments.js';
+import {nativeRubShop,nativeRubInvoice,nativeRubOrderStatus} from './rubTelegram.js';
 export async function memberPayment(input,ctx){
  const {id}=await requireMember(ctx);
+ if(input.action==='member_payment_rub_shop')return nativeRubShop(id);
+ if(input.action==='member_payment_rub_status'){const order=await nativeRubOrderStatus(id,input.order);if(!order)throw memberError('Заказ не найден.','PAY_ORDER');return {order};}
+ if(input.action==='member_payment_rub_invoice'){
+  try{return await nativeRubInvoice(id,input);}catch(e){const code=['PAY_CONFIRM','PAY_PRICE','PAY_DISABLED','PAY_BUSY','PAY_ORDER','PAY_LINK'].includes(e?.message)?e.message:'PAY_UNKNOWN';throw memberError(code==='PAY_PRICE'?'Тариф изменился. Обнови цены.':code==='PAY_DISABLED'?'Оплата ЮKassa сейчас недоступна.':'Счёт не подтверждён. Не повторяй оплату, если уже было списание.',code);}
+ }
  if(input.action==='member_payment_shop')return nativeStarsShop(id);
  if(input.action==='member_payment_status'){const order=await nativeStarsOrderStatus(id,input.order);if(!order)throw memberError('Заказ не найден.','PAY_ORDER');return {order};}
  if(input.action==='member_payment_invoice'){

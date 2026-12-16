@@ -53,3 +53,16 @@ export function invoiceErrorCode(error){
  if(/TITLE_INVALID|DESCRIPTION_INVALID/i.test(raw))return 'RUB_INVOICE_TEXT_INVALID';
  return 'RUB_INVOICE_UNCONFIRMED';
 }
+
+// Native Mini App invoice links use the same validated RUB order and receipt spec.
+export function nativeRubOrderId(uid,request){
+ if(!Number.isSafeInteger(uid)||uid<1||typeof request!=='string'||!/^[a-f0-9]{32}$/.test(request))throw Error('PAY_ORDER');
+ return 'nr_'+uid+'_web_'+request;
+}
+export function nativeRubInvoiceSpec(order,config,admin=false){const {chat_id,start_parameter,...spec}=rubInvoice(order,config,admin);return spec;}
+export function nativeRubStatus(order,event,uid,now=Date.now()){
+ if(!validStored(order)||order.user_id!==uid||!order.id.startsWith('nr_'+uid+'_web_'))return null;
+ const credited=event?.id==='purchase:rub:'+order.id&&event.user_id===uid&&event.delta===order.credits&&event.kind==='purchase'&&event.source==='rub';
+ const status=credited?'credited':order.status==='paid'||String(order.status).startsWith('approved:')?'pending':order.status==='issued'&&Number.isSafeInteger(order.created_at)&&order.created_at<=now&&now-order.created_at<=3600000?'issued':'expired';
+ return {id:order.id,packageId:order.package_id,credits:order.credits,rub:order.amount_minor/100,status};
+}

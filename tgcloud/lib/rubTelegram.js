@@ -1,7 +1,9 @@
-import {api,db,kv} from 'sdk';
+import {api,db,kv,cache} from 'sdk';
 import {adminIds} from './accountModel.js';
 import {economyPolicy,studioAccess,studioSettings} from './economy.js';
-import {selectNewPackage} from './economyModel.js';
+import {selectNewPackage,effectivePackages} from './economyModel.js';
+import {validNativeInvoiceLink} from './paymentModel.js';
+import {nativeRubOrderId,nativeRubInvoiceSpec,nativeRubStatus} from './rubTelegramModel.js';
 import {awardReferralBonus} from './referrals.js';
 import {ADMIN_TEST_PACKAGE,purchasableRubPackage,CONFIG_KEY,rubConfig,rubOrder,rubInvoice,rubCheckout,rubReceipt,validStored,invoiceErrorCode,ISSUE_RUB_SQL,APPROVE_RUB_SQL,RECORD_RUB_SQL,SETTLE_RUB_SQL,MARK_RUB_PAID_SQL,MARK_RUB_RECEIPT_SQL} from './rubTelegramModel.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
@@ -78,4 +80,39 @@ export async function rubAdmin(id,text){
   const rows=await db.all("SELECT provider_payment_id,order_id,amount_minor,status FROM external_receipts WHERE provider='telegram_yookassa' ORDER BY received_at DESC LIMIT 10");
   return send(id,'ЮKassa: '+(c?.enabled?'включена':c?'выключена':'не настроена')+'\n'+rows.map(r=>r.provider_payment_id+' · '+(r.amount_minor/100).toFixed(2)+' ₽ · '+r.status).join('\n')+'\n/launch_rub · /pause_rub · /rub_reconcile ID');
  }catch{return send(id,'Операция ЮKassa не подтверждена.');}
+}
+
+const nativeRubEvent=id=>db.get('SELECT * FROM wallet_events WHERE id=:id',{':id':'purchase:rub:'+id});
+export async function nativeRubShop(id){
+ const [c,s,cfg]=await Promise.all([rubSettings(),studioSettings(),kv.get('private:config',{consistent:true})]);
+ const admin=adminIds(cfg).includes(id),enabled=await canBuy(id,c);
+ const orders=await db.all("SELECT * FROM external_orders WHERE user_id=:uid AND provider='telegram_yookassa' AND id LIKE :prefix ORDER BY created_at DESC LIMIT 5",{':uid':id,':prefix':'nr_'+id+'_web_%'});
+ const recent=[];for(const o of orders){const v=nativeRubStatus(o,await nativeRubEvent(o.id),id);if(v)recent.push(v);}
+ return {enabled,tariffVersion:s.tariffVersion,packages:enabled?effectivePackages(s,'rub').filter(p=>purchasableRubPackage(p.id,admin)).map(p=>({id:p.id,credits:p.credits,rub:p.draftRub})):[],recent};
+}
+export async function nativeRubOrderStatus(id,orderId){
+ if(typeof orderId!=='string'||!/^nr_[0-9]+_web_[a-f0-9]{32}$/.test(orderId)||!orderId.startsWith('nr_'+id+'_web_'))return null;
+ return nativeRubStatus(await orderById(orderId),await nativeRubEvent(orderId),id);
+}
+export async function nativeRubInvoice(id,input){
+ if(input?.confirmed!==true)throw Error('PAY_CONFIRM');
+ const orderId=nativeRubOrderId(id,input.request);
+ if(!Number.isSafeInteger(input.tariffVersion)||!Number.isSafeInteger(input.rub)||!Number.isSafeInteger(input.credits))throw Error('PAY_PRICE');
+ const [c,s,cfg]=await Promise.all([rubSettings(),studioSettings(),kv.get('private:config',{consistent:true})]);
+ const admin=adminIds(cfg).includes(id),p=selectNewPackage(s,input.packageId+':'+input.tariffVersion,'rub');
+ if(!await canBuy(id,c))throw Error('PAY_DISABLED');
+ if(!p||!purchasableRubPackage(p.id,admin)||p.draftRub!==input.rub||p.credits!==input.credits)throw Error('PAY_PRICE');
+ const lock='web:rub:'+id;
+ if(!await cache.add(lock,orderId,{ttl:30}))throw Error('PAY_BUSY');
+ try{
+  const o={...rubOrder(id,p.id,'web_'+input.request,Date.now(),admin),amount_minor:p.draftRub*100};
+  await db.run(ISSUE_RUB_SQL,{':order':o.id,':uid':id,':package':p.id,':credits':p.credits,':amount':o.amount_minor,':now':o.created_at});
+  const fresh=await orderById(orderId);
+  if(!validStored(fresh)||fresh.user_id!==id||fresh.package_id!==p.id||fresh.amount_minor!==o.amount_minor||fresh.credits!==p.credits)throw Error('PAY_ORDER');
+  const status=nativeRubStatus(fresh,await nativeRubEvent(orderId),id);
+  if(status.status!=='issued')return {order:status};
+  const link=await api.createInvoiceLink(nativeRubInvoiceSpec(fresh,c,admin));
+  if(!validNativeInvoiceLink(link))throw Error('PAY_LINK');
+  return {order:status,link};
+ }finally{try{if(await cache.get(lock)===orderId)await cache.delete(lock);}catch{}}
 }
