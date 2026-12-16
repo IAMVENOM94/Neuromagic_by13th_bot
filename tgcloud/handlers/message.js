@@ -1,3 +1,4 @@
+import {publishedStyles} from '../lib/economy.js';
 import {batchOverview} from '../lib/generation.js';
 import {isBatchParent} from '../lib/resetModel.js';
 import { cache, kv, fetch, db } from 'sdk';
@@ -147,7 +148,7 @@ async function handleMessage(m) {
   }
   if(previous?.batchItems)return say(id,'Пакет уже собран. Подтверди его или отмени через /cancel.');
   await removePanel(id,previous);
-  const draft=newPhotoDraft({messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type},previous);
+  const draft=newPhotoDraft({messageId:m.message_id,fileId:file.file_id,mime:photo?'image/jpeg':doc.mime_type},previous,await publishedStyles());
   const notified=await archiveNoticeSeen(id).catch(()=>false);
   await showPhotoDraft(id,draft,{forceNew:true,notice:!notified});
   // If a member sent a photo before seeing the notice, archive that original
@@ -157,12 +158,13 @@ async function handleMessage(m) {
  }
  const raw=await state(id);
  const s=raw?normalizeDraft(raw):null;
- if (acceptsFreeformDetails(s) && m.text && !m.text.startsWith('/')) {
+ const definitions=s?await publishedStyles():styles;
+ if (acceptsFreeformDetails(s,definitions) && m.text && !m.text.startsWith('/')) {
   if(!m.text.trim())return say(id,'Напиши уточнение.');
   if(m.text.trim().length>500)return say(id,'Уточнение слишком длинное. Максимум 500 символов.');
   if(normalizeDetails(s.details).length>=MAX_DETAILS)return say(id,'Уже сохранено 7 уточнений. Очисти список или подтверди обработку. Новое уточнение не добавлено.');
   s.details=addDetail(s.details,m.text);
-  return confirm(id,s,styles[s.style].name,true);
+  return confirm(id,s,definitions[s.style].name,true);
  }
  return say(id,'📸 Пришли фотографию или выбери действие на кнопках.');
 }
