@@ -195,3 +195,43 @@ test('variant analytics count only terminal metrics and preserve unknown histori
 });
 
 test('member editor handoff is an allowlisted chat action',()=>{assert.equal(memberMenuAction('editor').callback,'photo_editor');const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');assert.match(html,/id="member-editor"/);});
+
+import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_PRUNE} from './tgcloud/lib/nativeAdminModel.js';
+test('native studio accepts bounded owner-scoped sources, not arbitrary Telegram file IDs',()=>{
+ const upload={kind:'upload',mime:'image/jpeg',bytes:STUDIO_UPLOAD_MAX,fileId:'untrusted'};
+ assert.deepEqual(studioSources([upload]),[{kind:'upload',mime:'image/jpeg',bytes:STUDIO_UPLOAD_MAX}]);
+ assert.deepEqual(studioSources([{kind:'history',mid:'web_abc',fileId:'untrusted'}]),[{kind:'history',mid:'web_abc'}]);
+ assert.throws(()=>studioSources([upload,upload,upload]));assert.throws(()=>studioSources([{kind:'history',mid:'x'},upload]));assert.throws(()=>studioSources([{kind:'upload',mime:'text/html',bytes:100}]));
+ assert.equal(studioSessionId('a'.repeat(32)),true);assert.equal(studioSessionId('../secret'),false);
+ const body=Buffer.alloc(STUDIO_UPLOAD_CHUNK).toString('base64'),slot={kind:'upload',bytes:STUDIO_UPLOAD_CHUNK+12};
+ assert.equal(studioChunkInfo(slot,0,body),STUDIO_UPLOAD_CHUNK);assert.equal(studioChunkInfo(slot,STUDIO_UPLOAD_CHUNK,Buffer.alloc(12).toString('base64')),12);
+ assert.throws(()=>studioChunkInfo(slot,1,body));assert.throws(()=>studioChunkInfo(slot,0,'AAAA'));
+});
+test('native studio price quote covers batch cost, source split and exclusive wallet-only credit use',()=>{
+ const q=studioQuote(3,false,2,false,true,4,2);assert.deepEqual(q,{price:3,exclusive:false,charged:true,count:2,total:6,free:4,paid:2,affordable:true});
+ assert.equal(sameStudioPrice(q,studioQuote(3,false,2,false,true,3,3)),false);
+ assert.equal(sameStudioPrice(q,studioQuote(4,false,2,false,true,4,4)),false);
+ assert.equal(studioQuote(3,true,2,false,false,20,5).affordable,false);
+ assert.equal(studioQuote(5,true,5,true,true,0,0).total,0);
+});
+test('upload fragments are replay-safe, scoped to user and session and can be expired',()=>{
+ const d=new DatabaseSync(':memory:');d.exec('CREATE TABLE studio_upload_chunks(id TEXT PRIMARY KEY,user_id INTEGER,session_id TEXT,slot INTEGER,offset INTEGER,body TEXT,created_at INTEGER)');
+ const row={uid:42,session:'a'.repeat(32),slot:0,offset:0,body:'AAAA',now:1};const ins=d.prepare(STUDIO_CHUNK_WRITE);
+ assert.equal(ins.run(row).changes,1);assert.equal(ins.run({...row,body:'BBBB'}).changes,0);
+ const params={uid:42,session:row.session,slot:0,offset:0};
+ assert.equal(d.prepare(STUDIO_CHUNK_ONE).get(params).body,'AAAA');assert.equal(d.prepare(STUDIO_CHUNK_ONE).get({...params,uid:43}),undefined);
+ assert.equal(d.prepare(STUDIO_CHUNK_READ).all(params).length,1);assert.equal(d.prepare(STUDIO_CHUNK_DELETE).run({uid:43,session:row.session}).changes,0);
+ assert.equal(d.prepare(STUDIO_CHUNK_PRUNE).run({before:2}).changes,1);d.close();
+});
+test('studio routes through verified user context, confirms quote before reservation and does not take arbitrary file IDs',()=>{
+ const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'));
+ assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
+ assert.match(code,/memberWork\(raw,sources\[0\]\.mid\)/);
+ assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.add(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
+ assert.ok(code.indexOf('sameStudioPrice(draft.quote,quote)')<code.indexOf("await tasks.enqueue('generate'"));
+ assert.doesNotMatch(code,/input\.fileId|input\.userId|input\.chatId/);
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ for(const id of ['studio-file','studio-prepare','studio-start','studio-progress','studio-home'])assert.ok(html.includes('id="'+id+'"'));
+ assert.match(js,/member_studio_prepare/);assert.match(js,/member_studio_start/);assert.match(js,/member_studio_chunk/);
+ assert.doesNotMatch(js,/localStorage|sessionStorage/);
+});
