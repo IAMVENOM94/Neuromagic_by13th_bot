@@ -807,6 +807,7 @@ const memberMode=new URLSearchParams(location.search).get('view')==='profile';
 let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGalleryObserver=null,memberPreviewQueue=[],memberPreviewActive=false,memberVersionFilter=null;
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
+ if(name==='catalog'&&memberData)renderStyleCatalog();
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
 }
@@ -876,6 +877,67 @@ function renderMemberGallery(){
  if(!items.length)$('member-works').append(el('p','Работ пока нет. Создай свой первый портрет.','detail'));
  memberButtons(memberBusy);
 }
+let catalogSeq=0,catalogLoading=false;
+const catalogIcons={magic:'☾',art1:'✧',winter:'❄',fairy:'♛',cinema:'◈',dark:'☽',mafia:'♠'};
+function catalogConfirm(text,run){if(typeof tg?.showConfirm==='function')tg.showConfirm(text,ok=>{if(ok)run();});else if(window.confirm(text))run();}
+function changeCatalogSample(style,mid){
+ if(!memberData?.catalogOwner||memberBusy)return;
+ const removing=!mid;
+ catalogConfirm(removing?'Убрать пример из каталога?':'Опубликовать эту работу для всех пользователей студии? Подтверди, что у тебя есть право показывать изображение и согласие изображённого человека.',()=>{
+  if(memberBusy)return;
+  memberBusy=true;memberButtons(true);
+  $('member-action-status').textContent='Сохраняем пример…';
+  rpc('adminDashboard',{action:removing?'member_catalog_remove':'member_catalog_publish',style,mid,confirmed:true},(e,x)=>{
+   memberBusy=false;memberButtons(false);
+   if(e||!Array.isArray(x?.catalog)){$('member-action-status').textContent='Изменение не подтверждено. Обнови кабинет.';return;}
+   memberData.catalog=x.catalog;renderStyleCatalog();
+   $('member-action-status').textContent=removing?'Пример убран.':'Пример опубликован.';
+  });
+ });
+}
+function renderStyleCatalog(){
+ if(!memberData)return;
+ const seq=++catalogSeq,root=$('member-catalog');root.replaceChildren();
+ const queue=[];
+ for(const style of memberData.catalog||[]){
+  const card=el('article','','catalog-card user'),cover=el('div','','catalog-cover catalog-'+style.id);
+  cover.append(el('span',catalogIcons[style.id]||'✦','catalog-symbol'),el('small',style.sampleAvailable?'Пример загружается…':'Пример ещё не опубликован','catalog-note'));
+  if(style.sampleAvailable)queue.push({style:style.id,cover});
+  const body=el('div','','catalog-body');
+  body.append(el('h3',style.title),el('p',style.description,'detail'));
+  const select=el('select','');select.setAttribute('aria-label','Выбери образ: '+style.title);
+  for(const p of style.presets){const opt=el('option',p.name);opt.value=p.id;select.append(opt);}
+  if(style.presets.some(p=>p.id==='auto'))select.value='auto';
+  const choose=el('button','Выбрать образ');choose.type='button';choose.onclick=()=>memberSend({action:'member_catalog_choose',style:style.id,preset:select.value},true);
+  body.append(select,choose);
+  if(memberData.catalogOwner){
+   const details=el('details','','catalog-owner');details.append(el('summary','Управление примером'));
+   const works=memberData.history.filter(w=>w.style===style.id);
+   const pick=el('select','');pick.setAttribute('aria-label','Работа для примера');
+   for(const w of works){const opt=el('option',new Date(w.at).toLocaleDateString('ru-RU')+' · '+w.title+(w.version?' · v'+w.version:''));opt.value=w.mid;pick.append(opt);}
+   if(works.length){
+    const publish=el('button','Опубликовать выбранную работу','secondary');publish.type='button';publish.onclick=()=>changeCatalogSample(style.id,pick.value);details.append(pick,publish);
+   }else details.append(el('p','Нет своих работ в этом стиле. Сначала создай пример.','detail'));
+   if(style.sampleAvailable){const remove=el('button','Убрать пример','secondary');remove.type='button';remove.onclick=()=>changeCatalogSample(style.id,null);details.append(remove);}
+   body.append(details);
+  }
+  card.append(cover,body);root.append(card);
+ }
+ if(!root.children.length)root.append(el('p','Каталог пока недоступен.','detail'));
+ function next(){
+  if(seq!==catalogSeq||!queue.length)return;
+  const item=queue.shift();
+  rpc('adminDashboard',{action:'member_catalog_preview',style:item.style},(e,x)=>{
+   if(seq!==catalogSeq)return;
+   const b=x?.base64;
+   if(!e&&x?.available&&['image/png','image/jpeg','image/webp'].includes(x.mime)&&typeof b==='string'&&b.length<=524288&&/^[A-Za-z0-9+/]+={0,2}$/.test(b)){
+    const img=el('img','');img.alt='Пример обработки';img.src='data:'+x.mime+';base64,'+b;img.onerror=()=>item.cover.replaceChildren(el('span','Превью недоступно','detail'));item.cover.replaceChildren(img);
+   }else item.cover.replaceChildren(el('span','Превью недоступно','detail'));
+   next();
+  });
+ }
+ next();memberButtons(memberBusy);
+}
 function renderMember(x){
  memberData=x;
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
@@ -883,6 +945,7 @@ function renderMember(x){
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
  $('member-job').textContent=x.paused?'Студия временно приостановлена.':x.active?'Обработка: '+(x.lastJob?.stage||'выполняется'):'Готов к новой обработке';
  renderMemberGallery();
+ if(document.querySelector('[data-member-tab="catalog"][aria-pressed="true"]'))renderStyleCatalog();
  $('member-operations').replaceChildren();
  for(const o of x.operations){
   const label=o.source==='automatic_technical'?'Автовозврат за сбой':memberLabels[o.kind]||o.kind;
@@ -897,7 +960,7 @@ function renderMember(x){
 }
 function loadMember(){
  if(memberBusy)return;
- resetMemberGallery();$('member-works').replaceChildren();
+ resetMemberGallery();catalogSeq++;$('member-catalog').replaceChildren();$('member-works').replaceChildren();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой личный кабинет из Telegram. При необходимости обнови приложение.';return;}
  memberBusy=true;memberButtons(true);const seq=++memberSeq;$('status').textContent='Загружаем твой кабинет…';
  rpc('adminDashboard',{action:'member_profile'},(e,x)=>{
@@ -914,6 +977,6 @@ function initMember(){
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
  for(const [id,menu] of [['member-create','create'],['member-shop','shop'],['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
  $('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
- $('member-cabinet').hidden=false;memberButtons(true);loadMember();
+ $('member-cabinet').hidden=false;memberButtons(true);if(new URLSearchParams(location.search).get('tab')==='catalog')memberTab('catalog');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
