@@ -221,7 +221,7 @@ async function catalogRecord(style){
  if(!Number.isSafeInteger(item?.owner)||!qualityMidSafe(item?.mid))return null;
  return item;
 }
-async function catalogWork(style){
+export async function catalogWork(style){
  const item=await catalogRecord(style);
  if(!item)return null;
  const cfg=await kv.get('private:config',{consistent:true});
