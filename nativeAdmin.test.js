@@ -266,3 +266,17 @@ test('native wallet opens invoice inside Mini App without client credit grants',
  assert.match(js,/tg.openInvoice\(x.link/);assert.match(js,/member_payment_status/);assert.match(code,/api.createInvoiceLink\(nativeStarsInvoiceSpec\(order\)\)/);
  const native=code.slice(code.indexOf('export async function nativeStarsInvoice'));assert.match(native,/canBuyStars/);assert.match(native,/pkg.stars!==input.stars/);assert.doesNotMatch(native,/creditVerifiedOrder|SETTLE_SQL/);
 });
+
+ test('native growth actions are scoped to verified member and reuse atomic referral and promo ledger',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const endpoint=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
+ const actions=data.slice(data.indexOf('export async function memberCabinetAction'),data.indexOf('import {encodeBase64,decodeBase64}'));
+ assert.match(actions,/const \{id,admin\}=await requireMember\(ctx\)/);
+ assert.match(actions,/registerReferral\(id\)/);assert.match(actions,/reconcileReferralBonuses\(id\)/);
+ assert.match(actions,/db.run\(REDEEM_SQL/);assert.match(actions,/user_id=:uid/);assert.match(actions,/if\(admin\)throw memberError/);
+ assert.doesNotMatch(actions,/input\.(uid|userId|credits)/);
+ for(const action of ['member_referral','member_promo']){assert.ok(endpoint.includes(action));assert.ok(js.includes(action));}
+ assert.match(html,/id="member-referral-link" readonly/);assert.match(html,/id="member-promo-apply"/);
+ assert.doesNotMatch(js,/\['member-referral','referral'\]/);
+ });

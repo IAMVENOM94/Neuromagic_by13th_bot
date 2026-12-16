@@ -53,6 +53,9 @@ import {balanceSummary} from './balanceModel.js';
 import {styles,getPreset,presetList,visiblePresetList,visibleStyle,stylePrice,normalizeDetails,intensities,MAX_DETAILS} from './styles.js';
 import {styleInfo} from './uiModel.js';
 import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields,RETOUCH_BRIEF,editorTool} from './photoFlow.js';
+import {registerReferral,reconcileReferralBonuses} from './referrals.js';
+import {referralLink,REFERRAL_STATS_SQL,REFERRAL_BONUS_COUNT_SQL} from './referralModel.js';
+import {promoCode,REDEEM_SQL} from './campaignModel.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -83,8 +86,27 @@ export async function readMemberCabinet(input,ctx){
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 export async function memberCabinetAction(input,ctx){
- const {id}=await requireMember(ctx);
+ const {id,admin}=await requireMember(ctx);
  const action=input?.action;
+ if(action==='member_referral'){
+  if(!await registerReferral(id))throw memberError('Реферальный раздел недоступен.','MEMBER_REFERRAL_STORAGE');
+  await reconcileReferralBonuses(id);
+  const [stats,bonus]=await Promise.all([db.get(REFERRAL_STATS_SQL,{':uid':id}),db.get(REFERRAL_BONUS_COUNT_SQL,{':uid':id})]);
+  return {link:referralLink(id),invited:stats?.invited??0,buyers:stats?.buyers??0,earned:bonus?.earned??0};
+ }
+ if(action==='member_promo'){
+  if(admin)throw memberError('Промокоды доступны обычным участникам студии.','MEMBER_PROMO_ADMIN');
+  const code=promoCode(input.code);
+  if(!code)throw memberError('Введи корректный промокод.','MEMBER_PROMO_INVALID');
+  if(!await cache.add('member:promo:'+id,'1',{ttl:3}))throw memberError('Попробуй ещё раз через несколько секунд.','MEMBER_PROMO_BUSY');
+  const result=await db.run(REDEEM_SQL,{':uid':id,':code':code,':now':Date.now()});
+  const old=await db.get('SELECT delta FROM wallet_events WHERE id=:id AND user_id=:uid',{':id':'promo:'+code+':'+id,':uid':id});
+  if(!Number.isSafeInteger(old?.delta)||old.delta<=0){
+   if(result.rowsAffected===1)throw memberError('Начисление пока не подтверждено. Повтори тот же код.','MEMBER_PROMO_UNKNOWN');
+   return {status:'unavailable'};
+  }
+  return {status:result.rowsAffected===1?'credited':'already',credits:old.delta};
+ }
  let work,menu;
  if(action==='member_work'){
   work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);

@@ -1444,13 +1444,59 @@ function initWalletShop(){
  $('wallet-refresh').onclick=()=>{if(walletBusy||memberBusy)return;if(walletOrder)checkWalletOrder();else loadMember();};
 }
 
+let memberReferralBusy=false,memberPromoBusy=false;
+async function loadMemberReferral(){
+ if(memberReferralBusy||memberBusy||!memberData)return;
+ memberReferralBusy=true;
+ $('member-referral-panel').hidden=false;
+ $('member-referral-status').textContent='Загружаем статистику…';
+ $('member-referral-copy').disabled=true;$('member-referral-share').disabled=true;
+ try{
+  const x=await studioRpc({action:'member_referral'});
+  if(!/^https:\/\/t\.me\/Neuromagic_by13th_bot\?start=ref_[1-9]\d*$/.test(x.link))throw Error('REFERRAL_LINK');
+  $('member-referral-link').value=x.link;
+  $('member-referral-stats').replaceChildren(...[['Приглашено',x.invited],['Купили',x.buyers],['Бонусы',x.earned]].map(([label,n])=>logLine(number(n),label)));
+  $('member-referral-status').textContent='';$('member-referral-copy').disabled=false;$('member-referral-share').disabled=false;
+ }catch{$('member-referral-link').value='';$('member-referral-stats').replaceChildren();$('member-referral-status').textContent='Не удалось загрузить. Нажми «Пригласить друзей» ещё раз.';}
+ finally{memberReferralBusy=false;}
+}
+async function applyMemberPromo(){
+ if(memberPromoBusy||memberBusy||!memberData)return;
+ const code=$('member-promo-code').value.trim().toUpperCase(),status=$('member-promo-status');
+ if(!/^[A-Z0-9_-]{4,32}$/.test(code)){status.textContent='Введи код из 4–32 латинских букв, цифр, дефисов или подчёркиваний.';return;}
+ if(memberData.balance.admin){status.textContent='Промокоды доступны обычным участникам студии.';return;}
+ memberPromoBusy=true;$('member-promo-apply').disabled=true;status.textContent='Проверяем промокод…';
+ try{
+  const x=await studioRpc({action:'member_promo',code});
+  if(x.status==='credited'||x.status==='already'){
+   status.textContent=x.status==='credited'?'Начислено '+number(x.credits)+' кр. в общий кошелёк.':'Промокод уже активирован. Повторного начисления нет.';
+   $('member-promo-code').value='';loadMember();
+  }else if(x.status==='unavailable')status.textContent='Промокод недоступен: проверь код, срок и лимит.';
+  else throw Error('PROMO_STATUS');
+ }catch(e){status.textContent=e?.parameters?.code==='MEMBER_PROMO_BUSY'?'Повтори через несколько секунд.':'Не удалось подтвердить активацию. Повтори тот же код — двойного начисления не будет.';}
+ finally{memberPromoBusy=false;$('member-promo-apply').disabled=memberBusy;}
+}
+function initMemberGrowth(){
+ $('member-referral').onclick=loadMemberReferral;
+ $('member-referral-copy').onclick=async()=>{
+  const field=$('member-referral-link');if(!field.value)return;
+  try{await navigator.clipboard.writeText(field.value);$('member-referral-status').textContent='Ссылка скопирована.';}
+  catch{field.focus();field.select();$('member-referral-status').textContent='Скопируй выделенную ссылку вручную.';}
+ };
+ $('member-referral-share').onclick=()=>{
+  const link=$('member-referral-link').value;if(!link)return;
+  if(typeof tg?.openTelegramLink==='function')tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Попробуй Нейромагию ✨'));
+  else{$('member-referral-link').focus();$('member-referral-link').select();$('member-referral-status').textContent='Скопируй ссылку и отправь другу.';}
+ };
+ $('member-promo-apply').onclick=applyMemberPromo;
+}
 function initMember(){
  document.title='Нейромагия · AI-фотостудия';document.body.classList.add('member-mode');
  $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Твоя '),el('em','фотостудия'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
- for(const [id,menu] of [['member-referral','referral'],['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
- initStudio();initWalletShop();initPersonal();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ for(const [id,menu] of [['member-privacy','privacy'],['member-support','support'],['member-chat-profile','profile']])$(id).onclick=()=>memberSend({action:'member_menu',menu},true);
+ initStudio();initWalletShop();initPersonal();initMemberGrowth();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
