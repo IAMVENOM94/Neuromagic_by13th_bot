@@ -20,7 +20,7 @@ export function refinementDraft(work,callbackId){
 export function selectPhotoMode(source,mode){
  if(!validPhotoMode(mode)||!source?.fileId)throw Error('INVALID_PHOTO_MODE');
  const s=normalizeDraft({...source,mode,details:[],intensity:'medium'});
- delete s.style;delete s.preset;delete s.customConcept;
+ delete s.style;delete s.preset;delete s.customConcept;delete s.personalStyleId;delete s.personalStyleName;delete s.personalPrompt;
  if(mode==='custom'){s.style='custom';s.step='details';}else if(mode==='retouch'){s.style='custom';s.details=[RETOUCH_BRIEF];s.step='confirm';}else s.step='style';
  return s;
 }
@@ -36,6 +36,10 @@ export function catalogWaitingDraft(style,preset,callbackId){
 }
 export function newPhotoDraft({messageId,fileId,mime},previous){
  const base={messageId,fileId,mime,step:'mode',details:[],intensity:'medium'};
+ if(previous?.step==='await_photo'&&previous.mode==='custom'&&validPersonalStyleId(previous.personalStyleId)){
+  const fields=personalStyleFields({name:previous.personalStyleName,prompt:previous.personalPrompt});
+  return {...selectPhotoMode(base,'custom'),personalStyleId:previous.personalStyleId,personalStyleName:fields.name,details:[fields.prompt],step:'confirm'};
+ }
  if(previous?.step==='await_photo'&&previous.mode==='ready'){
   const choice=catalogChoice(previous.catalogStyle,previous.catalogPreset);
   if(choice)return {...selectPhotoMode(base,'ready'),...choice,step:'intensity'};
@@ -45,11 +49,25 @@ export function newPhotoDraft({messageId,fileId,mime},previous){
 }
 export function clearPhotoMode(source){
  const s={...source,step:'mode',details:[],intensity:'medium'};
- delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.directEdit;s.refinement=false;return s;
+ delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.personalStyleId;delete s.personalStyleName;delete s.personalPrompt;delete s.directEdit;s.refinement=false;return s;
 }
 export function photoScreen(s){
  if(s.step==='intensity'&&catalogChoice(s.style,s.preset))return {text:'✦ '+styles[s.style].name+' · '+getPreset(s.style,s.preset)[1]+'\n\n🔥 Выбери интенсивность обработки:',keyboard:intensityKeyboard(s.messageId)};
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
  if(['details','confirm'].includes(s.step)&&s.style==='custom')return null;
  return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
+}
+
+export const PERSONAL_STYLE_LIMIT=20;
+export const PERSONAL_PROMPT_LIMIT=500;
+export function validPersonalStyleId(id){return typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);}
+export function personalStyleFields(input){
+ const name=typeof input?.name==='string'?input.name.trim():'',prompt=typeof input?.prompt==='string'?input.prompt.trim():'';
+ if(!name||name.length>60||/[\r\n\x00-\x1f]/.test(name)||!prompt||prompt.length>PERSONAL_PROMPT_LIMIT||normalizeDraft({details:[prompt]}).details[0]!==prompt)throw Error('PERSONAL_STYLE_INVALID');
+ return {name,prompt};
+}
+export function personalWaitingDraft(row,callbackId){
+ const fields=personalStyleFields(row);
+ if(!validPersonalStyleId(row.id)||typeof callbackId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(callbackId))throw Error('PERSONAL_STYLE_INVALID');
+ return {...waitingDraft('custom',callbackId),personalStyleId:row.id,personalStyleName:fields.name,personalPrompt:fields.prompt};
 }
