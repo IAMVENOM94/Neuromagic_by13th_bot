@@ -204,7 +204,9 @@ export async function starsRecoveryCommand(id,admin=false){
 export async function nativeStarsShop(id){
  const [cfg,p,s]=await Promise.all([kv.get('private:config',{consistent:true}),economyPolicy(),studioSettings()]);
  const enabled=canBuyStars(cfg,p,id);
- return {enabled,tariffVersion:s.tariffVersion,packages:enabled?effectivePackages(s,'stars').map(v=>({id:v.id,credits:v.credits,stars:v.stars})):[]};
+ const orders=await db.all(sql`SELECT * FROM payment_orders WHERE user_id=${id} AND id LIKE ${'nm_'+id+'_web_%'} ORDER BY created_at DESC LIMIT 5`);
+ const recent=[];for(const order of orders)if(order.id.startsWith('nm_'+id+'_web_'))recent.push(nativeStarsStatus(order,await getCredit(order.id),id));
+ return {enabled,tariffVersion:s.tariffVersion,packages:enabled?effectivePackages(s,'stars').map(v=>({id:v.id,credits:v.credits,stars:v.stars})):[],recent};
 }
 export async function nativeStarsOrderStatus(id,orderId){
  if(!validOrderId(orderId)||!orderId.startsWith('nm_'+id+'_web_'))return null;
