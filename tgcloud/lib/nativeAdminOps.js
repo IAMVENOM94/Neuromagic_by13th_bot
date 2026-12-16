@@ -2,6 +2,7 @@ import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk'
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction} from './nativeAdminData.js';
 import {autoReviewAdminView,saveAutoReviewSettings} from './generationMetrics.js';
+import {AUTO_COMP_STATS_SQL,AUTO_COMP_RECENT_SQL} from './walletSql.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup} from './economy.js';
 import {salesWindow,summarizeSales,SALES_GROUP_SQL,SALES_RECENT_SQL,ERROR_COUNT_SQL,ERROR_RECENT_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 async function requireAdmin(ctx){
@@ -273,7 +274,7 @@ async function qualityReport(id,mid,reason,comment=''){
   return qualitySend(id,'Обращение уже зарегистрировано. Статус: '+(existing?.effective_status==='compensated'?'компенсация выдана':existing?.effective_status==='closed'?'закрыто':'на рассмотрении')+'.');
  }
  try{await db.run(NOTICE_QUALITY_OPEN_SQL,{':id':key,':now':Date.now()});}catch{}
- return qualitySend(id,'✅ Жалоба зарегистрирована · '+mid+'\nАдминистратор проверит результат. Компенсация не начисляется автоматически.');
+ return qualitySend(id,'✅ Жалоба зарегистрирована · '+mid+'\nАдминистратор проверит результат. Жалоба сама по себе не начисляет компенсацию.');
 }
 export async function qualityCallback(id,data){
  try{
@@ -313,9 +314,11 @@ export async function adminQuality(input,ctx){
   const p={':filter':filter},[count,stats,styles]=await Promise.all([db.get(QUALITY_COUNT_SQL,p),db.get(QUALITY_STATS_SQL),db.all(QUALITY_STYLE_SQL)]);
   const pages=Math.max(1,Math.ceil(count.n/20)),actual=Math.min(page,pages-1);
   const rows=await db.all(QUALITY_LIST_SQL,{...p,':offset':actual*20});
+  let compensation=null,compensationRecent=[];
+  try{[compensation,compensationRecent]=await Promise.all([db.get(AUTO_COMP_STATS_SQL),db.all(AUTO_COMP_RECENT_SQL)]);}catch{}
   let automatic=null;
   if(access.role==='owner')try{automatic=await autoReviewAdminView();}catch{}
-  return {page:actual,pages,count:count.n,stats,styles,rows,automatic};
+  return {page:actual,pages,count:count.n,stats,styles,rows,automatic,compensation,compensationRecent};
  }
  if(input?.action!=='quality_resolve'||input.confirmed!==true||typeof input.id!=='string'||!/^[1-9]\d{0,15}:[A-Za-z0-9_-]{1,48}$/.test(input.id)||!['close','compensate'].includes(input.decision))throw labError('QUALITY_INVALID');
  await requireStaff(ctx,input.decision==='compensate'?'quality_compensate':'quality_close');
