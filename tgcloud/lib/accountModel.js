@@ -18,18 +18,20 @@ export function quota(raw,now=Date.now()){
  const used=a.daily.day===day?a.daily.used:0;
  return {day,used,remaining:null,limit:null,resetAt:nextReset(now)};
 }
-export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false,paidAvailable=0){
+export function reserveAccount(raw,mid,now=Date.now(),creditMode=false,admin=false,paidAvailable=0,price=1,exclusive=false){
  const a=normalizeAccount(raw);mid=String(mid);
+ if(!Number.isSafeInteger(price)||price<1||price>5)return {ok:false,reason:'invalid_price',account:a};
  const q=quota(a,now);
  if(a.jobs.some(j=>j.mid===mid))return {ok:false,reason:'duplicate',account:a};
  const needsCredit=!admin&&creditMode;
- const debit=needsCredit&&a.testCredits>0;
- const paid=needsCredit&&!debit&&Number.isSafeInteger(paidAvailable)&&paidAvailable>0;
- if(needsCredit&&!debit&&!paid)return {ok:false,reason:'no_credits',account:a};
- if(debit)a.testCredits--;
+ const free=needsCredit&&!exclusive?Math.min(price,a.testCredits):0;
+ const wallet=needsCredit?price-free:0;
+ if(wallet>0&&(!Number.isSafeInteger(paidAvailable)||paidAvailable<wallet))return {ok:false,reason:'no_credits',account:a};
+ const debit=free>0,paid=wallet>0;
+ a.testCredits-=free;
  if(!admin)a.daily={day:q.day,used:q.used+1};
  a.started++;
- a.jobs=[{mid,status:'reserved',day:q.day,credit:debit,paid:paid===true,admin:admin===true},...a.jobs].slice(0,JOB_LIMIT);
+ a.jobs=[{mid,status:'reserved',day:q.day,credit:debit,paid:paid===true,admin:admin===true,...(price!==1||exclusive?{freeCost:free,paidCost:wallet}:{} )},...a.jobs].slice(0,JOB_LIMIT);
  return {ok:true,account:a};
 }
 export function claimAccount(raw,mid){
@@ -46,7 +48,7 @@ export function releaseAccount(raw,mid){
  const j=a.jobs.find(x=>x.mid===mid);
  if(j?.status!=='reserved')return {ok:false,account:a};
  if(!j.admin&&j.day&&j.day===a.daily.day)a.daily.used=Math.max(0,a.daily.used-1);
- if(j.credit)a.testCredits++;
+ a.testCredits+=generationCost(j).free;
  a.jobs=a.jobs.map(x=>x.mid===mid?{...x,status:'preflight_failed'}:x);
  return {ok:true,account:a};
 }
@@ -115,14 +117,19 @@ export function qualityOwnership(raw,mid,error,metric){
  const delivered=!!work||job?.status==='done'||metric?.delivered===1;
  return {known:delivered||!!error,delivered,style:typeof work?.style==='string'?work.style:typeof metric?.style==='string'?metric.style:'unknown',job};
 }
+export function generationCost(job){
+ const free=job?.freeCost??(job?.credit===true?1:0),paid=job?.paidCost??(job?.paid===true?1:0);
+ if(!Number.isSafeInteger(free)||!Number.isSafeInteger(paid)||free<0||paid<0||free+paid>5)throw Error('INVALID_JOB_COST');
+ return {free,paid,total:free+paid};
+}
 export function compensationKind(job){
  if(!job||job.admin===true||!['submitted','done'].includes(job.status))return '';
  return job.paid===true?'paid':job.credit===true?'free':'';
 }
 export const QUALITY_RATE_SQL="INSERT INTO quality_cases(id,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision) VALUES(:id,:uid,:mid,:style,:rating,'','','none',:now,:now,0,'') ON CONFLICT(id) DO UPDATE SET rating=excluded.rating,updated_at=excluded.updated_at";
 export const QUALITY_REPORT_SQL="INSERT INTO quality_cases(id,user_id,mid,style,rating,reason,comment,status,created_at,updated_at,admin_id,decision) VALUES(:id,:uid,:mid,:style,0,:reason,:comment,'open',:now,:now,0,'') ON CONFLICT(id) DO UPDATE SET reason=excluded.reason,comment=excluded.comment,status='open',updated_at=excluded.updated_at WHERE quality_cases.status='none'";
-export const QUALITY_CASE_SQL="SELECT q.*,w.source AS compensation_source,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE q.id=:id";
-export const QUALITY_LIST_SQL="SELECT q.*,w.source AS compensation_source,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE ((:filter='open' AND q.status='open' AND w.id IS NULL) OR (:filter='closed' AND (q.status='closed' OR w.id IS NOT NULL)) OR (:filter='all' AND q.status<>'none')) ORDER BY q.created_at DESC LIMIT 20 OFFSET :offset";
+export const QUALITY_CASE_SQL="SELECT q.*,w.source AS compensation_source,w.delta AS compensation_amount,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE q.id=:id";
+export const QUALITY_LIST_SQL="SELECT q.*,w.source AS compensation_source,w.delta AS compensation_amount,CASE WHEN w.id IS NOT NULL THEN 'compensated' ELSE q.status END AS effective_status FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE ((:filter='open' AND q.status='open' AND w.id IS NULL) OR (:filter='closed' AND (q.status='closed' OR w.id IS NOT NULL)) OR (:filter='all' AND q.status<>'none')) ORDER BY q.created_at DESC LIMIT 20 OFFSET :offset";
 export const QUALITY_COUNT_SQL="SELECT count(*) AS n FROM quality_cases q LEFT JOIN wallet_events w ON w.id='quality:comp:'||q.id WHERE ((:filter='open' AND q.status='open' AND w.id IS NULL) OR (:filter='closed' AND (q.status='closed' OR w.id IS NOT NULL)) OR (:filter='all' AND q.status<>'none'))";
 export const QUALITY_STATS_SQL="SELECT count(*) AS ratings,avg(rating) AS average,sum(CASE WHEN rating<=2 THEN 1 ELSE 0 END) AS low FROM quality_cases WHERE rating BETWEEN 1 AND 5";
 export const QUALITY_STYLE_SQL="SELECT style,count(*) AS ratings,avg(rating) AS average FROM quality_cases WHERE rating BETWEEN 1 AND 5 GROUP BY style ORDER BY ratings DESC";
@@ -131,15 +138,22 @@ export const QUALITY_CLOSE_SQL="UPDATE quality_cases SET status='closed',admin_i
 export const QUALITY_MARK_COMP_SQL="UPDATE quality_cases SET status='closed',admin_id=:admin,decision='compensated',updated_at=:now WHERE id=:id AND status='open' AND EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='quality:comp:'||quality_cases.id)";
 
 // Reserve the complete batch in memory before persisting a single account update.
-export function reserveBatchAccount(raw,mids,now=Date.now(),creditMode=false,admin=false,paidAvailable=0){
+export function reserveBatchAccount(raw,mids,now=Date.now(),creditMode=false,admin=false,paidAvailable=0,price=1,exclusive=false){
  const initial=normalizeAccount(raw);
  if(!Array.isArray(mids)||mids.length<2||mids.length>5||new Set(mids).size!==mids.length||!mids.every(qualityMid))return {ok:false,reason:'invalid_batch',account:initial};
  let a=initial,paid=paidAvailable;
  for(const mid of mids){
-  const next=reserveAccount(a,mid,now,creditMode,admin,paid);
+  const next=reserveAccount(a,mid,now,creditMode,admin,paid,price,exclusive);
   if(!next.ok)return {ok:false,reason:next.reason,account:initial};
   a=next.account;
-  if(a.jobs.find(j=>j.mid===mid)?.paid)paid--;
+  paid-=generationCost(a.jobs.find(j=>j.mid===mid)).paid;
  }
  return {ok:true,account:a};
 }
+
+// Price-aware support refund; one event per job, same ID as legacy refunds.
+export const QUALITY_PRICED_COMP_SQL=QUALITY_COMP_SQL
+ .replace("'quality_compensation',1,","'quality_compensation',:cost,")
+ .replace("(:kind='free' OR (:kind='paid' AND EXISTS","(:cost BETWEEN 1 AND 5 AND :paid BETWEEN 0 AND :cost AND ((:kind='free' AND :paid=0) OR (:kind='paid' AND :paid>0 AND EXISTS")
+ .replace("d.delta=-1","d.delta=-:paid")
+ .replace("AND NOT EXISTS(SELECT 1 FROM wallet_events r WHERE r.id='restore:'||q.id)))",")) AND NOT EXISTS(SELECT 1 FROM wallet_events r WHERE r.id='restore:'||q.id))");
