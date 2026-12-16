@@ -242,7 +242,7 @@ export async function readCatalogPreview(input,ctx){
  const work=await catalogWork(input.style);
  return work?readOwnedPreview(id,work,'catalog',work.ownerId,input.offset??0):{available:false};
 }
-export async function manageCatalogSample(input,ctx){
+export async function manageCatalogSample(input,ctx,{returnCatalog=true}={}){
  const {id,admin}=await requireMember(ctx);
  if(!admin||input?.confirmed!==true||(input.style==='custom'||!Object.hasOwn(await publishedStyles(),input.style)))throw memberError('Действие недоступно.','MEMBER_DENIED');
  if(input.action==='member_catalog_remove'){
@@ -254,7 +254,7 @@ export async function manageCatalogSample(input,ctx){
   await kv.set(catalogKey(input.style),{owner:id,mid:work.mid});
   await auditAction(id,'catalog_sample_publish',input.style);
  }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
- return {catalog:await memberCatalog()};
+ return returnCatalog?{catalog:await memberCatalog()}:{saved:true};
 }
 
 export async function managePersonalStyle(input,ctx){
