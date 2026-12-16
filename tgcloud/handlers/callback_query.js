@@ -22,7 +22,7 @@ import {showAdminUsers} from '../lib/adminUsers.js';
 import {openAdminMiniApp} from '../lib/adminMiniApp.js';
 import {rememberUser} from '../lib/userIdentity.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
-import { account, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
+import { account, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -224,10 +224,11 @@ export default async function(q){
   const lock='busy:'+id;
   if(!await cache.add(lock,mid,{ttl:900}))return ack('Обработка уже запущена');
   let reservation;
-  try{reservation=await reserveGeneration(id,mid,pricing.price,pricing.exclusive);}
+  try{reservation=await reserveGeneration(id,mid,pricing.price,pricing.exclusive,charged);}
   catch{if(String(await cache.get(lock))===mid)await cache.delete(lock);return ack('Не удалось проверить баланс генераций. Попробуй ещё раз.');}
   if(!reservation.ok){
    if(String(await cache.get(lock))===mid)await cache.delete(lock);
+   if(reservation.reason==='price_changed'){await ack('Проверь актуальную стоимость.');return confirm(id,s,definitions[s.style].name);}
    return ack(reservation.reason==='no_credits'?'Бесплатные и купленные генерации закончились. Пополни баланс в тарифах.':'Этот запуск уже учтён. Для нового запроса выбери фото заново.');
   }
   try{
