@@ -137,3 +137,17 @@ test('all styles accept free-form clarifications and keep original text in backg
  const handler=readSource(new URL('./tgcloud/handlers/message.js',import.meta.url),'utf8');
  assert.match(handler,/if \(acceptsFreeformDetails\(s\) && m.text/);
 });
+
+import {CATALOG_STYLES,catalogChoice,catalogWaitingDraft} from './tgcloud/lib/photoFlow.js';
+test('catalog accepts the existing seven author styles and carries the chosen preset to intensity',()=>{
+ assert.equal(CATALOG_STYLES.length,7);
+ for(const style of CATALOG_STYLES)assert.deepEqual(catalogChoice(style,'auto'),{style,preset:'auto'});
+ assert.equal(catalogChoice('custom','auto'),null);
+ assert.equal(catalogChoice('magic','bad'),null);
+ assert.equal(catalogChoice('__proto__','auto'),null);
+ const wait=catalogWaitingDraft('magic','dragon','cb1');
+ const draft=newPhotoDraft({messageId:123,fileId:'file-photo',mime:'image/jpeg'},wait);
+ assert.equal(draft.style,'magic');assert.equal(draft.preset,'dragon');assert.equal(draft.step,'intensity');
+ assert.equal(draft.fileId,'file-photo');assert.equal(draft.details.length,0);
+ assert.throws(()=>catalogWaitingDraft('custom','auto','cb1'));
+});
