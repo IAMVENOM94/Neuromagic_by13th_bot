@@ -507,9 +507,10 @@ export const authorStyleId=id=>typeof id==='string'&&id!=='custom'&&(Object.hasO
 export function styleFields(raw){
  const name=typeof raw?.name==='string'?raw.name.trim():'',description=typeof raw?.description==='string'?raw.description.trim():'',prompt=typeof raw?.prompt==='string'?raw.prompt.trim():'';
  if(!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)||description.length>400||!prompt||prompt.length>6000||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(prompt+description))throw Error('STYLE_INVALID');
- const hidden=raw.hidden===true,order=raw.order??1000;
+ const hidden=raw.hidden===true,order=raw.order??1000,price=raw.price??1,exclusive=raw.exclusive===true;
+ if(!Number.isSafeInteger(price)||price<1||price>5)throw Error('STYLE_INVALID');
  if(!Number.isSafeInteger(order)||order<0||order>1000)throw Error('STYLE_INVALID');
- const result={name,description,prompt,...(hidden?{hidden:true}:{}),...(order!==1000?{order}:{})};
+ const result={name,description,prompt,...(price!==1?{price}:{}),...(exclusive?{exclusive:true}:{}),...(hidden?{hidden:true}:{}),...(order!==1000?{order}:{})};
  if(raw.variants!==undefined){
   if(!Array.isArray(raw.variants)||!raw.variants.length||raw.variants.length>40)throw Error('STYLE_INVALID');
   const seen=new Set();result.variants=raw.variants.map(v=>{
@@ -574,3 +575,5 @@ export function withStyleSnapshot(definitions,id,snapshot){
  if(id==='custom'||!authorStyleId(id)||!snapshot)return definitions;
  return {...definitions,[id]:styleFields(snapshot)};
 }
+
+export function stylePrice(style,definitions=styles){const d=definitions[style];return {price:style==='custom'?1:d?.price??1,exclusive:style!=='custom'&&d?.exclusive===true};}
