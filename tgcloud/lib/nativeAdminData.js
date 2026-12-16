@@ -4,7 +4,7 @@ import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -75,7 +75,7 @@ export async function readMemberCabinet(input,ctx){
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- history:memberHistory(a).map(w=>({mid:w.mid,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
+ history:memberHistory(a).map(w=>({mid:w.mid,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 export async function memberCabinetAction(input,ctx){
@@ -97,4 +97,31 @@ export async function memberCabinetAction(input,ctx){
   await api.sendMessage({chat_id:id,text:menu.text+'\nПродолжи в чате с ботом.',reply_markup:{inline_keyboard:[[{text:menu.text,callback_data:menu.callback}]]}});
  }
  return {sent:true};
+}
+
+import {encodeBase64} from './base64.js';
+// Bounded read-only previews. Never send a Telegram file ID, token, or URL
+// to the browser. The browser receives only validated image bytes for its owner.
+export async function readMemberPreview(input,ctx){
+ const {id}=await requireMember(ctx);
+ const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+ if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ const lock='member:web:preview:'+id,token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
+ try{
+  const file=typeof work.previewFileId==='string'&&work.previewFileId.length<=1024&&work.previewFileId?work.previewFileId:work.fileId;
+  // Stream to a strict byte limit. Large legacy originals fall back to PNG in chat.
+  const result=await api.getFileStream(file);
+  if(!result?.body||Number.isFinite(result.file?.file_size)&&result.file.file_size>MEMBER_PREVIEW_LIMIT)return {available:false};
+  const chunks=[];let total=0;
+  for await(const part of result.body){
+   if(!(part instanceof Uint8Array))return {available:false};
+   total+=part.length;if(total>MEMBER_PREVIEW_LIMIT)return {available:false};chunks.push(part);
+  }
+  const bytes=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+  const mime=memberPreviewMime(bytes);if(!mime)return {available:false};
+  return {available:true,mime,base64:encodeBase64(bytes)};
+ }catch{return {available:false};}
+ finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
