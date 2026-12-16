@@ -1,4 +1,4 @@
-import {normalizeDraft,styleKeyboard} from './styles.js';
+import {normalizeDraft,styleKeyboard,styles,getPreset,intensityKeyboard} from './styles.js';
 export const PHOTO_MODES=Object.freeze({
  ready:{title:'🎨 Готовые стили',prompt:'Выбери авторский стиль обработки.'},
  custom:{title:'✍️ Ваш запрос',prompt:'Опиши своими словами, что нужно изменить.'},
@@ -24,8 +24,22 @@ export function selectPhotoMode(source,mode){
  if(mode==='custom'){s.style='custom';s.step='details';}else if(mode==='retouch'){s.style='custom';s.details=[RETOUCH_BRIEF];s.step='confirm';}else s.step='style';
  return s;
 }
+export const CATALOG_STYLES=Object.freeze(Object.keys(styles).filter(k=>k!=='custom'));
+export function catalogChoice(style,preset){
+ if(!CATALOG_STYLES.includes(style)||typeof preset!=='string'||!getPreset(style,preset))return null;
+ return {style,preset};
+}
+export function catalogWaitingDraft(style,preset,callbackId){
+ const choice=catalogChoice(style,preset);
+ if(!choice||typeof callbackId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(callbackId))throw Error('CATALOG_CHOICE_INVALID');
+ return {...waitingDraft('ready',callbackId),catalogStyle:choice.style,catalogPreset:choice.preset};
+}
 export function newPhotoDraft({messageId,fileId,mime},previous){
  const base={messageId,fileId,mime,step:'mode',details:[],intensity:'medium'};
+ if(previous?.step==='await_photo'&&previous.mode==='ready'){
+  const choice=catalogChoice(previous.catalogStyle,previous.catalogPreset);
+  if(choice)return {...selectPhotoMode(base,'ready'),...choice,step:'intensity'};
+ }
  if(previous?.step==='await_photo'&&validPhotoMode(previous.mode))return selectPhotoMode(base,previous.mode);
  return base;
 }
@@ -34,6 +48,7 @@ export function clearPhotoMode(source){
  delete s.mode;delete s.style;delete s.preset;delete s.customConcept;delete s.directEdit;s.refinement=false;return s;
 }
 export function photoScreen(s){
+ if(s.step==='intensity'&&catalogChoice(s.style,s.preset))return {text:'✦ '+styles[s.style].name+' · '+getPreset(s.style,s.preset)[1]+'\n\n🔥 Выбери интенсивность обработки:',keyboard:intensityKeyboard(s.messageId)};
  if(s.step==='style')return {text:'✦  КОЛЛЕКЦИЯ BY 13TH\n━━━━━━━━━━━━━━━━\n\n'+PHOTO_MODES.ready.prompt,keyboard:styleKeyboard(s.messageId)};
  if(['details','confirm'].includes(s.step)&&s.style==='custom')return null;
  return {text:'✦  ФОТОГРАФИЯ ПОЛУЧЕНА\n━━━━━━━━━━━━━━━━\n\nКаким будет твой новый образ?\n\n🎨 Готовые стили\nАвторская коллекция by 13th.\n\n✍️ Ваш запрос\nОбработка по твоему описанию.\n\n✨ Профессиональная ретушь\nЖурнальное качество, естественная кожа и узнаваемые лица.\n\nДля обработки изображение будет передано OpenAI.',keyboard:photoModeKeyboard(s.messageId)};
