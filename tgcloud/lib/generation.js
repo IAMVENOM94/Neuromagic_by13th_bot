@@ -6,7 +6,7 @@ import {recordMetric,markMetricDelivered} from './generationMetrics.js';
 import {recordGenerationError} from './generationErrorLog.js';
 import {activeJob,resetRows,batchParent,isBatchParent,batchChildIds,batchRunKey,batchDoneKey,resetKey} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
-import { styles,withStyleSnapshot } from './styles.js';
+import { styles,withStyleSnapshot,stylePrice } from './styles.js';
 import { decodeBase64 } from './base64.js';
 import { recordDelivered,reserveBatchGeneration,releaseGeneration } from './accounts.js';
 import {compensateTechnicalFailure} from './wallet.js';
@@ -83,7 +83,8 @@ export async function startBatch(id,s,panelId){
  try{
   if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
   await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now()},{ttl:86400});created=true;
-  const reservation=await reserveBatchGeneration(id,children);
+  const pricing=stylePrice(s.style,withStyleSnapshot(styles,s.style,s.styleSpec));
+  const reservation=await reserveBatchGeneration(id,children,pricing.price,pricing.exclusive);
   if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
   await cache.set('lastjob:'+id,parent,{ttl:86400});
   await cache.set(jobKey(id,parent),{stage:'Пакет: 0/'+children.length,updated:Date.now()},{ttl:86400});
@@ -133,12 +134,12 @@ export async function fail(id,mid,code,evidence){
  await mark(id,mid,'Ошибка',code);
  await unlock(id,mid);
  try{await recordGenerationError(id,mid,code);}catch{}
- await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+(compensation==='credited'||compensation==='already'?'\n🎁 Компенсация подтверждена: 1 генерация возвращена на общий баланс. /wallet — история.':compensation==='unconfirmed'?'\nНе удалось подтвердить автоматический возврат. Обратись в поддержку.':'')+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
+ await api.sendMessage({chat_id:id,text:code.startsWith('GLOBAL_')?'⏸ Студия временно приостановила новые генерации или достигла общего лимита. Попытка возвращается при успешной записи сбоя. /limit — остаток.':'⚠️ Обработка не завершена.\nКод: '+code+'\n'+errorHint(code)+(compensation==='credited'||compensation==='already'?'\n🎁 Компенсация подтверждена: Списанные кредиты возвращены на общий баланс. /wallet — история.':compensation==='unconfirmed'?'\nНе удалось подтвердить автоматический возврат. Обратись в поддержку.':'')+'\nНовый платный запрос автоматически не отправлен. /status — состояние.',...(qualityMid(String(mid))?{reply_markup:{inline_keyboard:[[{text:'⚠️ Сообщить о сбое',callback_data:'qc:'+mid}]]}}:{})});
 }
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
  const status=data?.status;
- try{await recordMetric(id,mid,style,data);}catch{}
+ try{await recordMetric(id,mid,style,data,recipe?.preset);}catch{}
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
  }
