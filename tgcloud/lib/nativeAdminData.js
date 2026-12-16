@@ -4,7 +4,7 @@ import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -51,7 +51,7 @@ import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.j
 import {balanceSummary} from './balanceModel.js';
 import {styles,getPreset,presetList} from './styles.js';
 import {styleInfo} from './uiModel.js';
-import {CATALOG_STYLES,catalogChoice} from './photoFlow.js';
+import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields} from './photoFlow.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -77,7 +77,7 @@ export async function readMemberCabinet(input,ctx){
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- catalog:await memberCatalog(),catalogOwner:admin,
+ catalog:await memberCatalog(),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
  history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(styles,w.style)?styles[w.style].name:'Портрет')+(getPreset(w.style,w.preset)?.[1]?' · '+getPreset(w.style,w.preset)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
@@ -88,6 +88,11 @@ export async function memberCabinetAction(input,ctx){
  if(action==='member_work'){
   work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
   if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ }else if(action==='member_personal_choose'){
+  if(!validPersonalStyleId(input.id))throw memberError('Стиль не найден.','MEMBER_ACTION_INVALID');
+  const row=await db.get(PERSONAL_GET_SQL,{':uid':id,':id':input.id});
+  if(!row)throw memberError('Стиль не найден.','MEMBER_ACTION_INVALID');
+  menu={text:'✦ '+row.name,callback:'personal:'+row.id};
  }else if(action==='member_catalog_choose'){
   const choice=catalogChoice(input.style,input.preset);
   if(!choice)throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
@@ -248,4 +253,31 @@ export async function manageCatalogSample(input,ctx){
   await auditAction(id,'catalog_sample_publish',input.style);
  }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
  return {catalog:await memberCatalog()};
+}
+
+export async function managePersonalStyle(input,ctx){
+ const {id}=await requireMember(ctx);
+ if(!validPersonalStyleId(input?.id))throw memberError('Некорректный стиль.','MEMBER_ACTION_INVALID');
+ const params={':uid':id,':id':input.id};
+ const action=input.action,version=input.version;
+ if(action==='member_personal_create'||action==='member_personal_update'){
+  let fields;try{fields=personalStyleFields(input);}catch{throw memberError('Название до 60 символов, промпт от 1 до 500 символов.','PERSONAL_INVALID');}
+  const values={...params,':name':fields.name,':prompt':fields.prompt,':now':Date.now()};
+  if(action==='member_personal_create'){
+   const created=await db.run(PERSONAL_CREATE_SQL,values);
+   if(created.rowsAffected!==1){
+    const same=await db.get(PERSONAL_GET_SQL,params);
+    if(!same||same.name!==fields.name||same.prompt!==fields.prompt)throw memberError('Лимит 20 стилей или этот стиль уже существует. Обнови кабинет.','PERSONAL_LIMIT');
+   }
+  }else{
+   if(!Number.isSafeInteger(version)||version<1||version>=Number.MAX_SAFE_INTEGER)throw memberError('Обнови список стилей.','PERSONAL_STALE');
+   const result=await db.run(PERSONAL_UPDATE_SQL,{...values,':version':version});
+   if(result.rowsAffected!==1)throw memberError('Стиль изменился. Обнови кабинет.','PERSONAL_STALE');
+  }
+ }else if(action==='member_personal_delete'){
+  if(input.confirmed!==true||!Number.isSafeInteger(version)||version<1)throw memberError('Подтверди удаление.','PERSONAL_INVALID');
+  const result=await db.run(PERSONAL_DELETE_SQL,{...params,':version':version});
+  if(result.rowsAffected!==1)throw memberError('Стиль изменился. Обнови кабинет.','PERSONAL_STALE');
+ }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+ return {personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id})};
 }
