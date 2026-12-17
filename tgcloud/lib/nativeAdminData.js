@@ -396,20 +396,19 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
-import {stickerSettings,logoSettings,stickerAnimationSettings} from './photoFlow.js';
-import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText,VIDEO_STICKER_LIMIT,videoStickerContainer} from './nativeAdminModel.js';
+import {stickerSettings,logoSettings} from './photoFlow.js';
+import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
- if(!['ready','custom','retouch','editor','personal','sticker','logo','sticker_animation'].includes(mode))throw studioError('Выбери инструмент.');
+ if(!['ready','custom','retouch','editor','personal','sticker','logo'].includes(mode))throw studioError('Выбери инструмент.');
  const raw=input.details??[];
  if(!Array.isArray(raw)||raw.length>MAX_DETAILS||raw.some(t=>typeof t!=='string'||!t.trim()||t.length>500))throw studioError('До 7 уточнений по 500 символов.');
- let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null,logo=null,animation=null;
+ let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null,logo=null;
  if(mode==='ready'){
   const choice=catalogChoice(input.style,input.preset,definitions);
   if(!choice||!Object.hasOwn(intensities,input.intensity))throw studioError('Стиль или образ недоступен.');
   style=choice.style;preset=choice.preset;intensity=input.intensity;
  }else if(mode==='sticker'){try{sticker=stickerSettings(input.sticker);}catch{throw studioError('Выбери стиль и обводку. Фраза — до 80 символов, произвольный стиль — до 500 символов.');}}
- else if(mode==='sticker_animation'){try{animation=stickerAnimationSettings(input.animation);}catch{throw studioError('Опиши движение до 500 символов.');}}
  else if(mode==='logo'){try{logo=logoSettings(input.logo);}catch{throw studioError('Проверь название, стиль, палитру и параметры логотипа.');}}
  else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
  else if(mode==='editor'){
@@ -423,7 +422,7 @@ async function studioSettingsFromInput(id,input,definitions){
  }
  if((mode==='custom'||mode==='editor')&&!details.length)throw studioError('Опиши желаемые изменения.');
  if((mode==='retouch'||mode==='personal')&&raw.length>=MAX_DETAILS)throw studioError('Слишком много дополнительных уточнений.');
- return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{}),...(sticker?{sticker}:{}),...(logo?{logo}:{}),...(animation?{animation}:{})};
+ return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{}),...(sticker?{sticker}:{}),...(logo?{logo}:{})};
 }
 async function studioCurrentQuote(id,admin,p,s,count,definitions){
  const pricing=stylePrice(s.style,definitions),a=await account(id),wallet=await db.get(BALANCE_SQL,{':uid':id});
@@ -483,11 +482,10 @@ export async function memberStudio(input,ctx){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
    if(sources[0].kind==='text'&&!settings.sticker.phrase&&!settings.sticker.customStylePrompt&&!settings.details.length)throw studioError('Опиши стикер или введи фразу.');
   }
-  if(settings.mode==='sticker_animation'&&(sources.length!==1||sources[0].kind!=='history'))throw studioError('Выбери один готовый стикер из галереи.');
   if(sources.some(v=>v.kind==='history')){
    const raw=await kv.get('account:v1:'+id,{consistent:true});
    const work=memberWork(raw,sources[0].mid);
-   if(!work||work.kind==='sticker_animation'||settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа не найдена или не является стикером.');
+   if(!work||work.kind==='sticker_animation')throw studioError('Работа не найдена или не является стикером.');
    sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
   }
   if(!admin&&p.creditMode)await tryWelcome(id);
@@ -542,13 +540,14 @@ export async function memberStudio(input,ctx){
   const known=await kv.get(key,{consistent:true});
   if(known)return {started:known.status==='started',unknown:known.status!=='started'||known.unknown===true,mid:known.mid,count:known.count??1};
   const draft=await studioDraft(id,input.session);
+  if(draft.settings.mode==='sticker_animation')throw studioError('Анимация больше недоступна.','ANIMATION_DISABLED');
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
   if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
   if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&draft.sources.length===1)))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
-   if(!work||work.fileId!==draft.sources[0].fileId||draft.settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа больше недоступна.');
+   if(!work||work.fileId!==draft.sources[0].fileId||work.kind==='sticker_animation')throw studioError('Работа больше недоступна.');
   }
   const definitions=await publishedStyles(),settings=draft.settings;
   if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
@@ -683,15 +682,14 @@ export async function memberStickerPack(input,ctx){
   if(action==='member_pack_prepare'){
    if(!studioSessionId(input.session)||!Number.isSafeInteger(input.bytes)||input.bytes<45||input.bytes>STICKER_PACK_BYTES||!STICKER_PACK_EMOJI.includes(input.emoji))throw packError('Неверный формат или эмодзи.');
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
-   if(work?.kind!=='sticker'&&work?.kind!=='sticker_animation')throw packError('Выбери стикер из своей галереи.');
-   const video=work.kind==='sticker_animation';if(video&&input.bytes>VIDEO_STICKER_LIMIT)throw packError('WEBM должен быть до 256 КБ.');
+   if(work?.kind!=='sticker')throw packError('Выбери статичный стикер из своей галереи.');
    let title='',name='';
    if(input.name){const p=packs.find(v=>v.name===input.name&&v.status==='ready');if(!p)throw packError('Набор не найден.');name=p.name;title=p.title;}
    else{if(packs.length>=STICKER_PACK_LIMIT)throw packError('Доступно до 10 наборов в студии.');try{title=stickerPackTitle(input.title);}catch{throw packError('Название — от 1 до 64 символов.');}}
    if(await kv.get(packOpKey(id,input.session),{consistent:true}))throw packError('Этот сеанс уже использован.','PACK_UNKNOWN');
    const old=await cache.get(packDraftKey(id));if(old?.session)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':'pack_'+old.session});
    await db.run(STUDIO_CHUNK_PRUNE,{':before':Date.now()-STUDIO_SESSION_TTL*1000});
-   await cache.set(packDraftKey(id),{session:input.session,mid:work.mid,kind:'upload',mime:video?'video/webm':'image/png',bytes:input.bytes,emoji:input.emoji,title,name,expires:Date.now()+STUDIO_SESSION_TTL*1000},{ttl:STUDIO_SESSION_TTL});
+   await cache.set(packDraftKey(id),{session:input.session,mid:work.mid,kind:'upload',mime:'image/png',bytes:input.bytes,emoji:input.emoji,title,name,expires:Date.now()+STUDIO_SESSION_TTL*1000},{ttl:STUDIO_SESSION_TTL});
    return {ready:true};
   }
   if(!studioSessionId(input.session))throw packError('Неверный сеанс.');
@@ -707,15 +705,13 @@ export async function memberStickerPack(input,ctx){
   }
   if(action!=='member_pack_commit'||input.confirmed!==true)throw packError('Подтверди публикацию.');
   const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.mid);
-  if(work?.kind!=='sticker'&&work?.kind!=='sticker_animation')throw packError('Работа больше недоступна.');
-  const video=work.kind==='sticker_animation';if(draft.mime!==(video?'video/webm':'image/png'))throw packError('Формат изменился.');
+  if(work?.kind!=='sticker'||draft.mime!=='image/png')throw packError('Работа больше недоступна или не является статичным стикером.');
   const bytes=new Uint8Array(draft.bytes);let offset=0;
   while(offset<bytes.length){
    const rows=await db.all(STUDIO_CHUNK_READ,{...params,':offset':offset});if(!rows.length)throw packError('PNG загружен не полностью.');
    for(const row of rows){if(row.offset!==offset)throw packError('PNG загружен не полностью.');studioChunkInfo(draft,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;}
   }
-  if(video&&!videoStickerContainer(bytes))throw packError('Нужен WEBM до 256 КБ.','PACK_VIDEO_INVALID');
-  if(!video&&(bytes.length<45||memberPreviewMime(bytes,STICKER_PACK_BYTES)!=='image/png'||String.fromCharCode(...bytes.subarray(12,16))!=='IHDR'||new DataView(bytes.buffer).getUint32(8)!==13||new DataView(bytes.buffer).getUint32(16)!==512||new DataView(bytes.buffer).getUint32(20)!==512))throw packError('Нужен PNG 512 × 512.','PACK_PNG_INVALID');
+  if(bytes.length<45||memberPreviewMime(bytes,STICKER_PACK_BYTES)!=='image/png'||String.fromCharCode(...bytes.subarray(12,16))!=='IHDR'||new DataView(bytes.buffer).getUint32(8)!==13||new DataView(bytes.buffer).getUint32(16)!==512||new DataView(bytes.buffer).getUint32(20)!==512)throw packError('Нужен PNG 512 × 512.','PACK_PNG_INVALID');
   let name=draft.name;
   if(name){if(!packs.some(p=>p.name===name&&p.status==='ready'))throw packError('Набор недоступен.');}
   else{
@@ -723,10 +719,9 @@ export async function memberStickerPack(input,ctx){
    const me=stickerApiResult(await api.getMe());name=stickerPackName(draft.session,me?.username);
    if(packs.some(p=>p.name===name))throw packError('Этот набор уже зарегистрирован.');
   }
-  const format=video?'video':'static';
-  let uploaded;try{uploaded=stickerApiResult(await api.uploadStickerFile({user_id:id,sticker:new InputFile(bytes,video?'sticker.webm':'sticker.png',{type:video?'video/webm':'image/png'}),sticker_format:format}));}catch(e){if(video)throw packError('Telegram отклонил WEBM: проверь кодек, длительность и размер.','PACK_VIDEO_INVALID');throw e;}
+  const uploaded=stickerApiResult(await api.uploadStickerFile({user_id:id,sticker:new InputFile(bytes,'sticker.png',{type:'image/png'}),sticker_format:'static'}));
   if(typeof uploaded?.file_id!=='string'||!uploaded.file_id)throw packError('Telegram не подтвердил загрузку PNG.');
-  const sticker={sticker:uploaded.file_id,format,emoji_list:[draft.emoji]};
+  const sticker={sticker:uploaded.file_id,format:'static',emoji_list:[draft.emoji]};
   let before=0,prior={name,stickers:[]};
   const remember=(pack,identity,count)=>({...pack,status:'ready',count,members:[...stickerTrackedMembers(pack).filter(v=>v.mid!==draft.mid),{mid:draft.mid,id:identity}].slice(-120)});
   if(draft.name){
@@ -750,7 +745,6 @@ export async function memberStickerPack(input,ctx){
    // One additional read is safe; never repeat the mutation on an unclear response.
    if(!addition){after=await api.getStickerSet({name});count=stickerSetCount(after,name);addition=stickerAddition(prior,after,uploaded);}
    if(!addition)throw Error('PACK_NO_CHANGE');
-   if(video){const actual=stickerApiResult(after).stickers.find(v=>stickerSetIds({stickers:[v]})[0]===addition.id);if(actual?.is_video!==true)throw Error('PACK_UNKNOWN');}
    packs=packs.map(p=>p.name===name?remember(p,addition.id,count):p);await kv.set(packKey(id),packs);
    const result={ok:true,name,title:draft.title,count,duplicate:addition.duplicate};await kv.set(packOpKey(id,draft.session),result,{ttl:86400});
    return result;

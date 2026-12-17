@@ -162,13 +162,3 @@ export function logoPrompt(raw,details,reference=false){
  const s=logoSettings(raw);
  return ['Create exactly ONE standalone square brand logo, not a mockup, not a presentation sheet. Professional scalable-looking graphic design with crisp clean edges, balanced spacing, generous margins and recognizable silhouette.',reference?'Use the attached reference as design guidance; follow the requested logo brief rather than generating a portrait.':'Design from scratch based on the brief.','Brand name: '+JSON.stringify(s.name),s.layout==='symbol'?'Symbol only, no letters or words.':s.layout==='wordmark'?'Wordmark only, no separate icon.':'Combine an icon and readable wordmark.',s.layout!=='symbol'?'Spell the brand name exactly, preserving the original language and capitalization. '+(s.tagline?'Include exact tagline: '+JSON.stringify(s.tagline):'No invented tagline.'):'Do not render the brand name or tagline as text.',LOGO_STYLES[s.look],s.custom?'User style: '+s.custom:'',s.palette?'Requested palette: '+s.palette:'Choose a cohesive limited palette.',...normalizeDraft({details}).details,s.background==='transparent'?'OUTPUT: true transparent PNG background, no white or checkerboard simulation.':s.background==='light'?'OUTPUT: clean solid light background.':'OUTPUT: clean solid dark background.','Do not add watermarks, photography mockups, unrelated text or extra logo variants.'].filter(Boolean).join('\n');
 }
-
-export function stickerAnimationSettings(input){
- const mode=input?.mode,description=typeof input?.description==='string'?input.description.trim():'',seconds=input?.seconds??5;
- if(!['auto','custom'].includes(mode)||mode==='custom'&&(!description||description.length>500)||![5,10,15,30].includes(seconds))throw Error('ANIMATION_INVALID');
- return {mode,description:mode==='custom'?description:'',seconds};
-}
-export function stickerAnimationPrompt(input){
- const s=stickerAnimationSettings(input);
- return ['Animate the supplied sticker as a finished looping GIF. Animate its contents, not the whole picture. Preserve the character identity, artistic style, original lettering and outline. Keep the camera and composition fixed. Preserve the transparent background whenever supported. No new captions, no grid, no sprite sheet.',s.mode==='auto'?'Choose natural small motions appropriate to the sticker.':s.description,'Create a coherent '+s.seconds+' second animation cycle with a natural return to the starting pose.'].join('\n');
-}

@@ -1,4 +1,4 @@
-import {scopedEditorPrompt,stickerPrompt,logoPrompt,stickerAnimationPrompt} from '../lib/photoFlow.js';
+import {scopedEditorPrompt,stickerPrompt,logoPrompt} from '../lib/photoFlow.js';
 import {generationCost} from '../lib/accountModel.js';
 import { api, fetch, kv, cache, db, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
@@ -23,6 +23,8 @@ export default async function(s){
  let submitted=false,stage='CONFIG',providerFileId=null,providerKey=null,postAttempted=false,terminal=false;
  const preflightFail=async code=>{try{await releaseGeneration(id,mid);}catch{}return fail(id,mid,code);};
  try{
+  // Old queued animation requests must never turn into a paid portrait request.
+  if(s.mode==='sticker_animation')return preflightFail('ANIMATION_DISABLED');
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
@@ -40,7 +42,6 @@ export default async function(s){
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);
   if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details,!textOnly);
   if(s.mode==='logo')prompt=logoPrompt(s.logo,s.details,!textOnly);
-  if(s.mode==='sticker_animation')prompt=stickerAnimationPrompt(s.animation);
   providerKey=cfg.openaiKey;
   if(!textOnly&&useVisionFile(bytes.length)){
    if(!await activeJob({cache,kv},id,mid))return;
@@ -48,8 +49,8 @@ export default async function(s){
    providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
   }
   stage='PROMPT';
-  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo','sticker_animation'].includes(s.mode)?'1024x1024':size,...(['sticker','sticker_animation'].includes(s.mode)||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(s.mode==='sticker_animation'?{animationSeconds:s.animation.seconds}:{}),...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
-  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel:s.mode==='sticker_animation'?'gpt-image-2.6-flare':imageModel};
+  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo'].includes(s.mode)?'1024x1024':size,...(s.mode==='sticker'||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.
@@ -81,7 +82,7 @@ export default async function(s){
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
-  const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.mode==='sticker_animation'?{mode:'sticker_animation',animation:s.animation}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
+  const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
   await mark(id,mid,'Отправка запроса OpenAI');

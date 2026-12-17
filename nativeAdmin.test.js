@@ -496,7 +496,7 @@ test('pack deletion is explicit, scoped and only removes registry after Telegram
  const view=data.slice(data.indexOf("if(action==='member_pack_contents'||"),data.indexOf('return packLocked',data.indexOf("if(action==='member_pack_contents'||")));
  assert.ok(view.includes('packKey(id)'));assert.ok(view.includes('packViewKey(id,input.session)'));assert.ok(view.includes('view?.name===own.name'));assert.doesNotMatch(view,/input\.fileId/);
  assert.ok(view.includes('items.map(v=>({index:v.index,emoji:v.emoji,static:v.static,preview:!!v.thumbId}))'));
- assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true,"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
+ assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true}"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
  assert.ok(js.includes("action:'member_pack_delete',name:p.name,confirmed:true"));assert.ok(html.includes('id="sticker-pack-grid"'));
 });
 
@@ -567,31 +567,6 @@ test('stickers support text-only illustration and typography without image input
 
 
 
-import {stickerAnimationSettings,stickerAnimationPrompt} from './tgcloud/lib/photoFlow.js';
-import {gifTiming} from './tgcloud/lib/backgroundTransport.js';
-import {isGeneratedGif} from './tgcloud/lib/generationDiagnostics.js';
-test('native GIF request sends reference, prompt and selected duration without sprite sheet assembly',()=>{
- const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
- for(const seconds of [5,10,15,30]){
-  const timing=gifTiming(seconds);assert.equal(timing.frame_count*timing.frame_duration_ms,seconds*1000);
-  assert.ok(timing.frame_count<=16&&timing.frame_duration_ms<=2000);
-  const x=stickerPayload({imageModel:'other',size:'1024x1024',prompt:'Animate',mime:'image/png',base64:'AQID',background:'transparent',animationSeconds:seconds});
-  assert.equal(x.tools[0].model,'gpt-image-2.6-flare');assert.equal(x.tools[0].output_format,'gif');assert.equal(x.tools[0].action,'edit');assert.equal(x.tools[0].background,undefined);assert.equal(x.input[0].content.length,2);
-  assert.equal(x.tools[0].frame_count,timing.frame_count);assert.equal(x.tools[0].frame_duration_ms,timing.frame_duration_ms);
- }
- assert.throws(()=>gifTiming(7));assert.throws(()=>stickerAnimationSettings({mode:'auto',seconds:7}));
- assert.match(stickerAnimationPrompt({mode:'custom',description:'Моргает',seconds:10}),/Моргает/);
- assert.ok(html.includes('id="animation-brief-duration"'));assert.ok(js.includes("action:'member_studio_start',session,confirmed:true"));
- assert.doesNotMatch(js,/STICKER_MOTIONS|drawStickerMotion|animation-brief-copy|frame=\(frame\+1\)%9/);
- const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
- assert.ok(gen.includes("new InputFile(bytes,'neuromagic.gif',{type:'image/gif'})"));assert.doesNotMatch(gen,/animationGifFromSheet/);
- const gif=Buffer.from('GIF89a0123456;');assert.ok(isGeneratedGif(gif));assert.equal(isGeneratedGif(Buffer.from('not gif')),false);
- const a=completeAccount(null,'sticker_a',{fileId:'original',kind:'sticker',style:'custom',at:10});
- const done=completeAccount(a,'animated_a',{fileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
- assert.equal(done.history[0].rootMid,'animated_a');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
-});
-
-
 import {MEMBER_ANIMATION_LIMIT} from './tgcloud/lib/nativeAdminModel.js';
 test('GIF previews allow the delivered animation size and keep animated bytes intact',()=>{
  const first=new Uint8Array(MEMBER_PREVIEW_CHUNK);first.set(Buffer.from('GIF89a'));
@@ -612,13 +587,14 @@ test('GIF previews allow the delivered animation size and keep animated bytes in
 });
 
 
-import {VIDEO_STICKER_LIMIT,videoStickerContainer} from './tgcloud/lib/nativeAdminModel.js';
-test('video stickers use bounded WebM upload and retime the original GIF without a generation',()=>{
- const bytes=new Uint8Array(64);bytes.set([26,69,223,163]);assert.equal(videoStickerContainer(bytes),true);assert.equal(videoStickerContainer(new Uint8Array(VIDEO_STICKER_LIMIT+1)),false);assert.equal(videoStickerContainer(new Uint8Array(64)),false);
- const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),code=js.slice(js.indexOf('function videoFrameOrder('),js.indexOf('async function encodeVideoSticker('));
- const order=Function('const VIDEO_EXPORT_FRAMES=36;'+code+';return videoFrameOrder;')();
- assert.deepEqual(order([1,1,1],6),[0,0,1,1,2,2]);assert.equal(order([500,1000,2000]).length,36);assert.throws(()=>order([0]));
- assert.ok(js.includes("video/webm;codecs=vp9"));assert.ok(js.includes('VIDEO_EXPORT_FPS=15,VIDEO_EXPORT_FRAMES=36'));
- const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
- assert.ok(data.includes("const format=video?'video':'static'"));assert.ok(data.includes('video&&!videoStickerContainer(bytes)'));assert.ok(data.includes("actual?.is_video!==true"));
+
+test('animation creation and video export are disabled while existing GIF history remains readable',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(js,/openStickerAnimationBrief|encodeVideoSticker|startStickerAnimation|Оживить/);assert.doesNotMatch(html,/animation-brief-dialog|animation-export-webm/);
+ const worker=readFileSync(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ assert.ok(worker.includes("if(s.mode==='sticker_animation')return preflightFail('ANIMATION_DISABLED')"));assert.doesNotMatch(worker,/animationSeconds|stickerAnimationPrompt/);
+ assert.ok(data.includes("if(draft.settings.mode==='sticker_animation')throw studioError"));assert.ok(data.includes("sticker_format:'static'"));assert.doesNotMatch(data,/videoStickerContainer|stickerAnimationSettings/);
+ const a=completeAccount(null,'sticker_a',{fileId:'original',kind:'sticker',style:'custom',at:10});
+ const done=completeAccount(a,'animated_a',{fileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
+ assert.equal(done.history[0].rootMid,'animated_a');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
 });
