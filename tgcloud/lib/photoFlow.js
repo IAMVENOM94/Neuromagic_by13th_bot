@@ -164,11 +164,11 @@ export function logoPrompt(raw,details,reference=false){
 }
 
 export function stickerAnimationSettings(input){
- const mode=input?.mode,description=typeof input?.description==='string'?input.description.trim():'';
- if(!['auto','custom'].includes(mode)||mode==='custom'&&(!description||description.length>500))throw Error('ANIMATION_INVALID');
- return {mode,description:mode==='custom'?description:''};
+ const mode=input?.mode,description=typeof input?.description==='string'?input.description.trim():'',seconds=input?.seconds??5;
+ if(!['auto','custom'].includes(mode)||mode==='custom'&&(!description||description.length>500)||![5,10,15,30].includes(seconds))throw Error('ANIMATION_INVALID');
+ return {mode,description:mode==='custom'?description:'',seconds};
 }
 export function stickerAnimationPrompt(input){
  const s=stickerAnimationSettings(input);
- return ['Create a single square sprite sheet of EXACTLY NINE sequential animation frames in a strict 3 by 3 equal-cell grid, read left-to-right top-to-bottom. Each cell contains the same complete supplied sticker with its own fully transparent background and clear inner margins. No cell borders, numbers, labels, extra objects or captions outside the original sticker. Keep character identity, artistic rendering, original text spelling and placement, and white outline identical. Camera and overall sticker placement remain fixed. Animate the contents: facial expressions, blinking, hand gestures, individual objects, or lettering effects as appropriate.',s.mode==='auto'?'Choose natural small motions appropriate to the sticker.':s.description,'Frame 1 neutral, frames 2–5 smoothly develop the action, frames 6–9 return naturally toward frame 1. All nine cells must show the entire sticker, no overlapping cells, no whole-sticker translation, rotation or zoom. Preserve transparency. Output a single 1024 square PNG containing nine frames, not a single illustration.'].join('\n');
+ return ['Animate the supplied sticker as a finished looping GIF. Animate its contents, not the whole picture. Preserve the character identity, artistic style, original lettering and outline. Keep the camera and composition fixed. Preserve the transparent background whenever supported. No new captions, no grid, no sprite sheet.',s.mode==='auto'?'Choose natural small motions appropriate to the sticker.':s.description,'Create a coherent '+s.seconds+' second animation cycle with a natural return to the starting pose.'].join('\n');
 }

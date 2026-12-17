@@ -929,7 +929,7 @@ function resetMemberGallery(){
  closeGalleryViewer();memberGallerySeq++;memberGalleryObserver?.disconnect();memberGalleryObserver=null;memberPreviewQueue=[];clearGalleryDownload();
 }
 // A thumbnail is loaded first; legacy PNGs may arrive in bounded chunks.
-const PREVIEW_TYPES=['image/png','image/jpeg','image/webp'];
+const PREVIEW_TYPES=['image/png','image/jpeg','image/webp','image/gif'];
 const PREVIEW_MAX_BYTES=10*1024*1024,PREVIEW_CHUNK_BYTES=192*1024;
 function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false,previewSize=768){
  let offset=0,total=null,mime=null,parts=[],finished=false,busyRetries=0;
@@ -948,7 +948,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
    if(objectUrl){
     // Downscale legacy originals in the browser to avoid keeping large images
     // decoded in every card. Full-resolution PNG in Telegram is unchanged.
-    if(!keepDecoded)try{
+    if(!keepDecoded&&mime!=='image/gif')try{
      const scale=Math.min(1,previewSize/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
@@ -956,6 +956,10 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
      if(!/^data:image\//.test(small))throw Error('preview encode');
      img.onload=null;img.src=small;
     }catch{}
+    if(mime==='image/gif'){
+     // Preserve animated bytes rather than rasterizing the first frame.
+     const reader=new FileReader();reader.onload=()=>{URL.revokeObjectURL(src);if(isCurrent()){img.onload=null;img.src=reader.result;target.replaceChildren(img);}finish();};reader.onerror=()=>{URL.revokeObjectURL(src);unavailable();};reader.readAsDataURL(new Blob(parts,{type:mime}));return;
+    }
     URL.revokeObjectURL(src);
    }
    target.replaceChildren(img);finish();
@@ -1128,9 +1132,9 @@ function renderGalleryViewer(){
  const download=el('button','Скачать PNG');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq,status,current);
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
  const edit=el('button','Доработать','secondary');edit.type='button';edit.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();studioUseWork(w);};
- actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
+ if(w.kind==='sticker_animation')actions.append(chat);else actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
  if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.onclick=()=>{if(current()){closeGalleryViewer();openAnimationResult(w);}};actions.prepend(play);}
- const compare=$('gallery-compare-toggle');compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
+ const compare=$('gallery-compare-toggle');compare.hidden=w.kind==='sticker_animation';compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
 }
 let galleryCompareSeq=0,galleryCompareActive=false,galleryCompareImages=null;
 function resetGalleryCompare(){
@@ -1245,11 +1249,11 @@ function renderMemberGallery(){
   else version.append(el('span',w.version?'Версия '+w.version:'Оригинал · PNG','detail'));
   body.append(version,view);
   const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
-  const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);body.append(download);
+  const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);if(w.kind!=='sticker_animation')body.append(download);
   if(w.kind==='sticker')body.append(...galleryStickerButtons(w,seq,$('member-gallery-status'),()=>card.isConnected));
   if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.type='button';play.onclick=()=>openAnimationResult(w);body.append(play);}
   const b=el('button','Получить в чате','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
-  const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);body.append(edit);
+  const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);if(w.kind!=='sticker_animation')body.append(edit);
   card.append(body);$('member-works').append(card);
   if(memberGalleryObserver)memberGalleryObserver.observe(preview);else queue(preview,w.mid);
  }
@@ -2073,21 +2077,14 @@ function openAnimationResult(work){
  const dialog=$('animation-brief-dialog');resetStickerAnimationBrief();try{dialog.showModal();}catch{return;}
  animationBriefWork=work;const seq=animationBriefSeq,valid=()=>dialog.open&&seq===animationBriefSeq;
  $('animation-brief-form').hidden=true;$('animation-brief-playback').hidden=false;
- const target=$('animation-brief-preview');$('animation-brief-status').textContent='Загружаем AI-кадры…';
- loadPrivatePreview({action:'member_preview',mid:work.mid,original:true},target,valid,()=>{
-  const img=target.querySelector('img');if(!valid())return;
-  if(!img?.naturalWidth||!img.naturalHeight){$('animation-brief-status').textContent='Не удалось загрузить кадры.';return;}
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=320;const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)return;
-  target.replaceChildren(canvas);let frame=0;
-  const draw=()=>{if(!valid()){clearInterval(animationTimer);animationTimer=null;return;}const x=frame%3,y=Math.floor(frame/3),left=Math.floor(x*img.naturalWidth/3),top=Math.floor(y*img.naturalHeight/3),right=Math.floor((x+1)*img.naturalWidth/3),bottom=Math.floor((y+1)*img.naturalHeight/3);ctx.clearRect(0,0,320,320);ctx.drawImage(img,left,top,right-left,bottom-top,0,0,320,320);frame=(frame+1)%9;};
-  draw();animationTimer=setInterval(draw,200);$('animation-brief-status').textContent='9 AI-кадров · цикл 1,8 сек.';
- },true);
- $('animation-brief-send').textContent=work.animationAvailable?'Получить GIF в чате':'Получить лист кадров в чате';
+ const target=$('animation-brief-preview');$('animation-brief-status').textContent='Загружаем GIF…';
+ loadPrivatePreview({action:'member_preview',mid:work.mid,original:true},target,valid,()=>{if(valid())$('animation-brief-status').textContent=target.querySelector('img')?'Готовая анимация OpenAI.':'Предпросмотр недоступен. Получи GIF в чате.';},true);
+ $('animation-brief-send').textContent='Получить GIF в чате';
  $('animation-brief-send').onclick=()=>{closeStickerAnimationBrief();memberSend({action:'member_work',mid:work.mid},false);};
 }
 function animationControls(busy){
  animationBusy=busy;memberBusy=busy;
- for(const id of ['animation-brief-close','animation-brief-mode','animation-brief-text','animation-brief-prepare','animation-brief-start'])$(id).disabled=busy;
+ for(const id of ['animation-brief-close','animation-brief-mode','animation-brief-text','animation-brief-duration','animation-brief-prepare','animation-brief-start'])$(id).disabled=busy;
 }
 async function prepareStickerAnimation(){
  if(!animationBriefWork||animationBusy||memberBusy||!memberData||memberData.active||studioUncertain)return;
@@ -2095,7 +2092,7 @@ async function prepareStickerAnimation(){
  if(mode==='custom'&&!description)return;
  studioInvalidate();animationControls(true);status.textContent='Рассчитываем стоимость…';$('animation-brief-start').hidden=true;
  try{
-  const x=await studioRpc({action:'member_studio_prepare',session,sources:[{kind:'history',mid:work.mid}],mode:'sticker_animation',details:[],animation:{mode,description}});
+  const x=await studioRpc({action:'member_studio_prepare',session,sources:[{kind:'history',mid:work.mid}],mode:'sticker_animation',details:[],animation:{mode,description,seconds:Number($('animation-brief-duration').value)}});
   if(x.session!==session||x.quote?.count!==1)throw Error('Стоимость не подтверждена.');
   animationQuote=x.quote;animationSession=session;status.textContent=x.quote.affordable?'Стоимость: '+(x.quote.total||0)+' кр. Подтверди запуск.':'Недостаточно кредитов.';
   $('animation-brief-start').hidden=!x.quote.affordable;
@@ -2103,7 +2100,7 @@ async function prepareStickerAnimation(){
 }
 async function startStickerAnimation(){
  if(animationBusy||memberBusy||!animationSession||!animationQuote?.affordable||memberData?.active||studioUncertain)return;
- const session=animationSession,status=$('animation-brief-status');animationControls(true);status.textContent='Запускаем AI-кадры…';
+ const session=animationSession,status=$('animation-brief-status');animationControls(true);status.textContent='Запускаем GIF в OpenAI…';
  try{
   const x=await studioRpc({action:'member_studio_start',session,confirmed:true},90000);
   if(x.started||x.unknown){
@@ -2118,7 +2115,7 @@ function initStickerAnimationBrief(){
  const dialog=$('animation-brief-dialog');
  $('animation-brief-close').onclick=closeStickerAnimationBrief;dialog.addEventListener('cancel',e=>{if(animationBusy)e.preventDefault();});
  dialog.addEventListener('close',()=>{if(!dialog.open&&animationBriefWork)resetStickerAnimationBrief();});
- $('animation-brief-mode').onchange=updateStickerAnimationBrief;$('animation-brief-text').oninput=updateStickerAnimationBrief;
+ $('animation-brief-mode').onchange=updateStickerAnimationBrief;$('animation-brief-text').oninput=updateStickerAnimationBrief;$('animation-brief-duration').onchange=updateStickerAnimationBrief;
  $('animation-brief-prepare').onclick=prepareStickerAnimation;$('animation-brief-start').onclick=startStickerAnimation;
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);

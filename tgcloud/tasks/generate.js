@@ -48,8 +48,8 @@ export default async function(s){
    providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
   }
   stage='PROMPT';
-  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo','sticker_animation'].includes(s.mode)?'1024x1024':size,...(['sticker','sticker_animation'].includes(s.mode)||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
-  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel};
+  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo','sticker_animation'].includes(s.mode)?'1024x1024':size,...(['sticker','sticker_animation'].includes(s.mode)||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(s.mode==='sticker_animation'?{animationSeconds:s.animation.seconds}:{}),...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel:s.mode==='sticker_animation'?'gpt-image-2.6-flare':imageModel};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
   // Persist the submission claim before POST, so task redelivery cannot issue another paid request.

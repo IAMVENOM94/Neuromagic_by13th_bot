@@ -566,36 +566,27 @@ test('stickers support text-only illustration and typography without image input
 
 
 
+
 import {stickerAnimationSettings,stickerAnimationPrompt} from './tgcloud/lib/photoFlow.js';
-test('AI sticker animation uses nine independently generated frames and confirmed studio launch',()=>{
+import {gifTiming} from './tgcloud/lib/backgroundTransport.js';
+import {isGeneratedGif} from './tgcloud/lib/generationDiagnostics.js';
+test('native GIF request sends reference, prompt and selected duration without sprite sheet assembly',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
- assert.doesNotMatch(js,/STICKER_MOTIONS|drawStickerMotion|animation-brief-copy/);
- assert.ok(js.includes('openStickerAnimationBrief(w)'));assert.ok(html.includes('id="animation-brief-start"'));
- assert.match(stickerAnimationPrompt({mode:'auto'}),/EXACTLY NINE/);
- assert.match(stickerAnimationPrompt({mode:'custom',description:'Моргает'}),/Моргает/);
- assert.throws(()=>stickerAnimationSettings({mode:'custom',description:''}));
- assert.ok(js.includes("mode:'sticker_animation'"));assert.ok(js.includes("action:'member_studio_start',session,confirmed:true"));
- assert.ok(js.includes('frame=(frame+1)%9'));
- const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),worker=readFileSync(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
- assert.ok(data.includes("settings.mode==='sticker_animation'&&work.kind!=='sticker'"));assert.ok(worker.includes('stickerAnimationPrompt(s.animation)'));
- const account=completeAccount(null,'sticker_a',{fileId:'original',kind:'sticker',style:'custom',at:10});
- const done=completeAccount(account,'animated_a',{fileId:'sheet',animationFileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
- assert.equal(done.history[0].rootMid,'animated_a');assert.equal(done.history[0].animationFileId,'gif');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
-});
-
-
-import {animationGifFromSheet} from './tgcloud/lib/generationDiagnostics.js';
-test('AI sheet GIF contains nine distinct ordered frames and correct cycle timing',()=>{
- const chunk=(type,data)=>{const head=Buffer.alloc(8);head.writeUInt32BE(data.length);head.write(type,4);let crc=0xffffffff;for(const v of Buffer.concat([head.subarray(4),data])){crc^=v;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}const tail=Buffer.alloc(4);tail.writeUInt32BE((crc^0xffffffff)>>>0);return Buffer.concat([head,data,tail]);};
- const n=1024,head=Buffer.alloc(13);head.writeUInt32BE(n);head.writeUInt32BE(n,4);head[8]=8;head[9]=6;
- const raw=Buffer.alloc(n*(n*4+1));
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){const col=Math.min(2,Math.floor((x+1)*3/n)),row=Math.min(2,Math.floor((y+1)*3/n)),p=y*(n*4+1)+1+x*4;raw[p]=col*102;raw[p+1]=row*85;raw[p+3]=255;}
- const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',head),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
- const gif=animationGifFromSheet(png);assert.ok(gif);assert.equal(Buffer.from(gif.subarray(0,6)).toString(),'GIF89a');assert.equal(gif.at(-1),59);
- let i=13+768+19,colors=[];
- while(gif[i]===33){assert.deepEqual(Array.from(gif.subarray(i,i+8)),[33,249,4,9,20,0,0,0]);i+=8;assert.equal(gif[i],44);i+=11;
-  assert.ok(gif[i]>=3);const first=gif[i+1]|gif[i+2]<<8|gif[i+3]<<16;assert.equal(first&511,256);colors.push((first>>9)&511);
-  while(gif[i])i+=gif[i]+1;i++;
+ for(const seconds of [5,10,15,30]){
+  const timing=gifTiming(seconds);assert.equal(timing.frame_count*timing.frame_duration_ms,seconds*1000);
+  assert.ok(timing.frame_count<=16&&timing.frame_duration_ms<=2000);
+  const x=stickerPayload({imageModel:'other',size:'1024x1024',prompt:'Animate',mime:'image/png',base64:'AQID',background:'transparent',animationSeconds:seconds});
+  assert.equal(x.tools[0].model,'gpt-image-2.6-flare');assert.equal(x.tools[0].output_format,'gif');assert.equal(x.tools[0].action,'edit');assert.equal(x.tools[0].background,undefined);assert.equal(x.input[0].content.length,2);
+  assert.equal(x.tools[0].frame_count,timing.frame_count);assert.equal(x.tools[0].frame_duration_ms,timing.frame_duration_ms);
  }
- assert.equal(gif[i],59);assert.equal(colors.length,9);assert.equal(new Set(colors).size,9);assert.equal(animationGifFromSheet(Buffer.from('invalid')),null);
+ assert.throws(()=>gifTiming(7));assert.throws(()=>stickerAnimationSettings({mode:'auto',seconds:7}));
+ assert.match(stickerAnimationPrompt({mode:'custom',description:'Моргает',seconds:10}),/Моргает/);
+ assert.ok(html.includes('id="animation-brief-duration"'));assert.ok(js.includes("action:'member_studio_start',session,confirmed:true"));
+ assert.doesNotMatch(js,/STICKER_MOTIONS|drawStickerMotion|animation-brief-copy|frame=\(frame\+1\)%9/);
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ assert.ok(gen.includes("new InputFile(bytes,'neuromagic.gif',{type:'image/gif'})"));assert.doesNotMatch(gen,/animationGifFromSheet/);
+ const gif=Buffer.from('GIF89a0123456;');assert.ok(isGeneratedGif(gif));assert.equal(isGeneratedGif(Buffer.from('not gif')),false);
+ const a=completeAccount(null,'sticker_a',{fileId:'original',kind:'sticker',style:'custom',at:10});
+ const done=completeAccount(a,'animated_a',{fileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
+ assert.equal(done.history[0].rootMid,'animated_a');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
 });

@@ -57,7 +57,7 @@ export function memberComparisonFile(work,recipe){
  return null;
 }
 export function memberHistory(raw){
- return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.kind==='sticker_animation'?{animationAvailable:typeof w.animationFileId==='string'&&w.animationFileId.length>0}:{}),...(w.kind==='logo'&&typeof w.brand==='string'?{brand:w.brand.slice(0,80)}:{}),...(qualityMid(w.rootMid)?{rootMid:w.rootMid,version:Number.isSafeInteger(w.version)&&w.version>0?w.version:1}:{}),...(qualityMid(w.parentMid)&&w.parentMid!==w.mid?{parentMid:w.parentMid}:{}),...(typeof w.previewFileId==='string'&&w.previewFileId.length>0?{previewAvailable:true}:{})}));
+ return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.kind==='logo'&&typeof w.brand==='string'?{brand:w.brand.slice(0,80)}:{}),...(qualityMid(w.rootMid)?{rootMid:w.rootMid,version:Number.isSafeInteger(w.version)&&w.version>0?w.version:1}:{}),...(qualityMid(w.parentMid)&&w.parentMid!==w.mid?{parentMid:w.parentMid}:{}),...(typeof w.previewFileId==='string'&&w.previewFileId.length>0?{previewAvailable:true}:{})}));
 }
 export const MEMBER_MENU_ACTIONS=Object.freeze({create:{text:'🪄 Создать новый портрет',callback:'create'},editor:{text:'🛠 Умный фоторедактор',callback:'photo_editor'},batch:{text:'📚 Обработать несколько фото',callback:'photo_batch'},shop:{text:'💎 Выбрать пакет генераций',callback:'shop'},referral:{text:'🎁 Пригласить друзей',callback:'referral'},privacy:{text:'🔒 Настройки конфиденциальности',callback:'archive'},support:{text:'🛟 Связаться с поддержкой',callback:'support'},profile:{text:'👤 Кабинет в чате',callback:'profile'}});
 export function memberMenuAction(action){
@@ -79,10 +79,11 @@ export function validPreviewOffset(offset){return Number.isSafeInteger(offset)&&
 export function validArchivePreviewUrl(url){
  return typeof url==='string'&&url.length<=8192&&/^https:\/\/downloader\.disk\.yandex\.(?:ru|net)\/preview\/[^\s]+$/i.test(url);
 }
-export function previewChunk(bytes,offset,total,mime){
+export function previewChunk(bytes,offset,total,mime,allowGif=false){
  if(!(bytes instanceof Uint8Array)||!validPreviewOffset(offset)||!Number.isSafeInteger(total)||total<12||total>MEMBER_ORIGINAL_LIMIT||offset>=total||bytes.length!==Math.min(MEMBER_PREVIEW_CHUNK,total-offset))return null;
- if(offset===0&&!memberPreviewMime(bytes,MEMBER_ORIGINAL_LIMIT))return null;
- return {offset,total,nextOffset:offset+bytes.length<total?offset+bytes.length:null,mime:offset===0?memberPreviewMime(bytes,MEMBER_ORIGINAL_LIMIT):mime||null};
+ const detected=offset===0?(allowGif&&['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.subarray(0,6)))?'image/gif':memberPreviewMime(bytes,MEMBER_ORIGINAL_LIMIT)):mime||null;
+ if(offset===0&&!detected)return null;
+ return {offset,total,nextOffset:offset+bytes.length<total?offset+bytes.length:null,mime:detected};
 }
 
 // Personal templates are scoped to a verified Telegram account and updated

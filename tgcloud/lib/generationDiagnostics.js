@@ -228,24 +228,7 @@ export function repairStickerBackground(bytes,outline){
 }
 
 
-// The GIF is made from the nine independently generated drawings, not motion
-// transforms of the source. RGB/RGBA PNG decoding does not enforce alpha thresholds.
-export function animationGifFromSheet(bytes){
- const sheet=stickerPngTransparency(bytes,true);
- if(!sheet?.rgba||sheet.width!==1024||sheet.height!==1024)return null;
- const n=320,palette=new Uint8Array(768);
- for(let r=0;r<6;r++)for(let g=0;g<7;g++)for(let b=0;b<6;b++){const i=1+r*42+g*6+b;palette[i*3]=Math.round(r*255/5);palette[i*3+1]=Math.round(g*255/6);palette[i*3+2]=Math.round(b*255/5);}
- const parts=[Uint8Array.of(71,73,70,56,57,97,n&255,n>>8,n&255,n>>8,247,0,0),palette,Uint8Array.of(33,255,11,78,69,84,83,67,65,80,69,50,46,48,3,1,0,0,0)];
- for(let frame=0;frame<9;frame++){
-  const left=Math.floor((frame%3)*1024/3),top=Math.floor(Math.floor(frame/3)*1024/3),right=Math.floor((frame%3+1)*1024/3),bottom=Math.floor((Math.floor(frame/3)+1)*1024/3);
-  const indices=new Uint8Array(n*n);
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const p=((top+Math.floor(y*(bottom-top)/n))*1024+left+Math.floor(x*(right-left)/n))*4,a=sheet.rgba;if(a[p+3]>=128)indices[y*n+x]=1+Math.round(a[p]*5/255)*42+Math.round(a[p+1]*6/255)*6+Math.round(a[p+2]*5/255);}
-  const data=new Uint8Array(Math.ceil((indices.length+Math.ceil(indices.length/240)+2)*9/8));let bit=0;
-  const code=v=>{const i=bit>>3,shift=bit&7;data[i]|=(v<<shift)&255;if(i+1<data.length)data[i+1]|=v>>(8-shift);bit+=9;};
-  for(let i=0;i<indices.length;i+=240){code(256);for(let k=i;k<Math.min(i+240,indices.length);k++)code(indices[k]);}code(257);
-  parts.push(Uint8Array.of(33,249,4,9,20,0,0,0),Uint8Array.of(44,0,0,0,0,n&255,n>>8,n&255,n>>8,0,8));
-  for(let i=0;i<Math.ceil(bit/8);i+=255){const chunk=data.subarray(i,Math.min(i+255,Math.ceil(bit/8)));parts.push(Uint8Array.of(chunk.length),chunk);}
-  parts.push(Uint8Array.of(0));
- }
- parts.push(Uint8Array.of(59));const out=new Uint8Array(parts.reduce((sum,p)=>sum+p.length,0));let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;
+// Check the returned file type; never decode or rewrite the animation.
+export function isGeneratedGif(bytes){
+ return bytes instanceof Uint8Array&&bytes.length>=14&&bytes.length<=20*1024*1024&&['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.subarray(0,6)))&&bytes.at(-1)===59;
 }

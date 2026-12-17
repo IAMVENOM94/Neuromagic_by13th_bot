@@ -85,7 +85,7 @@ export async function readMemberCabinet(input,ctx){
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),...(w.kind==='sticker_animation'?{animationAvailable:w.animationAvailable===true}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер':w.kind==='sticker_animation'?'Анимация · 9 кадров':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
+ favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер':w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
@@ -167,7 +167,7 @@ export async function memberCabinetAction(input,ctx){
  // Per-user throttle bounds repeated sends, not generation access or balance.
  if(!await cache.add('member:web:send:'+id,'1',{ttl:8}))throw memberError('Недавняя отправка уже обрабатывается. Проверь чат.','MEMBER_SEND_BUSY');
  if(work){
-  await api.sendDocument({chat_id:id,document:work.kind==='sticker_animation'&&work.animationFileId?work.animationFileId:work.fileId,caption:work.kind==='sticker_animation'?(work.animationFileId?'✨ GIF-анимация из личного кабинета.':'✨ Лист кадров PNG. GIF не был подтверждён.'):'✨ Оригинал из личного кабинета. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+work.mid}],...qualityRows(work.mid)]}});
+  await api.sendDocument({chat_id:id,document:work.fileId,caption:work.kind==='sticker_animation'?'✨ GIF-анимация из личного кабинета.':'✨ Оригинал из личного кабинета. Новый запрос OpenAI не отправлен.',...(work.kind==='sticker_animation'?{}:{reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+work.mid}],...qualityRows(work.mid)]}})});
  }else{
   await api.sendMessage({chat_id:id,text:menu.text+'\nПродолжи в чате с ботом.',reply_markup:{inline_keyboard:[[{text:menu.text,callback_data:menu.callback}]]}});
  }
@@ -183,6 +183,7 @@ export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ if(work.kind==='sticker_animation')return readOwnedPreview(id,work,'animation',id,input.offset??0);
  if(input.compare===true){
   const offset=input.offset??0;
   if(!validPreviewOffset(offset))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
@@ -252,7 +253,7 @@ async function telegramThumbnail(file){
   return await smallImage(result.body);
  }catch{return null;}
 }
-async function telegramOriginalChunk(file,offset){
+async function telegramOriginalChunk(file,offset,allowGif=false){
  // Old originals may be larger than an endpoint response. Read a bounded
  // window and send it separately; do not persist image bytes in the KV.
  try{
@@ -268,7 +269,7 @@ async function telegramOriginalChunk(file,offset){
     pos+=part.length;if(written===bytes.length)break;
    }
    if(written!==bytes.length)return null;
-   const info=previewChunk(bytes,offset,total);
+   const info=previewChunk(bytes,offset,total,null,allowGif);
    return info?{available:true,...info,base64:encodeBase64(bytes)}:null;
   }
  }catch{}
@@ -276,7 +277,7 @@ async function telegramOriginalChunk(file,offset){
  try{
   const bytes=await api.getFileContent(file);
   if(!(bytes instanceof Uint8Array)||bytes.length>MEMBER_ORIGINAL_LIMIT)return null;
-  const part=bytes.subarray(offset,offset+MEMBER_PREVIEW_CHUNK),info=previewChunk(part,offset,bytes.length);
+  const part=bytes.subarray(offset,offset+MEMBER_PREVIEW_CHUNK),info=previewChunk(part,offset,bytes.length,null,allowGif);
   return info?{available:true,...info,base64:encodeBase64(part)}:null;
  }catch{return null;}
 }
@@ -285,14 +286,14 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
-  if(offset===0&&category!=='original'&&category!=='compare-source'&&category!=='pack-original'){
+  if(offset===0&&category!=='original'&&category!=='compare-source'&&category!=='pack-original'&&category!=='animation'){
    const thumb=await telegramThumbnail(work.previewFileId);
    if(thumb)return {available:true,source:'telegram_preview',mime:memberPreviewMime(thumb),base64:encodeBase64(thumb)};
    const archive=await archivedPreview(owner,work);
    if(archive)return {available:true,source:'archive_preview',mime:memberPreviewMime(archive),base64:encodeBase64(archive)};
   }
-  const part=await telegramOriginalChunk(work.fileId,offset);
-  return part&&(category!=='original'||offset!==0||part.mime==='image/png')?{...part,source:'telegram_original'}:{available:false};
+  const part=category==='animation'?await telegramOriginalChunk(work.fileId,offset,true):await telegramOriginalChunk(work.fileId,offset);
+  return part&&(category==='animation'?(offset!==0||part.mime==='image/gif'):(category!=='original'||offset!==0||part.mime==='image/png'))?{...part,source:'telegram_original'}:{available:false};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
@@ -480,7 +481,7 @@ export async function memberStudio(input,ctx){
   if(sources.some(v=>v.kind==='history')){
    const raw=await kv.get('account:v1:'+id,{consistent:true});
    const work=memberWork(raw,sources[0].mid);
-   if(!work||settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа не найдена или не является стикером.');
+   if(!work||work.kind==='sticker_animation'||settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа не найдена или не является стикером.');
    sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
   }
   if(!admin&&p.creditMode)await tryWelcome(id);

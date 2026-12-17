@@ -13,7 +13,7 @@ import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
 import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './pollRecovery.js';
 import { settleBudget } from './economy.js';
-import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng,animationGifFromSheet} from './generationDiagnostics.js';
+import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng,isGeneratedGif} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -197,11 +197,23 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
  }
  const image=imageResult(data);
+ if(status==='completed'&&image&&recipe?.mode==='sticker_animation'){
+  let bytes;try{bytes=decodeBase64(image.result);if(!isGeneratedGif(bytes))throw Error('GIF_INVALID');}catch{return fail(id,mid,'GIF_INVALID');}
+  if(!await activeJob({cache,kv},id,mid))return;
+  await mark(id,mid,'Отправка GIF в Telegram');
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.gif',{type:'image/gif'}),caption:'✨ Готово! AI-анимация · GIF · запрошенный цикл '+recipe.animation.seconds+' сек.'});}catch(e){return fail(id,mid,diagnosticCode(e,'GIF_DELIVERY'));}
+  const doc=delivered?.document||delivered?.result?.document;
+  if(typeof doc?.file_id!=='string'||!doc.file_id)return fail(id,mid,'GIF_DELIVERY_UNCONFIRMED');
+  try{await markMetricDelivered(id,String(mid));}catch{}
+  try{await recordDelivered(id,mid,delivered,style,recipe);}catch{try{await api.sendMessage({chat_id:id,text:'GIF отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
+  if(await activeJob({cache,kv},id,mid)){await mark(id,mid,'Готово');try{await deleteUiMessage(id,await cache.get(progressKey(id,mid)));}catch{}}
+  await unlock(id,mid);await kv.delete(responseKey(id,mid));return;
+ }
  if(status==='completed'&&image){
   let bytes;
   try{bytes=decodeBase64(image.result);if(bytes.length<8||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'),{reason:confirmedInvalidPng(data,bytes),responseId:data.id});}
   // Preserve the model's original PNG; alpha heuristics must not reject or alter stickers.
-  const review=recipe?.mode==='sticker_animation'?{wait:false,caption:''}:await qualityReviewGate(id,mid,recipe);
+  const review=await qualityReviewGate(id,mid,recipe);
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
   if(!await activeJob({cache,kv},id,mid))return;
   if(batchParent(mid)){
@@ -210,7 +222,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    return;
   }
   await mark(id,mid,'Отправка PNG в Telegram');
-  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=recipe?.mode==='sticker'?'Стикер':recipe?.mode==='sticker_animation'?'Лист кадров анимации':recipe?.mode==='logo'?'Логотип':definitions[style]?.name||'Портрет';
+  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=recipe?.mode==='sticker'?'Стикер':recipe?.mode==='logo'?'Логотип':definitions[style]?.name||'Портрет';
   let repeat={};
   if(recipe?.fileId&&recipe.mode!=='logo'&&recipe.mode!=='sticker_animation'&&Object.hasOwn(definitions,recipe.style)){
    try{
@@ -221,21 +233,16 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(!await activeJob({cache,kv},id,mid))return;
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   let previewFileId;
-  if(recipe?.mode!=='sticker_animation')if(recipe?.mode!=='sticker'&&recipe?.mode!=='logo')try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styleName});
+  if(recipe?.mode!=='sticker'&&recipe?.mode!=='logo')try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styleName});
    const photos=sent?.photo||sent?.result?.photo;
    if(Array.isArray(photos)){const sizes=photos.filter(p=>typeof p?.file_id==='string'&&(!Number.isFinite(p.file_size)||p.file_size<=384*1024));const preferred=sizes.filter(p=>Math.max(p.width||0,p.height||0)<=900);previewFileId=(preferred[preferred.length-1]||sizes[0])?.file_id;}
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n'+(['sticker','logo','sticker_animation'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(review.caption?'\n\n'+review.caption:'')+(recipe?.mode==='sticker_animation'?'\n\nДевять AI-кадров. GIF отправляется отдельно.':recipe?.mode==='logo'?'\n\nЛоготип сохранён в студии.':'\n\nДля нового портрета отправь фотографию.'),...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n'+(['sticker','logo','sticker_animation'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(review.caption?'\n\n'+review.caption:'')+(recipe?.mode==='logo'?'\n\nЛоготип сохранён в студии.':'\n\nДля нового портрета отправь фотографию.'),...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   const confirmedDocument=delivered?.document||delivered?.result?.document;
   if(typeof confirmedDocument?.file_id!=='string'||!confirmedDocument.file_id)return fail(id,mid,'PNG_DELIVERY_UNCONFIRMED');
   try{await markMetricDelivered(id,String(mid));}catch{}
-  let animationFileId;
-  if(recipe?.mode==='sticker_animation'){
-   try{const gif=animationGifFromSheet(bytes);if(!gif)throw Error('ANIMATION_GIF');const sent=await api.sendDocument({chat_id:id,document:new InputFile(gif,'neuromagic.gif',{type:'image/gif'}),caption:'✨ Покадровая AI-анимация · GIF, 9 кадров, 1,8 сек.'});animationFileId=(sent?.document||sent?.result?.document)?.file_id;if(!animationFileId)throw Error('ANIMATION_GIF_UNCONFIRMED');}
-   catch{try{await api.sendMessage({chat_id:id,text:'GIF не подтверждён. Лист кадров сохранён, его можно проиграть в галерее.'});}catch{}}
-  }
-  try{await recordDelivered(id,mid,delivered,style,recipe,previewFileId,animationFileId);
+  try{await recordDelivered(id,mid,delivered,style,recipe,previewFileId);
    const msg=delivered?.message_id??delivered?.result?.message_id;
    if(Number.isSafeInteger(msg))try{await api.editMessageReplyMarkup({chat_id:id,message_id:msg,reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeat.reply_markup?.inline_keyboard||[]),...qualityRows(String(mid))]}});}catch{}
   }catch{try{await api.sendMessage({chat_id:id,text:'PNG отправлен, но запись в историю не подтверждена. Сохрани файл из чата.'});}catch{}}
