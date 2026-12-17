@@ -1425,13 +1425,20 @@ function studioSetBusy(value){
  $('studio-file').disabled=value||studioFiles.length>=5;
  studioSyncAvailability();
 }
+function studioLogoEditing(){return studioMode==='logo'&&$('studio-logo-action').value==='edit';}
+function studioLogoEditRender(){
+ const editing=studioLogoEditing(),scope=$('studio-logo-edit-scope').value;
+ $('studio-logo-edit-fields').hidden=!editing;$('studio-logo-create-fields').hidden=editing;
+ $('studio-logo-edit-name-wrap').hidden=!['text','free'].includes(scope);$('studio-logo-edit-bg-wrap').hidden=!['background','free'].includes(scope);
+ if(studioMode==='logo')$('studio-prompt').placeholder=editing?'Например: замени надпись на новую, сохрани знак и геометрию.':'Расскажи о бренде, нише, символах и композиции.';
+}
 function studioModeSet(mode){
  if(studioBusy||!Object.hasOwn(studioLabels,mode))return;
  studioMode=mode;studioInvalidate();if(mode==='logo')studioBatch=false;studioRenderSources();studioStickerBatchRender();
  for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
  for(const name of ['ready','editor','personal','sticker','logo'])$('studio-'+name).hidden=name!==mode;
  $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
- $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: кот в космосе, дерзкая надпись или эмоция.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';
+ $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: кот в космосе, дерзкая надпись или эмоция.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
 }
 function studioChooseCatalog(id,preset){
  if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
@@ -1461,9 +1468,9 @@ function studioRenderSources(){
   }
   $('studio-source-info').textContent=studioFiles.length?studioFiles.length+' фото · '+(studioFiles.reduce((sum,f)=>sum+f.size,0)/1048576).toFixed(1)+' МБ':'Одно фото или пакет до пяти снимков.';
  }
- $('studio-upload-title').textContent=studioMode==='logo'?'Референс (необязательно)':studioMode==='sticker'&&!studioFiles.length&&!studioWork?'Фото (необязательно)':studioWork?'Выбрать новое фото':studioFiles.length?'＋ Добавить ещё фото':'Загрузить фотографию';
- $('studio-upload-hint').textContent=studioMode==='logo'?'До 1 изображения · можно без фото':studioMode==='sticker'?'Можно без фото · либо 1–5 снимков':'1–5 фото · добавляй по одному или сразу несколько';
- if(!studioWork&&!studioFiles.length&&['logo','sticker'].includes(studioMode))$('studio-source-info').textContent=studioMode==='logo'?'Логотип можно создать только по описанию.':'Стикер можно создать по описанию или из одной фразы, без фото.';
+ $('studio-upload-title').textContent=studioMode==='logo'?(studioLogoEditing()?'Загрузить исходный логотип':'Референс (необязательно)'):studioMode==='sticker'&&!studioFiles.length&&!studioWork?'Фото (необязательно)':studioWork?'Выбрать новое фото':studioFiles.length?'＋ Добавить ещё фото':'Загрузить фотографию';
+ $('studio-upload-hint').textContent=studioMode==='logo'?(studioLogoEditing()?'Один исходный логотип · JPG/PNG/WEBP':'До 1 изображения · можно без фото'):studioMode==='sticker'?'Можно без фото · либо 1–5 снимков':'1–5 фото · добавляй по одному или сразу несколько';
+ if(!studioWork&&!studioFiles.length&&['logo','sticker'].includes(studioMode))$('studio-source-info').textContent=studioMode==='logo'?(studioLogoEditing()?'Выбери исходный логотип.':'Логотип можно создать только по описанию.'):'Стикер можно создать по описанию или из одной фразы, без фото.';
  $('studio-upload-label').classList.toggle('studio-source-full',studioFiles.length>=5);
  $('studio-file').disabled=studioBusy||studioFiles.length>=5;
  $('studio-source-clear').hidden=!studioFiles.length&&!studioWork;
@@ -1474,7 +1481,7 @@ function studioClearSource(){
 }
 function studioUseWork(work){
  if(memberBusy)return;
- studioClearSource();studioWork=work;if(work.kind==='logo'){$('studio-logo-count').value='1';$('studio-logo-name').value=work.brand||'';studioModeSet('logo');}else studioModeSet('custom');studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ studioClearSource();studioWork=work;if(work.kind==='logo'){$('studio-logo-count').value='1';$('studio-logo-name').value=work.brand||'';$('studio-logo-action').value='edit';$('studio-logo-edit-scope').value='text';$('studio-logo-edit-name').value='';$('studio-logo-edit-bg').value='preserve';$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('logo');}else studioModeSet('custom');studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
  studioStatus('Выбрана готовая работа. Опиши, что нужно доработать.');
 }
 function studioDetails(){
@@ -1484,7 +1491,7 @@ function studioPhraseBatch(){return studioMode==='sticker'&&$('studio-sticker-ba
 function studioPhotoPhraseBatch(){return studioMode==='sticker'&&$('studio-sticker-batch').checked&&studioFiles.length>0&&!studioWork;}
 function studioPhotoPhrases(){return studioFiles.map(f=>(studioPhotoPhraseMap.get(f)||'').trim());}
 function studioPhraseLines(){return $('studio-sticker-phrases').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
-function studioResultCount(){return studioPhraseBatch()?studioPhraseLines().length:studioMode==='logo'?Number($('studio-logo-count').value):studioWork?1:studioFiles.length||(studioMode==='sticker'?1:0);}
+function studioResultCount(){return studioPhraseBatch()?studioPhraseLines().length:studioMode==='logo'?(studioLogoEditing()?1:Number($('studio-logo-count').value)):studioWork?1:studioFiles.length||(studioMode==='sticker'?1:0);}
 function studioStickerBatchRender(){
  const batch=studioPhraseBatch(),paired=studioPhotoPhraseBatch();$('studio-sticker-phrases-wrap').hidden=!batch;$('studio-sticker-phrase').hidden=batch||paired;$('studio-sticker-phrase-label').hidden=batch||paired;$('studio-sticker-photo-phrases-hint').hidden=!paired;
  const n=studioPhraseLines().length;$('studio-sticker-phrases-count').textContent=n+' / 5 фраз';
@@ -1504,10 +1511,12 @@ async function studioPrepare(){
  if(phraseBatch&&(studioWork||studioFiles.length)){studioStatus('Для пакета фраз убери фотографии.');return;}
  if(phraseBatch&&(count<2||count>5||phrases.some(p=>p.length>80||/[\x00-\x1f]/.test(p))||new Set(phrases).size!==count)){studioStatus('Введи 2–5 разных фраз, каждую с новой строки, до 80 символов.');return;}
  if(studioMode==='logo'&&count>1&&(studioFiles.length||studioWork)){studioStatus('Для нескольких концепций убери референс или выбери 1 вариант.');return;}
- if(studioMode==='logo'&&(studioFiles.length>1||!$('studio-logo-name').value.trim()||$('studio-logo-look').value==='custom'&&!$('studio-logo-custom').value.trim())){studioStatus('Введи название и описание произвольного стиля, если выбран, оставь не более одного референса.');return;}
+ if(studioLogoEditing()&&(!studioWork&&studioFiles.length!==1||studioFiles.length>1)){studioStatus('Для редактирования выбери один готовый логотип.');return;}
+ if(studioMode==='logo'&&!studioLogoEditing()&&(studioFiles.length>1||!$('studio-logo-name').value.trim()||$('studio-logo-look').value==='custom'&&!$('studio-logo-custom').value.trim())){studioStatus('Введи название и описание произвольного стиля, если выбран, оставь не более одного референса.');return;}
  if(!count){studioStatus('Сначала выбери фотографию.');return;}
  if(studioMode!=='logo'&&studioBatch&&count<2&&!(studioMode==='sticker'&&!studioFiles.length&&!studioWork)){studioStatus('Для пакета выбери минимум два фото.');return;}
  const details=studioDetails();
+ if(studioLogoEditing()&&!details.length){studioStatus('Опиши, что изменить в исходном логотипе.');return;}
  if(studioMode==='sticker'){
   const phrase=phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),text=$('studio-sticker-composition').value==='text',custom=$('studio-sticker-look').value==='custom'&&$('studio-sticker-custom-style').value.trim(),hasPhoto=!!studioWork||studioFiles.length>0;
   if(text&&hasPhoto){studioStatus('Для текстового стикера убери выбранные фото.');return;}
@@ -1522,7 +1531,7 @@ async function studioPrepare(){
  studioInvalidate();studioSetBusy(true);studioStatus('Проверяем актуальную стоимость…');
  try{
   const session=personalId(),sources=studioWork?[{kind:'history',mid:studioWork.mid}]:studioFiles.map(f=>({kind:'upload',mime:f.type,bytes:f.size}));
-  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{composition:$('studio-sticker-composition').value,look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),customStylePrompt:$('studio-sticker-custom-style').value.trim()},...(phraseBatch?{stickerPhrases:phrases}:paired?{stickerPhotoPhrases:photoPhrases}:{})}:{}),...(studioMode==='logo'?{logoCount:count,logo:{name:$('studio-logo-name').value.trim(),tagline:$('studio-logo-tagline').value.trim(),palette:$('studio-logo-palette').value.trim(),look:$('studio-logo-look').value,layout:$('studio-logo-layout').value,background:$('studio-logo-background').value,custom:$('studio-logo-custom').value.trim()}}:{})});
+  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{composition:$('studio-sticker-composition').value,look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),customStylePrompt:$('studio-sticker-custom-style').value.trim()},...(phraseBatch?{stickerPhrases:phrases}:paired?{stickerPhotoPhrases:photoPhrases}:{})}:{}),...(studioMode==='logo'?{logoCount:count,logo:studioLogoEditing()?{editScope:$('studio-logo-edit-scope').value,newName:['text','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-name').value.trim():'',background:['background','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-bg').value:'preserve'}:{name:$('studio-logo-name').value.trim(),tagline:$('studio-logo-tagline').value.trim(),palette:$('studio-logo-palette').value.trim(),look:$('studio-logo-look').value,layout:$('studio-logo-layout').value,background:$('studio-logo-background').value,custom:$('studio-logo-custom').value.trim()}}:{})});
   if(x.session!==session||!x.quote||x.quote.count!==count)throw Error('Количество работ не подтверждено. Рассчитай стоимость заново.');
   studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
  }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');$('studio-cancel-chat').hidden=e?.parameters?.code!=='STUDIO_CHAT_DRAFT';}
@@ -1617,7 +1626,9 @@ function initStudio(){
  $('studio-style').onchange=()=>{studioPreset();studioInvalidate();};
  for(const id of ['studio-preset','studio-intensity','studio-personal-select','studio-sticker-outline'])$(id).onchange=studioInvalidate;
  $('studio-tool').onchange=()=>{$('studio-prompt').placeholder=studioToolHints[$('studio-tool').value];studioInvalidate();};
- for(const id of ['studio-logo-name','studio-logo-tagline','studio-logo-palette','studio-logo-custom'])$(id).oninput=studioInvalidate;
+ $('studio-logo-action').onchange=()=>{studioInvalidate();studioLogoEditRender();studioRenderSources();};
+ $('studio-logo-edit-scope').onchange=()=>{studioInvalidate();studioLogoEditRender();};$('studio-logo-edit-bg').onchange=studioInvalidate;
+ for(const id of ['studio-logo-edit-name','studio-logo-name','studio-logo-tagline','studio-logo-palette','studio-logo-custom'])$(id).oninput=studioInvalidate;
  for(const id of ['studio-logo-layout','studio-logo-background','studio-logo-count'])$(id).onchange=studioInvalidate;
  $('studio-logo-look').onchange=()=>{$('studio-logo-custom-wrap').hidden=$('studio-logo-look').value!=='custom';studioInvalidate();};
  $('studio-sticker-composition').onchange=()=>{studioInvalidate();$('studio-sticker-phrase-label').textContent=$('studio-sticker-composition').value==='text'?'Фраза (обязательно)':'Фраза (необязательно)';};

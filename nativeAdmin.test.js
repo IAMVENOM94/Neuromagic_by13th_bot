@@ -645,3 +645,14 @@ test('logo concept batch preserves brand constraints with independent design dir
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.ok(gen.includes('logoConceptBatch(s.logo,s.logoCount).map(logo=>({textOnly:true,logo}))'));assert.ok(gen.includes("mode:'logo',logo:item.logo"));assert.ok(data.includes('else if(logoBatch)s.logoCount=draft.sources.length'));assert.ok(js.includes('logoCount:count'));
 });
+
+
+test('scoped logo editing preserves source and rejects text-only or concept batches',()=>{
+ const raw={editScope:'colors',background:'preserve',name:'Мой бренд'};
+ const settings=logoSettings(raw);assert.equal(settings.name,'Мой бренд');
+ const prompt=logoPrompt(settings,['Замени красный на золотой'],true);assert.match(prompt,/Precisely edit the attached existing logo/);assert.match(prompt,/Change only the requested colors/);assert.match(prompt,/Замени красный на золотой/);assert.doesNotMatch(prompt,/Design from scratch|Concept direction/);
+ assert.throws(()=>logoPrompt(settings,['Правка'],false));assert.throws(()=>logoPrompt(settings,[],true));assert.throws(()=>logoConceptBatch(settings,3));
+ assert.throws(()=>logoSettings({...raw,editScope:'unknown'}));assert.throws(()=>logoSettings({...raw,background:'transparent'}));assert.throws(()=>logoSettings({...raw,newName:'Новое'}));
+ assert.match(logoPrompt({editScope:'text',newName:'НОВОЕ'},['Новая надпись'],true),/НОВОЕ/);assert.match(logoPrompt({editScope:'background',background:'transparent'},['Убери фон'],true),/true transparent PNG/);
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');assert.ok(data.includes("settings.logo.editScope&&(sources.length!==1"));assert.ok(data.includes("settings.logo.newName||work.brand"));assert.ok(js.includes("studio-logo-action').value='edit'"));
+});

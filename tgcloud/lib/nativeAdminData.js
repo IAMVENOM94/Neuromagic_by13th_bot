@@ -494,6 +494,7 @@ export async function memberStudio(input,ctx){
    }
   }
   const settings=await studioSettingsFromInput(id,input,definitions);
+  if(settings.mode==='logo'&&settings.logo.editScope&&(sources.length!==1||sources[0].kind==='text'||!settings.details.length))throw studioError('Для редактирования нужен один исходный логотип и описание правки.');
   if(settings.mode==='sticker'){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
    if(sources[0].kind==='text'&&!settings.sticker.phrase&&!settings.sticker.customStylePrompt&&!settings.details.length)throw studioError('Опиши стикер или введи фразу.');
@@ -502,6 +503,7 @@ export async function memberStudio(input,ctx){
    const raw=await kv.get('account:v1:'+id,{consistent:true});
    const work=memberWork(raw,sources[0].mid);
    if(!work||work.kind==='sticker_animation')throw studioError('Работа не найдена или не является стикером.');
+   if(settings.mode==='logo'&&settings.logo.editScope){if(work.kind!=='logo')throw studioError('Выбери логотип из галереи.');settings.logo={...settings.logo,name:settings.logo.newName||work.brand||''};}
    sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
   }
   if(!admin&&p.creditMode)await tryWelcome(id);
@@ -560,6 +562,7 @@ export async function memberStudio(input,ctx){
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
   if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
+  if(draft.settings.mode==='logo'&&draft.settings.logo.editScope&&(draft.sources.length!==1||draft.sources[0].kind==='text'||!draft.settings.details.length))throw studioError('Редактирование требует исходник и описание правки.');
   const logoBatch=draft.settings.mode==='logo'&&draft.sources.length>1;
   if(logoBatch){try{const concepts=logoConceptBatch(draft.settings.logo,draft.sources.length);if(!draft.sources.every((v,i)=>v.kind==='text'&&v.concept===concepts[i].concept))throw Error('LOGO_BATCH_INVALID');}catch{throw studioError('Пакет концепций повреждён. Подготовь заново.');}}
   const phraseBatch=draft.settings.mode==='sticker'&&draft.sources.length>1&&draft.sources.every(v=>v.kind==='text');

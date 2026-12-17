@@ -166,8 +166,14 @@ export function stickerPrompt(settings,details,reference=true){
 
 export const LOGO_STYLES=Object.freeze({minimal:'Minimalist, bold simple geometric forms, clear negative space.',luxury:'Premium luxury identity, refined proportions and restrained elegant typography.',neon:'Modern vibrant identity with luminous neon accents.',mascot:'Distinctive illustrated brand mascot, memorable silhouette.',handwritten:'Expressive custom handwritten lettering, readable at small sizes.',custom:'Follow the user-defined artistic direction.'});
 const LOGO_CONCEPT_DIRECTIONS=Object.freeze(['Explore a direct, iconic interpretation with an instantly recognizable silhouette.','Explore a different visual metaphor, using clever negative space when appropriate.','Explore a distinctive rhythm of shapes or letterforms and an alternate visual hierarchy.','Explore an unexpected but coherent construction with a clearly different silhouette or lettering.','Explore a refined, striking alternative with a different visual motif and balance.']);
+export const LOGO_EDIT_SCOPES=Object.freeze({text:'Change only the specified lettering, typography or tagline. Preserve the mark, palette, composition and background.',colors:'Change only the requested colors. Preserve every letter, symbol, proportion, layout and background unless the background color is explicitly targeted.',symbol:'Modify only the specified mark or symbol. Preserve text, typography, palette, layout and background.',layout:'Adjust only the requested positioning, spacing or composition. Preserve the actual mark, typography, words, palette and background.',background:'Modify only the background. Preserve all foreground marks, letters, colors and geometry.',free:'Apply only the changes explicitly requested. Preserve all other features of the supplied logo.'});
 export function logoSettings(raw){
  const field=(v,max,required=false)=>{if(typeof v!=='string')throw Error('LOGO_INVALID');const s=v.trim();if(s.length>max||required&&!s||/[\x00-\x1f\x7f]/.test(s))throw Error('LOGO_INVALID');return s;};
+ if(raw?.editScope!==undefined){
+  const editScope=raw.editScope,background=raw.background??'preserve',newName=field(raw.newName??'',80),name=field(raw.name??'',80);
+  if(typeof editScope!=='string'||!Object.hasOwn(LOGO_EDIT_SCOPES,editScope)||!['preserve','transparent','light','dark'].includes(background)||(!['background','free'].includes(editScope)&&background!=='preserve')||(newName&&!['text','free'].includes(editScope))||raw.concept!==undefined)throw Error('LOGO_EDIT_INVALID');
+  return {editScope,background,newName,name:newName||name};
+ }
  const name=field(raw?.name,80,true),tagline=field(raw?.tagline??'',100),palette=field(raw?.palette??'',120),look=raw?.look,layout=raw?.layout,background=raw?.background;
  if(typeof look!=='string'||!Object.hasOwn(LOGO_STYLES,look)||!['combined','symbol','wordmark'].includes(layout)||!['transparent','light','dark'].includes(background))throw Error('LOGO_INVALID');
  const custom=field(raw?.custom??'',500,look==='custom');
@@ -176,10 +182,14 @@ export function logoSettings(raw){
 }
 export function logoConceptBatch(base,count){
  if(!Number.isInteger(count)||count<2||count>BATCH_MAX)throw Error('LOGO_BATCH_INVALID');
- const settings=logoSettings(base);
+ const settings=logoSettings(base);if(settings.editScope)throw Error('LOGO_BATCH_INVALID');
  return Array.from({length:count},(_,i)=>({...settings,concept:i+1}));
 }
 export function logoPrompt(raw,details,reference=false){
  const s=logoSettings(raw);
+ if(s.editScope){
+  const changes=normalizeDraft({details}).details;if(!reference||!changes.length)throw Error('LOGO_EDIT_INVALID');
+  return ['Precisely edit the attached existing logo, not a new logo concept. Treat the supplied image as the authoritative source. '+LOGO_EDIT_SCOPES[s.editScope],'Apply the following request only within the selected scope:',...changes,s.newName?'Replace the brand name with exactly '+JSON.stringify(s.newName)+'.':'Preserve original wording unless the requested edit explicitly changes it.',s.background==='transparent'?'Output true transparent PNG background.':s.background==='light'?'Output a clean light background.':s.background==='dark'?'Output a clean dark background.':'Keep the original background unless the selected scope and request explicitly change it.','Preserve unchanged elements, proportions, spacing, spelling, and visual identity as closely as possible. Output one standalone square logo, no mockup, no watermark, no new design variants.'].filter(Boolean).join('\n');
+ }
  return ['Create exactly ONE standalone square brand logo, not a mockup, not a presentation sheet. Professional scalable-looking graphic design with crisp clean edges, balanced spacing, generous margins and recognizable silhouette.',reference?'Use the attached reference as design guidance; follow the requested logo brief rather than generating a portrait.':'Design from scratch based on the brief.','Brand name: '+JSON.stringify(s.name),s.layout==='symbol'?'Symbol only, no letters or words.':s.layout==='wordmark'?'Wordmark only, no separate icon.':'Combine an icon and readable wordmark.',s.layout!=='symbol'?'Spell the brand name exactly, preserving the original language and capitalization. '+(s.tagline?'Include exact tagline: '+JSON.stringify(s.tagline):'No invented tagline.'):'Do not render the brand name or tagline as text.',LOGO_STYLES[s.look],s.custom?'User style: '+s.custom:'',s.palette?'Requested palette: '+s.palette:'Choose a cohesive limited palette.',...normalizeDraft({details}).details,s.concept?'Concept direction '+s.concept+': '+LOGO_CONCEPT_DIRECTIONS[s.concept-1]+' Respect the selected layout and brand constraints. Output only this concept.':'',s.background==='transparent'?'OUTPUT: true transparent PNG background, no white or checkerboard simulation.':s.background==='light'?'OUTPUT: clean solid light background.':'OUTPUT: clean solid dark background.','Do not add watermarks, photography mockups, unrelated text or extra logo variants.'].filter(Boolean).join('\n');
 }
