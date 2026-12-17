@@ -324,3 +324,15 @@ test('native file picker appends each new selection and keeps earlier files on i
  assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map(item=>queueArchive'));assert.match(batch,/Promise.all\(children.map/);
  assert.match(worker,/PNG_DELIVERY_UNCONFIRMED/);
 });
+
+
+test('original gallery download is authenticated, excludes previews and retains chat fallback',()=>{
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ const route=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('async function smallImage'));
+ assert.match(route,/requireMember\(ctx\)/);assert.match(route,/memberWork\(/);assert.match(route,/input.original===true\?'original':'private'/);
+ assert.ok(data.includes("offset===0&&category!=='original'"));assert.ok(data.includes("part.mime==='image/png'"));
+ const fn=js.slice(js.indexOf('async function downloadGalleryOriginal'),js.indexOf('function memberGalleryFilters'));
+ assert.match(fn,/action:'member_preview',mid:w.mid,original:true,offset/);assert.match(fn,/x.nextOffset!==/);assert.match(fn,/URL.createObjectURL/);assert.match(fn,/URL.revokeObjectURL/);assert.doesNotMatch(fn,/member_studio_start|member_payment_/);
+ assert.ok(js.includes("Получить в чате"));assert.ok(js.includes("action:'member_work',mid:w.mid"));
+});

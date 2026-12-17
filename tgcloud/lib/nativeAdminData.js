@@ -183,7 +183,7 @@ export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
- return readOwnedPreview(id,work,'private',id,input.offset??0);
+ return readOwnedPreview(id,work,input.original===true?'original':'private',id,input.offset??0);
 }
 async function smallImage(body,limit=MEMBER_PREVIEW_LIMIT){
  if(!body)return null;
@@ -264,14 +264,14 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
-  if(offset===0){
+  if(offset===0&&category!=='original'){
    const thumb=await telegramThumbnail(work.previewFileId);
    if(thumb)return {available:true,source:'telegram_preview',mime:memberPreviewMime(thumb),base64:encodeBase64(thumb)};
    const archive=await archivedPreview(owner,work);
    if(archive)return {available:true,source:'archive_preview',mime:memberPreviewMime(archive),base64:encodeBase64(archive)};
   }
   const part=await telegramOriginalChunk(work.fileId,offset);
-  return part?{...part,source:'telegram_original'}:{available:false};
+  return part&&(category!=='original'||offset!==0||part.mime==='image/png')?{...part,source:'telegram_original'}:{available:false};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
