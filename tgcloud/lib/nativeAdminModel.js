@@ -218,3 +218,9 @@ export function stickerPackErrorText(kind){
  if(/^PACK_TELEGRAM_4\d\d$/.test(kind))return 'Telegram отклонил запрос (код '+kind.slice(-3)+'). Набор не удалён из списка.';
  return 'Нет подтверждения от Telegram. Проверь набор перед повтором.';
 }
+
+export const VIDEO_STICKER_LIMIT=256*1024;
+export function videoStickerContainer(bytes){
+ // A bounded container check, not a substitute for Telegram codec validation.
+ return bytes instanceof Uint8Array&&bytes.length>=32&&bytes.length<=VIDEO_STICKER_LIMIT&&[26,69,223,163].every((v,i)=>bytes[i]===v);
+}

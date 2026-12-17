@@ -610,3 +610,15 @@ test('GIF previews allow the delivered animation size and keep animated bytes in
  assert.ok(data.includes("validPreviewOffset(offset,category==='animation')"));
  assert.ok(data.includes("allowGif?MEMBER_ANIMATION_LIMIT:MEMBER_ORIGINAL_LIMIT"));
 });
+
+
+import {VIDEO_STICKER_LIMIT,videoStickerContainer} from './tgcloud/lib/nativeAdminModel.js';
+test('video stickers use bounded WebM upload and retime the original GIF without a generation',()=>{
+ const bytes=new Uint8Array(64);bytes.set([26,69,223,163]);assert.equal(videoStickerContainer(bytes),true);assert.equal(videoStickerContainer(new Uint8Array(VIDEO_STICKER_LIMIT+1)),false);assert.equal(videoStickerContainer(new Uint8Array(64)),false);
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),code=js.slice(js.indexOf('function videoFrameOrder('),js.indexOf('async function encodeVideoSticker('));
+ const order=Function('const VIDEO_EXPORT_FRAMES=36;'+code+';return videoFrameOrder;')();
+ assert.deepEqual(order([1,1,1],6),[0,0,1,1,2,2]);assert.equal(order([500,1000,2000]).length,36);assert.throws(()=>order([0]));
+ assert.ok(js.includes("video/webm;codecs=vp9"));assert.ok(js.includes('VIDEO_EXPORT_FPS=15,VIDEO_EXPORT_FRAMES=36'));
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ assert.ok(data.includes("const format=video?'video':'static'"));assert.ok(data.includes('video&&!videoStickerContainer(bytes)'));assert.ok(data.includes("actual?.is_video!==true"));
+});

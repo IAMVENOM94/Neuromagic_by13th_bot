@@ -1257,7 +1257,7 @@ function renderMemberGallery(){
   const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
   const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);if(w.kind!=='sticker_animation')body.append(download);
   if(w.kind==='sticker')body.append(...galleryStickerButtons(w,seq,$('member-gallery-status'),()=>card.isConnected));
-  if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.type='button';play.onclick=()=>openAnimationResult(w);body.append(play);}
+  if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.type='button';play.onclick=()=>openAnimationResult(w);const add=el('button','＋ В стикерпак','secondary');add.type='button';add.onclick=()=>openPackForm(w);body.append(play,add);}
   const b=el('button','Получить в чате','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
   const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);if(w.kind!=='sticker_animation')body.append(edit);
   card.append(body);$('member-works').append(card);
@@ -1898,7 +1898,7 @@ function pumpPackThumbs(){
   packThumbActive=true;
   loadPrivatePreview(job.input,target,()=>target.isConnected,()=>{
    const src=target.querySelector('img')?.src;
-   if(target.isConnected&&src?.startsWith('data:image/')){packThumbCache.set(job.key,src);while(packThumbCache.size>48)packThumbCache.delete(packThumbCache.keys().next().value);}
+   if(target.isConnected&&src?.startsWith('data:image/')&&!src.startsWith('data:image/gif')){packThumbCache.set(job.key,src);while(packThumbCache.size>48)packThumbCache.delete(packThumbCache.keys().next().value);}
    packThumbActive=false;pumpPackThumbs();
   },false,160);
   return;
@@ -1960,7 +1960,7 @@ function renderStickerPacks(){
  for(const p of packRows){
   const item=el('div','','user pack-list-item');item.append(el('strong',p.title));item.append(el('p',p.live===true&&Number.isInteger(p.count)?p.count+' стикеров · данные Telegram':p.readCode==='PACK_NOT_FOUND'?'Набор не найден в Telegram · можно удалить запись':p.readCode==='PACK_RATE_LIMIT'?'Telegram ограничил запросы · обнови позже':'Количество не подтверждено · обнови набор','detail'));
   if(p.status==='ready'){const opt=el('option',p.title);opt.value=p.name;select.append(opt);const open=el('button','Открыть в Telegram','secondary');open.type='button';open.onclick=()=>openPackLink(p.name);const choose=el('button','＋ Добавить стикеры','secondary');choose.type='button';choose.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();$('sticker-pack-status').textContent='Выбери один или несколько стикеров ниже.';};const refresh=el('button','Проверить количество','secondary');refresh.type='button';refresh.onclick=async()=>{if(packBusy)return;refresh.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='В Telegram: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Проверка не удалась.';}finally{refresh.disabled=false;}};const contents=el('button','Посмотреть стикеры','secondary');contents.type='button';contents.onclick=()=>showPackContents(p);item.append(open,contents,choose,refresh);
-   if(p.missing?.length){item.append(el('p','В Telegram отсутствует ранее подтверждённых работ: '+p.missing.length,'detail'));const restore=el('button','Выбрать отсутствующие','secondary');restore.type='button';restore.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;for(const w of (memberData?.history||[]))if(w.kind==='sticker'&&p.missing.includes(w.mid))packWorks=mergePackWorks(packWorks,w);renderPackSelection();$('sticker-pack-status').textContent='Выбраны доступные исходники отсутствующих стикеров. Проверь превью и подтверди добавление.';};item.append(restore);}}
+   if(p.missing?.length){item.append(el('p','В Telegram отсутствует ранее подтверждённых работ: '+p.missing.length,'detail'));const restore=el('button','Выбрать отсутствующие','secondary');restore.type='button';restore.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;for(const w of (memberData?.history||[]))if(['sticker','sticker_animation'].includes(w.kind)&&p.missing.includes(w.mid))packWorks=mergePackWorks(packWorks,w);renderPackSelection();$('sticker-pack-status').textContent='Выбраны доступные исходники отсутствующих стикеров. Проверь превью и подтверди добавление.';};item.append(restore);}}
   else{item.append(el('p','Создание пока не подтверждено.','detail'));const check=el('button','Проверить набор','secondary');check.type='button';check.onclick=async()=>{if(packBusy)return;check.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='Набор подтверждён: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Набор пока не подтверждён.';}finally{check.disabled=false;}};item.append(check);}
   const del=el('button','Удалить набор','secondary pack-delete');del.type='button';del.onclick=()=>deletePack(p,del);item.append(del);root.append(item);
  }
@@ -1977,33 +1977,34 @@ function renderPackSelection(){
  $('sticker-pack-source').textContent='Выбрано: '+packWorks.length+' / '+PACK_SELECTION_LIMIT;
  $('sticker-pack-publish').textContent='Опубликовать · '+packWorks.length;
  $('sticker-pack-publish').disabled=packBusy||!packWorks.length;
- for(const work of packWorks){const row=el('div','','pack-selected-row'),label=el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU'));const remove=el('button','Убрать','secondary');remove.type='button';remove.disabled=packBusy;remove.onclick=()=>{if(packBusy)return;packWorks=packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};row.append(packThumb({action:'member_preview',mid:work.mid,original:true},'work:'+work.mid),label,remove);root.append(row);}
+ for(const work of packWorks){const row=el('div','','pack-selected-row'),label=el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU'));const remove=el('button','Убрать','secondary');remove.type='button';remove.disabled=packBusy;remove.onclick=()=>{if(packBusy)return;packWorks=packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};row.append(packThumb({action:'member_preview',mid:work.mid,original:true,...(work.kind==='sticker_animation'?{animation:true}:{})},'work:'+work.mid),label,remove);root.append(row);}
  const choices=$('sticker-pack-choices');choices.replaceChildren();
- for(const work of (memberData?.history||[]).filter(w=>w.kind==='sticker')){
+ for(const work of (memberData?.history||[]).filter(w=>['sticker','sticker_animation'].includes(w.kind))){
   const row=el('label','','pack-choice'),box=document.createElement('input');box.type='checkbox';box.checked=packWorks.some(x=>x.mid===work.mid);box.disabled=packBusy||(!box.checked&&packWorks.length>=PACK_SELECTION_LIMIT);
   box.onchange=()=>{if(packBusy)return;packWorks=box.checked?mergePackWorks(packWorks,work):packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};
-  row.append(box,packThumb({action:'member_preview',mid:work.mid,original:true},'work:'+work.mid),el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU')));choices.append(row);
+  row.append(box,packThumb({action:'member_preview',mid:work.mid,original:true,...(work.kind==='sticker_animation'?{animation:true}:{})},'work:'+work.mid),el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU')));choices.append(row);
  }
 }
 function openPackForm(work){
- if(work.kind!=='sticker'||packBusy||memberBusy)return;
+ if(!['sticker','sticker_animation'].includes(work.kind)||packBusy||memberBusy)return;
  const first=$('sticker-pack-form').hidden,old=packWorks;
  packWorks=mergePackWorks(packWorks,work);packResultName=null;$('sticker-pack-result').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();
  $('sticker-pack-status').textContent=packWorks===old?(packWorks.some(x=>x.mid===work.mid)?'Этот стикер уже выбран.':'Можно выбрать до 10 стикеров.'):'Выбрано '+packWorks.length+' стикеров. Можно добавить ещё.';
  if(first){$('sticker-pack-panel').scrollIntoView({block:'start',behavior:'smooth'});loadStickerPacks();}
 }
 async function readPackOriginal(work,current,status=$('sticker-pack-status')){
+ const video=work.kind==='sticker_animation',mime=video?'image/gif':'image/png',limit=video?PREVIEW_ANIMATION_BYTES:PREVIEW_MAX_BYTES;
  let offset=0,total=null;const parts=[];
  while(current()){
   let x;for(let retry=0;;retry++){try{x=await studioRpc({action:'member_preview',mid:work.mid,original:true,offset});break;}catch(e){if(e?.parameters?.code!=='MEMBER_PREVIEW_BUSY'||retry>=2)throw e;await new Promise(r=>setTimeout(r,1200));if(!current())throw Error('PACK_CANCELLED');}}
   const b=x?.base64;
-  if(!x?.available||x.source!=='telegram_original'||typeof b!=='string'||b.length>524288||!/^[A-Za-z0-9+/]+={0,2}$/.test(b)||!Number.isSafeInteger(x.total)||x.total<12||x.total>PREVIEW_MAX_BYTES||x.offset!==offset||(total!==null&&total!==x.total))throw Error('PACK_SOURCE');
-  if(offset===0){total=x.total;if(x.mime!=='image/png')throw Error('PACK_SOURCE');}
+  if(!x?.available||x.source!=='telegram_original'||typeof b!=='string'||b.length>524288||!/^[A-Za-z0-9+/]+={0,2}$/.test(b)||!Number.isSafeInteger(x.total)||x.total<12||x.total>limit||x.offset!==offset||(total!==null&&total!==x.total))throw Error('PACK_SOURCE');
+  if(offset===0){total=x.total;if(x.mime!==mime)throw Error('PACK_SOURCE');}
   const bytes=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
-  if(bytes.length!==Math.min(PREVIEW_CHUNK_BYTES,total-offset)||offset===0&&![137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))throw Error('PACK_SOURCE');
+  if(bytes.length!==Math.min(PREVIEW_CHUNK_BYTES,total-offset)||offset===0&&!(video?['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.subarray(0,6))):[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)))throw Error('PACK_SOURCE');
   offset+=bytes.length;if(x.nextOffset!==(offset===total?null:offset))throw Error('PACK_SOURCE');parts.push(bytes);
   if(!current())throw Error('PACK_CANCELLED');status.textContent='Загружаем оригинал · '+Math.floor(100*offset/total)+'%';
-  if(offset===total)return new Blob(parts,{type:'image/png'});
+  if(offset===total)return new Blob(parts,{type:mime});
  }
  throw Error('PACK_CANCELLED');
 }
@@ -2019,7 +2020,7 @@ async function publishStickerPack(){
  try{
   for(const [index,work] of selected.entries()){
    committed=false;status.textContent='Стикер '+(index+1)+' / '+selected.length+' · подготовка';
-   const original=await readPackOriginal(work,current),blob=await encodeStickerExport(original,'png',true),session=personalId();
+   const original=await readPackOriginal(work,current),blob=work.kind==='sticker_animation'?await encodeVideoSticker(original,current,status):await encodeStickerExport(original,'png',true),session=personalId();
    if(!current())return;
    const prepared=await studioRpc({action:'member_pack_prepare',session,mid:work.mid,bytes:blob.size,name,title,emoji});if(!prepared.ready)throw Error('PACK_PREPARE');
    for(let offset=0;offset<blob.size;offset+=STUDIO_CHUNK){
@@ -2039,7 +2040,7 @@ async function publishStickerPack(){
   showResult();await loadStickerPacks();const final=packRows.find(p=>p.name===name);status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. '+(final?.live?'Сейчас в Telegram: '+final.count+'.':'Текущее количество не подтверждено.')+' Открой набор в Telegram.';
  }catch(e){
   uncertain=uncertain||committed;if(name){packTargetName=name;showResult();}
-  const detail=e?.message==='STICKER_TOO_LARGE'?'Оптимизированный PNG превышает 512 КБ.':e?.message||'Не удалось подготовить стикер.';
+  const detail=videoExportError(e)|| (e?.message==='STICKER_TOO_LARGE'?'Оптимизированный PNG превышает 512 КБ.':e?.message||'Не удалось подготовить стикер.');
   // An ambiguous mutation is never automatically repeated; keep remaining choices.
   if(uncertain&&committed){const attempted=selected[added+duplicates];if(attempted)packWorks=packWorks.filter(v=>v.mid!==attempted.mid);}
   await loadStickerPacks();status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. '+(uncertain?'Проверь спорный стикер в Telegram. Остальные не отправлены. ': '')+detail;
@@ -2058,10 +2059,101 @@ function initStickerPacks(){
 
 
 
-// AI frame-sheet jobs use the same confirmed quote and durable launch as studio.
+
+// Convert only the actual GIF frames. Retiming fits Telegram's 3-second limit.
+// MediaRecorder VP9 support varies by WebView; Telegram makes the final check.
+const VIDEO_EXPORT_LIMIT=256*1024,VIDEO_EXPORT_FPS=15,VIDEO_EXPORT_FRAMES=36;
+function videoExportError(e){
+ return ({VIDEO_UNSUPPORTED:'На этом устройстве нет кодировщика WEBM VP9. Получи оригинальный GIF в чате.',VIDEO_TOO_LARGE:'Не удалось сжать WEBM до 256 КБ. Попробуй более простой стикер.',VIDEO_INVALID:'Не удалось подготовить WEBM из GIF.',VIDEO_INTERRUPTED:'Конвертация прервана. Оставь приложение открытым и повтори.'})[e?.message]||'';
+}
+function videoFrameOrder(durations,count=VIDEO_EXPORT_FRAMES){
+ if(!durations.length||durations.some(x=>!Number.isFinite(x)||x<=0))throw Error('VIDEO_INVALID');
+ const total=durations.reduce((a,b)=>a+b,0);let index=0,end=durations[0];
+ return Array.from({length:count},(_,i)=>{const at=i*total/count;while(index<durations.length-1&&at>=end){index++;end+=durations[index];}return index;});
+}
+async function encodeVideoSticker(blob,current,status){
+ const mime='video/webm;codecs=vp9';
+ if(typeof ImageDecoder!=='function'||typeof MediaRecorder!=='function'||!MediaRecorder.isTypeSupported(mime)||typeof HTMLCanvasElement.prototype.captureStream!=='function'||typeof createImageBitmap!=='function')throw Error('VIDEO_UNSUPPORTED');
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+ const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)throw Error('VIDEO_UNSUPPORTED');
+ const frames=[],durations=[];let decoder;
+ const alive=()=>current()&&!document.hidden;
+ try{
+  decoder=new ImageDecoder({data:await blob.arrayBuffer(),type:'image/gif',preferAnimation:true});
+  await decoder.tracks.ready;const count=decoder.tracks.selectedTrack?.frameCount;
+  if(!Number.isInteger(count)||count<2||count>120)throw Error('VIDEO_INVALID');
+  for(let i=0;i<count;i++){
+   if(!alive())throw Error('VIDEO_INTERRUPTED');
+   const {image}=await decoder.decode({frameIndex:i});
+   try{
+    if(!image.displayWidth||!image.displayHeight||image.displayWidth*image.displayHeight>16000000)throw Error('VIDEO_INVALID');
+    const scale=512/Math.max(image.displayWidth,image.displayHeight),w=image.displayWidth*scale,h=image.displayHeight*scale;
+    ctx.clearRect(0,0,512,512);ctx.drawImage(image,(512-w)/2,(512-h)/2,w,h);
+    frames.push(await createImageBitmap(canvas));durations.push(Math.max(10000,Number(image.duration)||100000));
+   }finally{image.close();}
+   status.textContent='Читаем GIF · '+Math.round((i+1)*100/count)+'%';
+  }
+  const order=videoFrameOrder(durations);
+  for(const bitrate of [600000,350000,180000]){
+   if(!alive())throw Error('VIDEO_INTERRUPTED');
+   status.textContent='WEBM · сжимаем цикл до 2,4 сек…';
+   const stream=canvas.captureStream(VIDEO_EXPORT_FPS);let recorder,timer;
+   try{
+    ctx.clearRect(0,0,512,512);ctx.drawImage(frames[order[0]],0,0);
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bitrate});
+    const chunks=[];
+    const recorded=new Promise((resolve,reject)=>{
+     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+     recorder.onstop=()=>resolve(new Blob(chunks,{type:'video/webm'}));
+     recorder.onerror=()=>reject(Error('VIDEO_INVALID'));
+     timer=setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop();reject(Error('VIDEO_INTERRUPTED'));},3500);
+    });
+    recorded.catch(()=>{});
+    recorder.start();const start=performance.now();
+    for(let i=0;i<order.length;i++){
+     if(!alive()||recorder.state==='inactive')throw Error('VIDEO_INTERRUPTED');
+     ctx.clearRect(0,0,512,512);ctx.drawImage(frames[order[i]],0,0);
+     await new Promise(resolve=>setTimeout(resolve,Math.max(0,start+(i+1)*1000/VIDEO_EXPORT_FPS-performance.now())));
+    }
+    const elapsed=performance.now()-start;
+    if(recorder.state!=='inactive')recorder.stop();const result=await recorded;
+    if(elapsed>2850)throw Error('VIDEO_INTERRUPTED');
+    if(result.size>0&&result.size<=VIDEO_EXPORT_LIMIT){
+     const signature=new Uint8Array(await result.slice(0,4).arrayBuffer());
+     if(![26,69,223,163].every((v,i)=>signature[i]===v))throw Error('VIDEO_INVALID');
+     return result;
+    }
+   }finally{clearTimeout(timer);if(recorder&&recorder.state!=='inactive')recorder.stop();for(const track of stream.getTracks())track.stop();}
+  }
+  throw Error('VIDEO_TOO_LARGE');
+ }finally{if(decoder)decoder.close();for(const frame of frames)frame.close();}
+}
+let animationDownload=null,animationExportBusy=false;
+function clearAnimationExport(){
+ if(animationDownload){URL.revokeObjectURL(animationDownload.url);animationDownload=null;}
+ $('animation-export-gif').textContent='Подготовить GIF';$('animation-export-webm').textContent='Подготовить WEBM';
+}
+async function exportAnimationFile(format){
+ const work=animationBriefWork,dialog=$('animation-brief-dialog');if(work?.kind!=='sticker_animation'||animationExportBusy||memberBusy||packBusy||!dialog.open)return;
+ const status=$('animation-brief-status'),seq=animationBriefSeq,current=()=>dialog.open&&seq===animationBriefSeq;
+ const button=$(format==='gif'?'animation-export-gif':'animation-export-webm');
+ if(animationDownload?.format===format){
+  const url=animationDownload.url,a=document.createElement('a');a.href=url;a.download='neuromagic-'+String(work.mid).replace(/[^a-zA-Z0-9_-]/g,'_')+'.'+format;document.body.append(a);
+  try{a.click();status.textContent='Запрос сохранения передан.';}finally{a.remove();animationDownload=null;button.textContent='Подготовить '+format.toUpperCase();setTimeout(()=>URL.revokeObjectURL(url),60000);}return;
+ }
+ clearAnimationExport();animationExportBusy=true;button.disabled=true;
+ try{
+  const original=await readPackOriginal(work,current,status),result=format==='webm'?await encodeVideoSticker(original,current,status):original;
+  if(!current())return;animationDownload={format,url:URL.createObjectURL(result)};button.textContent='Сохранить '+format.toUpperCase();
+  status.textContent='Готово · '+Math.ceil(result.size/1024)+' КБ. Нажми «Сохранить».';
+ }catch(e){if(current())status.textContent=videoExportError(e)||'Не удалось подготовить файл. Получи GIF в чате.';}
+ finally{animationExportBusy=false;button.disabled=false;}
+}
+
+// AI animation jobs use the same confirmed quote and durable launch as studio.
 let animationBriefWork=null,animationBriefSeq=0,animationQuote=null,animationSession=null,animationBusy=false,animationTimer=null;
 function resetStickerAnimationBrief(){
- animationBriefSeq++;clearInterval(animationTimer);animationTimer=null;animationBriefWork=null;animationQuote=null;animationSession=null;
+ animationBriefSeq++;clearAnimationExport();clearInterval(animationTimer);animationTimer=null;animationBriefWork=null;animationQuote=null;animationSession=null;
  $('animation-brief-preview').replaceChildren();$('animation-brief-text').value='';$('animation-brief-status').textContent='';$('animation-brief-form').hidden=false;$('animation-brief-playback').hidden=true;$('animation-brief-start').hidden=true;
 }
 function closeStickerAnimationBrief(){
@@ -2088,6 +2180,7 @@ function openAnimationResult(work){
  const target=$('animation-brief-preview');$('animation-brief-status').textContent='Загружаем GIF…';
  loadPrivatePreview({action:'member_preview',mid:work.mid,original:true,animation:true},target,valid,()=>{if(valid())$('animation-brief-status').textContent=target.querySelector('img')?'Готовая анимация OpenAI.':'Предпросмотр недоступен. Получи GIF в чате.';},true);
  $('animation-brief-send').textContent='Получить GIF в чате';
+ $('animation-export-pack').onclick=()=>{if(animationExportBusy)return;closeStickerAnimationBrief();openPackForm(work);};
  $('animation-brief-send').onclick=()=>{closeStickerAnimationBrief();memberSend({action:'member_work',mid:work.mid},false);};
 }
 function animationControls(busy){
@@ -2125,6 +2218,7 @@ function initStickerAnimationBrief(){
  dialog.addEventListener('close',()=>{if(!dialog.open&&animationBriefWork)resetStickerAnimationBrief();});
  $('animation-brief-mode').onchange=updateStickerAnimationBrief;$('animation-brief-text').oninput=updateStickerAnimationBrief;$('animation-brief-duration').onchange=updateStickerAnimationBrief;
  $('animation-brief-prepare').onclick=prepareStickerAnimation;$('animation-brief-start').onclick=startStickerAnimation;
+ $('animation-export-gif').onclick=()=>exportAnimationFile('gif');$('animation-export-webm').onclick=()=>exportAnimationFile('webm');
 }
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
 
