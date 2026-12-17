@@ -192,3 +192,5 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #gallery-compare-toggle{margin:0;min-height:40px;padding:7px;flex-shrink:0}
 
 #member-works .sticker-preview{aspect-ratio:1/1;background:repeating-conic-gradient(#292633 0% 25%,#393543 0% 50%) 0 0/18px 18px}
+
+.sticker-export{font-size:12px!important;min-height:40px!important;padding:6px!important;margin:0!important;line-height:1.2;overflow-wrap:anywhere}

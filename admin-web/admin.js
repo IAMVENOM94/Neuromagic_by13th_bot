@@ -1001,21 +1001,23 @@ function pumpMemberPreviews(){
  loadPrivatePreview({action:'member_preview',mid:item.mid},item.target,current,()=>{memberPreviewActive=false;pumpMemberPreviews();});
 }
 let galleryOnlyFavorites=false,galleryFavoriteBusy=false;
-let galleryDownloadBusy=false,galleryDownloadUrl=null,galleryDownloadButton=null;
+let galleryDownloadBusy=false,galleryDownloadUrl=null,galleryDownloadButton=null,galleryDownloadFormat=null;
+const STICKER_EXPORT_LIMIT=512*1024;
+const galleryDownloadLabel=format=>format?'Telegram · '+format.toUpperCase()+' 512':'Скачать PNG';
 function clearGalleryDownload(){
  if(galleryDownloadUrl){URL.revokeObjectURL(galleryDownloadUrl);galleryDownloadUrl=null;}
- if(galleryDownloadButton){galleryDownloadButton.textContent='Скачать PNG';galleryDownloadButton=null;}
+ if(galleryDownloadButton){galleryDownloadButton.textContent=galleryDownloadLabel(galleryDownloadFormat);galleryDownloadButton=null;}galleryDownloadFormat=null;
 }
 // Second user gesture starts saving the prepared private file.
-async function downloadGalleryOriginal(w,button,seq,status=$('member-gallery-status'),valid=()=>true){
+async function downloadGalleryOriginal(w,button,seq,status=$('member-gallery-status'),valid=()=>true,format=null){
  const current=()=>seq===memberGallerySeq&&button.isConnected&&valid();
- if(memberBusy||!current())return;
+ if(memberBusy||!current()||(format!==null&&(w.kind!=='sticker'||!['png','webp'].includes(format))))return;
  if(galleryDownloadBusy){status.textContent='Дождись подготовки текущего файла.';return;}
- if(galleryDownloadUrl&&galleryDownloadButton===button){
-  const url=galleryDownloadUrl,a=document.createElement('a');a.href=url;a.download='neuromagic-'+String(w.mid).replace(/[^a-zA-Z0-9_-]/g,'_')+'.png';
-  document.body.append(a);try{a.click();status.textContent='Запрос сохранения передан. Если файл не скачался, используй «Получить в чате».';}
-  catch{status.textContent='Скачивание не поддерживается. Используй «Получить в чате».';}
-  finally{a.remove();galleryDownloadUrl=null;galleryDownloadButton=null;button.textContent='Скачать PNG';setTimeout(()=>URL.revokeObjectURL(url),60000);}return;
+ if(galleryDownloadUrl&&galleryDownloadButton===button&&galleryDownloadFormat===format){
+  const url=galleryDownloadUrl,a=document.createElement('a');a.href=url;a.download='neuromagic-'+String(w.mid).replace(/[^a-zA-Z0-9_-]/g,'_')+(format?'-512.'+format:'.png');
+  document.body.append(a);try{a.click();status.textContent=format?'Запрос сохранения стикера передан. Если загрузка заблокирована, открой Mini App на другом устройстве.':'Запрос сохранения передан. Если файл не скачался, используй «Получить в чате».';}
+  catch{status.textContent=format?'WebView не поддерживает сохранение. Попробуй на другом устройстве.':'Скачивание не поддерживается. Используй «Получить в чате».';}
+  finally{a.remove();galleryDownloadUrl=null;galleryDownloadButton=null;galleryDownloadFormat=null;button.textContent=galleryDownloadLabel(format);setTimeout(()=>URL.revokeObjectURL(url),60000);}return;
  }
  clearGalleryDownload();galleryDownloadBusy=true;button.disabled=true;
  let offset=0,total=null;const parts=[];
@@ -1039,12 +1041,49 @@ async function downloadGalleryOriginal(w,button,seq,status=$('member-gallery-sta
    button.textContent='Загрузка '+Math.floor(100*offset/total)+'%';
    status.textContent='Подготовка оригинала PNG без повторной генерации…';
    if(end===total){
-    galleryDownloadUrl=URL.createObjectURL(new Blob(parts,{type:'image/png'}));galleryDownloadButton=button;
-    button.textContent='Сохранить PNG';status.textContent='Оригинал готов. Нажми «Сохранить PNG».';return;
+    let blob=new Blob(parts,{type:'image/png'});
+    if(format){button.textContent='Подготовка 512 px…';status.textContent='Проверяем прозрачность, размеры и вес…';blob=await encodeStickerExport(blob,format);if(!current())return;}
+    galleryDownloadUrl=URL.createObjectURL(blob);galleryDownloadButton=button;galleryDownloadFormat=format;
+    button.textContent='Сохранить '+(format?format.toUpperCase()+' 512':'PNG');
+    status.textContent=format?'Готово: 512 × 512 · '+Math.ceil(blob.size/1024)+' КБ. Нажми кнопку сохранения.':'Оригинал готов. Нажми «Сохранить PNG».';return;
    }
   }
- }catch{if(current()){button.textContent='Скачать PNG';status.textContent='Оригинал не удалось загрузить. Используй «Получить в чате».';}}
+ }catch(e){if(current()){button.textContent=galleryDownloadLabel(format);status.textContent=format?(e?.message==='STICKER_OPAQUE'?'У изображения нет прозрачного фона. Создай стикер с прозрачным фоном.':e?.message==='STICKER_TOO_LARGE'?'Файл больше 512 КБ. '+(format==='png'?'Попробуй WEBP.':'Упрощённый стикер будет легче.'):e?.message==='STICKER_FORMAT'?'Этот браузер не поддерживает выбранный формат. Попробуй PNG или другое устройство.':'Не удалось подготовить стикер. Попробуй повторить.'):'Оригинал не удалось загрузить. Используй «Получить в чате».';}}
  finally{parts.length=0;galleryDownloadBusy=false;if(current())button.disabled=memberBusy;}
+}
+// Resample the verified original, never a compressed gallery thumbnail.
+function stickerExportRect(width,height){
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width*height>20000000)throw Error('STICKER_DIMENSIONS');
+ const scale=512/Math.max(width,height),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ return {w,h,x:Math.floor((512-w)/2),y:Math.floor((512-h)/2)};
+}
+async function encodeStickerExport(original,format){
+ if(!['png','webp'].includes(format))throw Error('STICKER_FORMAT');
+ const url=URL.createObjectURL(original),img=new Image();
+ try{
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('STICKER_DECODE'));img.src=url;});
+  const rect=stickerExportRect(img.naturalWidth,img.naturalHeight),canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)throw Error('STICKER_DECODE');
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(img,rect.x,rect.y,rect.w,rect.h);
+  // Inspect the content region: transparent padding alone is not background removal.
+  const pixels=ctx.getImageData(rect.x,rect.y,rect.w,rect.h).data;
+  let transparent=false,visible=false;
+  for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)transparent=true;if(pixels[i]>0)visible=true;}
+  if(!transparent||!visible)throw Error('STICKER_OPAQUE');
+  const mime='image/'+format;
+  for(const quality of format==='webp'?[0.95,0.85,0.7,0.55,0.4,0.25]:[undefined]){
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,quality));
+   if(!blob||blob.type!==mime)throw Error('STICKER_FORMAT');
+   if(blob.size<=STICKER_EXPORT_LIMIT&&blob.size>0)return blob;
+  }
+  throw Error('STICKER_TOO_LARGE');
+ }finally{URL.revokeObjectURL(url);}
+}
+function galleryStickerButtons(w,seq,status,valid){
+ return ['png','webp'].map(format=>{
+  const button=el('button',galleryDownloadLabel(format),'secondary sticker-export');button.type='button';
+  button.onclick=()=>downloadGalleryOriginal(w,button,seq,status,valid,format);return button;
+ });
 }
 let galleryViewer=null,galleryViewerSeq=0,galleryViewerTouch=null;
 function closeGalleryViewer(){
@@ -1090,7 +1129,7 @@ function renderGalleryViewer(){
  const download=el('button','Скачать PNG');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq,status,current);
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
  const edit=el('button','Доработать','secondary');edit.type='button';edit.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();studioUseWork(w);};
- actions.append(download,chat,edit);
+ actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
  const compare=$('gallery-compare-toggle');compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
 }
 let galleryCompareSeq=0,galleryCompareActive=false,galleryCompareImages=null;
@@ -1207,6 +1246,7 @@ function renderMemberGallery(){
   body.append(version,view);
   const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
   const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);body.append(download);
+  if(w.kind==='sticker')body.append(...galleryStickerButtons(w,seq,$('member-gallery-status'),()=>card.isConnected));
   const b=el('button','Получить в чате','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
   const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);body.append(edit);
   card.append(body);$('member-works').append(card);

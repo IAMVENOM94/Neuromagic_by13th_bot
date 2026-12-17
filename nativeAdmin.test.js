@@ -391,3 +391,19 @@ test('sticker mode validates controls and isolates square transparent PNG from p
  const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
  assert.ok(worker.includes("mode:'sticker',sticker:s.sticker"));
 });
+
+
+test('static sticker export uses verified PNG bytes, alpha and Telegram dimensions and limits',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ const rect=js.slice(js.indexOf('function stickerExportRect('),js.indexOf('async function encodeStickerExport('));
+ const fit=Function(rect+';return stickerExportRect;')();
+ assert.deepEqual(fit(1024,1024),{w:512,h:512,x:0,y:0});
+ assert.deepEqual(fit(1000,500),{w:512,h:256,x:0,y:128});
+ assert.deepEqual(fit(500,1000),{w:256,h:512,x:128,y:0});
+ assert.throws(()=>fit(0,1024));assert.throws(()=>fit(10000,10000));
+ assert.ok(js.includes('STICKER_EXPORT_LIMIT=512*1024'));assert.ok(js.includes('blob.size<=STICKER_EXPORT_LIMIT'));
+ assert.ok(js.includes('blob.type!==mime'));assert.ok(js.includes('ctx.getImageData(rect.x,rect.y,rect.w,rect.h)'));
+ assert.ok(js.includes("if(!transparent||!visible)throw Error('STICKER_OPAQUE')"));
+ assert.ok(js.includes('blob=await encodeStickerExport(blob,format)'));
+ assert.ok(js.includes("format!==null&&(w.kind!=='sticker'"));
+});
