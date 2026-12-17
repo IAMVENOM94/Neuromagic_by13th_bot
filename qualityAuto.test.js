@@ -63,8 +63,18 @@ test('SQLite enforces daily cap, one reservation and one claim per generation, s
 });
 test('delivery waits only on the review gate, watchdog recovers old quality poll; no generation retry',()=>{
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
- const check=gen.slice(gen.indexOf('export async function checkResponse'));
+ const response=gen.slice(gen.indexOf('export async function checkResponse'));
+ // Animated GIF delivery uses a separate branch, not the PNG-only review gate.
+ const gifStart=response.indexOf("if(status==='completed'&&image&&recipe?.mode==='sticker_animation')");
+ const pngStart=response.indexOf("if(status==='completed'&&image){");
+ assert.ok(gifStart>=0&&pngStart>gifStart);
+ const gif=response.slice(gifStart,pngStart),check=response.slice(pngStart);
+ assert.match(gif,/isGeneratedGif\(bytes\)/);
+ assert.match(gif,/await api\.sendDocument/);
+ assert.doesNotMatch(gif,/qualityReviewGate|deliverBatchPng/);
+ assert.match(gif,/await unlock\(id,mid\);await kv\.delete\(responseKey\(id,mid\)\);return;/);
  assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')>=0);
+ assert.ok(check.indexOf('await api.sendDocument')>=0);
  assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')<check.indexOf('await api.sendDocument'));
  assert.ok(check.indexOf('await qualityReviewGate(id,mid,recipe)')<check.indexOf('await deliverBatchPng'));
  assert.ok(check.indexOf('if(review.wait)')<check.indexOf('await deliverBatchPng'));
