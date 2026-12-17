@@ -90,6 +90,7 @@ export async function saveAutoReviewSettings(input){
 }
 function reviewBrief(recipe,definitions=styles){
  const details=normalizeDetails(recipe.details).join('\n');
+ if(recipe.mode==='sticker')return 'Evaluate the standalone square illustrated sticker, recognizable identity, exact caption and clean isolated outline. Settings: '+JSON.stringify(recipe.sticker)+'\n'+details;
  if(recipe.mode==='editor')return 'Selected photo editing tool: '+editorScope(recipe)+'\nOriginal user clarifications:\n'+details;
  if(isRefinement({...recipe,refinement:recipe.refinement===true}))return 'Edit the existing source canvas. User request:\n'+details;
  return 'Selected style: '+(definitions[recipe.style]?.name||recipe.style)+'\nBase artistic direction: '+(definitions[recipe.style]?.prompt||'')+'\nSelected concept: '+(getPreset(recipe.style,recipe.preset,definitions)?.[2]||'user or automatic concept')+'\nIntensity: '+normalizeIntensity(recipe.intensity)+'\nOriginal user clarifications:\n'+details;

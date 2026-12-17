@@ -375,3 +375,19 @@ test('comparison keeps a private source reference with each delivered history it
  assert.ok(route.includes("kv.get('recipe:'+id+':'+work.mid"));assert.ok(route.includes("readOwnedPreview(id,{fileId:file},'compare-source',id,offset)"));
  assert.doesNotMatch(route,/input\.fileId/);assert.ok(data.includes("category!=='compare-source'"));
 });
+
+
+import {stickerSettings,stickerPrompt} from './tgcloud/lib/photoFlow.js';
+import {makePayload as stickerPayload} from './tgcloud/lib/backgroundTransport.js';
+test('sticker mode validates controls and isolates square transparent PNG from portraits',()=>{
+ const s=stickerSettings({look:'comic',outline:'white',phrase:'Привет!'});
+ assert.match(stickerPrompt(s,[]),/Привет!/);assert.match(stickerPrompt(s,[]),/white die-cut/);
+ assert.throws(()=>stickerSettings({...s,look:'unknown'}));assert.throws(()=>stickerSettings({...s,phrase:'x'.repeat(81)}));
+ const common={imageModel:'gpt-image-test',prompt:'test',mime:'image/png',base64:'AQID'};
+ assert.equal(stickerPayload({...common,size:'1024x1024',background:'transparent'}).tools[0].background,'transparent');
+ assert.equal(stickerPayload({...common,size:'1008x1792'}).tools[0].background,undefined);
+ const a=completeAccount(null,'sticker_1',{fileId:'result',kind:'sticker',style:'custom',at:10});
+ assert.equal(memberHistory(a)[0].kind,'sticker');
+ const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ assert.ok(worker.includes("mode:'sticker',sticker:s.sticker"));
+});

@@ -85,7 +85,7 @@ export async function readMemberCabinet(input,ctx){
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
+ favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(w.kind==='sticker'?{kind:'sticker'}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер':Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
@@ -389,17 +389,19 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
+import {stickerSettings} from './photoFlow.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
- if(!['ready','custom','retouch','editor','personal'].includes(mode))throw studioError('Выбери инструмент.');
+ if(!['ready','custom','retouch','editor','personal','sticker'].includes(mode))throw studioError('Выбери инструмент.');
  const raw=input.details??[];
  if(!Array.isArray(raw)||raw.length>MAX_DETAILS||raw.some(t=>typeof t!=='string'||!t.trim()||t.length>500))throw studioError('До 7 уточнений по 500 символов.');
- let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null;
+ let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null;
  if(mode==='ready'){
   const choice=catalogChoice(input.style,input.preset,definitions);
   if(!choice||!Object.hasOwn(intensities,input.intensity))throw studioError('Стиль или образ недоступен.');
   style=choice.style;preset=choice.preset;intensity=input.intensity;
- }else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
+ }else if(mode==='sticker'){try{sticker=stickerSettings(input.sticker);}catch{throw studioError('Выбери стиль и обводку. Фраза — до 80 символов.');}}
+ else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
  else if(mode==='editor'){
   if(!editorTool(input.tool))throw studioError('Выбери инструмент редактора.');
   editor=input.tool;
@@ -411,7 +413,7 @@ async function studioSettingsFromInput(id,input,definitions){
  }
  if((mode==='custom'||mode==='editor')&&!details.length)throw studioError('Опиши желаемые изменения.');
  if((mode==='retouch'||mode==='personal')&&raw.length>=MAX_DETAILS)throw studioError('Слишком много дополнительных уточнений.');
- return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{})};
+ return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{}),...(sticker?{sticker}:{})};
 }
 async function studioCurrentQuote(id,admin,p,s,count,definitions){
  const pricing=stylePrice(s.style,definitions),a=await account(id),wallet=await db.get(BALANCE_SQL,{':uid':id});

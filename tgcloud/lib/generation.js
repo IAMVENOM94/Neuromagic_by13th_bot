@@ -114,7 +114,7 @@ export async function startBatch(id,s,panelId){
   const item=items[i];
   try{
    if(!await activeJob({cache,kv},id,mid))return false;
-   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{})};
+   const child={id,messageId:mid,fileId:item.fileId,mime:item.mime,...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{})};
    if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});
    return true;
   }catch{try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}return false;}
@@ -163,7 +163,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
   const done=await kv.get(batchDoneKey(id,mid),{consistent:true});
   if(done?.stage==='Готово'&&done.code!=='PNG_HISTORY_UNCONFIRMED')return true;
   let receipt=batchDeliveryReceipt(await kv.get(deliveryKey(id,mid),{consistent:true}));
-  const styleName=withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
+  const styleName=recipe?.mode==='sticker'?'Стикер':withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
   let repeatReady=false;
   if(recipe?.fileId)try{await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});repeatReady=true;}catch{}
   const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeatReady?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
@@ -171,7 +171,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
    if(!(bytes instanceof Uint8Array)||!bytes.length)return false;
    if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
    await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
-   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n9:16 • PNG'+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n'+(recipe?.mode==='sticker'?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
    const msg=sent?.result||sent;
    receipt=batchDeliveryReceipt({fileId:msg?.document?.file_id,messageId:msg?.message_id,previewFileId:msg?.document?.thumbnail?.file_id||msg?.document?.thumb?.file_id||''});
    if(!receipt)throw Error('PNG_DELIVERY_UNCONFIRMED');
@@ -209,7 +209,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    return;
   }
   await mark(id,mid,'Отправка PNG в Telegram');
-  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=definitions[style]?.name||'Портрет';
+  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=recipe?.mode==='sticker'?'Стикер':definitions[style]?.name||'Портрет';
   let repeat={};
   if(recipe?.fileId&&Object.hasOwn(definitions,recipe.style)){
    try{
@@ -225,7 +225,7 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    if(Array.isArray(photos)){const sizes=photos.filter(p=>typeof p?.file_id==='string'&&(!Number.isFinite(p.file_size)||p.file_size<=384*1024));const preferred=sizes.filter(p=>Math.max(p.width||0,p.height||0)<=900);previewFileId=(preferred[preferred.length-1]||sizes[0])?.file_id;}
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n9:16 • PNG'+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n'+(recipe?.mode==='sticker'?'1:1 • PNG':'9:16 • PNG')+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   const confirmedDocument=delivered?.document||delivered?.result?.document;
   if(typeof confirmedDocument?.file_id!=='string'||!confirmedDocument.file_id)return fail(id,mid,'PNG_DELIVERY_UNCONFIRMED');
   try{await markMetricDelivered(id,String(mid));}catch{}

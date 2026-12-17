@@ -1195,7 +1195,7 @@ function renderMemberGallery(){
  for(const w of items){
   const root=w.rootMid||w.mid,count=groups.get(root)?.length||1;
   const card=el('article','','member-portrait user'),preview=el('div','','portrait-preview');
-  preview.dataset.mid=w.mid;preview.append(el('span','✦','portrait-placeholder'));
+  preview.dataset.mid=w.mid;if(w.kind==='sticker')preview.classList.add('sticker-preview');preview.append(el('span','✦','portrait-placeholder'));
   preview.onclick=e=>{if(e.target.closest('button'))return;openGalleryViewer(items,w.mid,seq);};
   const view=el('button','На весь экран','secondary portrait-view');view.type='button';view.onclick=()=>openGalleryViewer(items,w.mid,seq);
   card.append(preview);const body=el('div','','portrait-body');
@@ -1335,8 +1335,8 @@ function initPersonal(){
 
 let studioMode='ready',studioFiles=[],studioWork=null,studioObjectUrls=[],studioSession=null,studioQuoteData=null,studioSealed=new Set(),studioBusy=false,studioBatch=false,studioTimer=null,studioPolling=false,studioLastActive=false,studioUncertain=false;
 const STUDIO_CHUNK=192*1024,STUDIO_FILE_MAX=10*1024*1024,STUDIO_TOTAL=20*1024*1024;
-const studioLabels={ready:'Авторские стили',editor:'Умный фоторедактор',retouch:'Профессиональная ретушь',custom:'Свой запрос',personal:'Мои стили'};
-const studioHints={ready:'Выбери коллекцию, образ и интенсивность. Пожелания необязательны.',editor:'Опиши конкретное изменение. Остальные детали сохраняем по возможности.',retouch:'Журнальная ретушь с сохранением черт лица. Можно добавить свои пожелания.',custom:'Опиши своими словами, что необходимо изменить.',personal:'Используй сохранённое описание. Дополнительные пожелания необязательны.'};
+const studioLabels={ready:'Авторские стили',editor:'Умный фоторедактор',retouch:'Профессиональная ретушь',custom:'Свой запрос',personal:'Мои стили',sticker:'Стикеры'};
+const studioHints={ready:'Выбери коллекцию, образ и интенсивность. Пожелания необязательны.',editor:'Опиши конкретное изменение. Остальные детали сохраняем по возможности.',retouch:'Журнальная ретушь с сохранением черт лица. Можно добавить свои пожелания.',custom:'Опиши своими словами, что необходимо изменить.',personal:'Используй сохранённое описание. Дополнительные пожелания необязательны.',sticker:'Создай один стикер на каждую фотографию. Квадратный PNG, прозрачный фон запрашивается у модели.'};
 const studioToolHints={bg:'Например: фон — уютная кофейня с вечерним светом.',clothes:'Например: тёмно-синий деловой костюм.',hair:'Например: мягкие локоны, сохранить цвет волос.',makeup:'Например: лёгкий дневной макияж.',remove:'Например: удалить стакан справа на столе.',add:'Например: добавить букет белых роз на столе слева.',light:'Например: убрать жёлтый оттенок, сделать мягкий дневной свет.'};
 function studioRpc(input,timeout=45000){
  return new Promise((resolve,reject)=>{
@@ -1378,9 +1378,9 @@ function studioModeSet(mode){
  if(studioBusy||!Object.hasOwn(studioLabels,mode))return;
  studioMode=mode;studioInvalidate();
  for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
- for(const name of ['ready','editor','personal'])$('studio-'+name).hidden=name!==mode;
+ for(const name of ['ready','editor','personal','sticker'])$('studio-'+name).hidden=name!==mode;
  $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
- $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:'Например: мягкий свет, сохранить лицо и одежду.';
+ $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: смеётся, показывает большой палец.':'Например: мягкий свет, сохранить лицо и одежду.';
 }
 function studioChooseCatalog(id,preset){
  if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
@@ -1446,7 +1446,7 @@ async function studioPrepare(){
  studioInvalidate();studioSetBusy(true);studioStatus('Проверяем актуальную стоимость…');
  try{
   const session=personalId(),sources=studioWork?[{kind:'history',mid:studioWork.mid}]:studioFiles.map(f=>({kind:'upload',mime:f.type,bytes:f.size}));
-  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value});
+  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:$('studio-sticker-phrase').value.trim()}}:{})});
   if(x.session!==session||!x.quote||x.quote.count!==count)throw Error('Количество фото не подтверждено. Рассчитай стоимость заново.');
   studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
  }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');$('studio-cancel-chat').hidden=e?.parameters?.code!=='STUDIO_CHAT_DRAFT';}
@@ -1538,8 +1538,9 @@ function initStudio(){
  };
  $('studio-source-clear').onclick=studioClearSource;
  $('studio-style').onchange=()=>{studioPreset();studioInvalidate();};
- for(const id of ['studio-preset','studio-intensity','studio-personal-select'])$(id).onchange=studioInvalidate;
+ for(const id of ['studio-preset','studio-intensity','studio-personal-select','studio-sticker-look','studio-sticker-outline'])$(id).onchange=studioInvalidate;
  $('studio-tool').onchange=()=>{$('studio-prompt').placeholder=studioToolHints[$('studio-tool').value];studioInvalidate();};
+ $('studio-sticker-phrase').oninput=studioInvalidate;
  $('studio-prompt').oninput=()=>{$('studio-prompt-count').textContent=$('studio-prompt').value.length+' / 500';studioInvalidate();};
  $('studio-extra-add').onclick=()=>{
   const root=$('studio-extras');if(root.children.length>=6)return;
