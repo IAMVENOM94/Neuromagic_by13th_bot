@@ -486,3 +486,16 @@ test('sticker originals are delivered unchanged; alpha heuristics never block ex
  assert.ok(js.includes("input.original===true?canvas.toDataURL('image/png')"));assert.ok(gen.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
  assert.ok(data.includes('getUint32(16)!==512'));assert.ok(data.includes('input.bytes>STICKER_PACK_BYTES'));
 });
+
+
+test('pack deletion is explicit, scoped and only removes registry after Telegram confirmation; thumbnails use authenticated snapshots',()=>{
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ const del=data.slice(data.indexOf("if(action==='member_pack_delete')"),data.indexOf("if(action==='member_pack_check')"));
+ assert.ok(del.includes('packs.find(v=>v.name===input.name)'));assert.ok(del.includes('input.confirmed!==true'));
+ assert.ok(del.indexOf('await api.deleteStickerSet')<del.indexOf('packs=packs.filter'));assert.ok(del.includes('deleted!==true'));assert.doesNotMatch(del,/account:v1|queueArchive/);
+ const view=data.slice(data.indexOf("if(action==='member_pack_contents'||"),data.indexOf('return packLocked',data.indexOf("if(action==='member_pack_contents'||")));
+ assert.ok(view.includes('packKey(id)'));assert.ok(view.includes('packViewKey(id,input.session)'));assert.ok(view.includes('view?.name===own.name'));assert.doesNotMatch(view,/input\.fileId/);
+ assert.ok(view.includes('items.map(v=>({index:v.index,emoji:v.emoji,static:v.static}))'));
+ assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true}"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
+ assert.ok(js.includes("action:'member_pack_delete',name:p.name,confirmed:true"));assert.ok(html.includes('id="sticker-pack-grid"'));
+});

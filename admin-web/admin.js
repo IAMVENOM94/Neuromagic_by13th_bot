@@ -904,7 +904,7 @@ const memberMode=new URLSearchParams(location.search).get('view')==='profile';
 let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGalleryObserver=null,memberPreviewQueue=[],memberPreviewActive=false,memberVersionFilter=null;
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
- if(name!=='works')closeGalleryViewer();else if(!packBusy)loadStickerPacks();
+ if(name!=='works'){closeGalleryViewer();clearPackContents();}else if(!packBusy)loadStickerPacks();
  if(name==='catalog'&&memberData)renderStyleCatalog();
  if(name==='more'&&memberData&&!memberBusy)loadMemberPreferences();
  if(name==='wallet'&&memberData&&!memberBusy){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}
@@ -931,13 +931,13 @@ function resetMemberGallery(){
 // A thumbnail is loaded first; legacy PNGs may arrive in bounded chunks.
 const PREVIEW_TYPES=['image/png','image/jpeg','image/webp'];
 const PREVIEW_MAX_BYTES=10*1024*1024,PREVIEW_CHUNK_BYTES=192*1024;
-function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false){
+function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false,previewSize=768){
  let offset=0,total=null,mime=null,parts=[],finished=false,busyRetries=0;
  const finish=()=>{if(finished)return;finished=true;parts=[];done();};
  function unavailable(){
   if(!isCurrent()){finish();return;}
   const label=el('span','Превью недоступно','detail'),retry=el('button','Повторить','preview-retry');
-  retry.type='button';retry.onclick=()=>loadPrivatePreview(input,target,isCurrent);
+  retry.type='button';retry.onclick=()=>loadPrivatePreview(input,target,isCurrent,()=>{},keepDecoded,previewSize);
   target.replaceChildren(label,retry);finish();
  }
  function display(src,objectUrl=false){
@@ -949,10 +949,10 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
     // Downscale legacy originals in the browser to avoid keeping large images
     // decoded in every card. Full-resolution PNG in Telegram is unchanged.
     if(!keepDecoded)try{
-     const scale=Math.min(1,768/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
+     const scale=Math.min(1,previewSize/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
-     const small=input.original===true?canvas.toDataURL('image/png'):canvas.toDataURL('image/webp',0.86);
+     const small=input.original===true?canvas.toDataURL('image/png'):input.action==='member_pack_preview'?canvas.toDataURL('image/png'):canvas.toDataURL('image/webp',0.86);
      if(!/^data:image\//.test(small))throw Error('preview encode');
      img.onload=null;img.src=small;
     }catch{}
@@ -1856,16 +1856,84 @@ function initMember(){
 // Telegram upload. No generation or wallet call is involved.
 let packBusy=false,packWorks=[],packRows=[],packResultName=null,packLoadSeq=0,packTargetName='';
 const PACK_SELECTION_LIMIT=10;
+let packThumbQueue=[],packThumbActive=false,packThumbObserver=null,packViewSeq=0,packViewName=null;
+const packThumbCache=new Map();
 function mergePackWorks(items,work){return items.some(x=>x.mid===work.mid)||items.length>=PACK_SELECTION_LIMIT?items:[...items,work];}
 function packLink(name){return typeof name==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(name)?'https://t.me/addstickers/'+name:null;}
 function openPackLink(name){const url=packLink(name);if(!url)return;if(typeof tg?.openTelegramLink==='function')tg.openTelegramLink(url);else window.open(url,'_blank','noopener,noreferrer');}
+function pumpPackThumbs(){
+ if(packThumbActive)return;
+ while(packThumbQueue.length){
+  const job=packThumbQueue.shift(),target=job.target;
+  if(!target.isConnected)continue;
+  const cached=packThumbCache.get(job.key);
+  if(cached){const img=el('img','');img.alt='Стикер';img.src=cached;target.replaceChildren(img);continue;}
+  packThumbActive=true;
+  loadPrivatePreview(job.input,target,()=>target.isConnected,()=>{
+   const src=target.querySelector('img')?.src;
+   if(target.isConnected&&src?.startsWith('data:image/')){packThumbCache.set(job.key,src);while(packThumbCache.size>48)packThumbCache.delete(packThumbCache.keys().next().value);}
+   packThumbActive=false;pumpPackThumbs();
+  },false,160);
+  return;
+ }
+}
+function packThumb(input,key){
+ const target=el('span','','pack-thumb');target.append(el('span','✦','pack-thumb-placeholder'));
+ const cached=packThumbCache.get(key);
+ if(cached){const img=el('img','');img.alt='Стикер';img.src=cached;target.replaceChildren(img);return target;}
+ target._packThumb={target,input,key};
+ if(typeof IntersectionObserver==='function'){
+  if(!packThumbObserver)packThumbObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){packThumbObserver.unobserve(entry.target);if(entry.target.isConnected){packThumbQueue.push(entry.target._packThumb);pumpPackThumbs();}}},{rootMargin:'80px'});
+  packThumbObserver.observe(target);
+ }else setTimeout(()=>{if(target.isConnected){packThumbQueue.push(target._packThumb);pumpPackThumbs();}},0);
+ return target;
+}
+function clearPackContents(){
+ packViewSeq++;packViewName=null;$('sticker-pack-contents').hidden=true;$('sticker-pack-grid').replaceChildren();$('sticker-pack-page').textContent='';
+}
+async function showPackContents(p,page=0){
+ if(packBusy)return;const seq=++packViewSeq,session=personalId();packViewName=p.name;
+ const panel=$('sticker-pack-contents'),grid=$('sticker-pack-grid');panel.hidden=false;grid.replaceChildren();
+ $('sticker-pack-contents-title').textContent=p.title;$('sticker-pack-page').textContent='Загружаем набор…';
+ $('sticker-pack-prev').disabled=$('sticker-pack-next').disabled=true;
+ panel.scrollIntoView({block:'nearest'});
+ try{
+  const x=await studioRpc({action:'member_pack_contents',name:p.name,session,page});if(seq!==packViewSeq)return;
+  if(!Array.isArray(x.items)||!Number.isInteger(x.count))throw Error('PACK_CONTENTS');
+  for(const item of x.items){const cell=el('div','','pack-content-cell');
+   if(item.static)cell.append(packThumb({action:'member_pack_preview',name:p.name,session,index:item.index},'set:'+session+':'+item.index));
+   else cell.append(el('span','Анимация','detail'));
+   cell.append(el('span',item.emoji||'№'+(item.index+1),'detail'));grid.append(cell);
+  }
+  $('sticker-pack-page').textContent=x.count?'Стикеры '+(page*12+1)+'–'+Math.min((page+1)*12,x.count)+' из '+x.count:'Набор пуст';
+  $('sticker-pack-prev').disabled=page===0;$('sticker-pack-next').disabled=(page+1)*12>=x.count;
+  $('sticker-pack-prev').onclick=()=>showPackContents(p,page-1);$('sticker-pack-next').onclick=()=>showPackContents(p,page+1);
+ }catch(e){if(seq===packViewSeq)$('sticker-pack-page').textContent=e?.message||'Не удалось загрузить содержимое набора.';}
+}
+function deletePack(p,button){
+ if(packBusy||memberBusy)return;
+ catalogConfirm('Удалить набор «'+p.title+'» из Telegram целиком? Ссылка перестанет работать. Исходные стикеры останутся в галерее. Отменить удаление нельзя.',async()=>{
+  if(packBusy||memberBusy)return;
+  packBusy=true;button.disabled=true;packControls(true);const status=$('sticker-pack-status');
+  try{
+   const x=await studioRpc({action:'member_pack_delete',name:p.name,confirmed:true},90000);
+   if(!x.deleted||!Array.isArray(x.packs))throw Error('Удаление не подтверждено.');
+   packLoadSeq++;packRows=x.packs;
+   if(packTargetName===p.name){packTargetName='';$('sticker-pack-select').value='';}
+   if(packResultName===p.name){packResultName=null;$('sticker-pack-result').hidden=true;}
+   if(packViewName===p.name)clearPackContents();
+   renderStickerPacks();status.textContent='Набор удалён из Telegram. Исходные работы сохранены.';
+  }catch(e){status.textContent=e?.message||'Удаление не подтверждено. Проверь набор.';}
+  finally{packBusy=false;button.disabled=false;packControls(false);renderPackSelection();}
+ });
+}
 function renderStickerPacks(){
  const root=$('sticker-pack-list'),select=$('sticker-pack-select'),old=select.value;root.replaceChildren();select.replaceChildren(el('option','＋ Новый набор'));select.firstChild.value='';
  for(const p of packRows){
   const item=el('div','','user pack-list-item');item.append(el('strong',p.title));if(Number.isInteger(p.count))item.append(el('p',p.count+' стикеров','detail'));
-  if(p.status==='ready'){const opt=el('option',p.title);opt.value=p.name;select.append(opt);const open=el('button','Открыть в Telegram','secondary');open.type='button';open.onclick=()=>openPackLink(p.name);const choose=el('button','＋ Добавить стикеры','secondary');choose.type='button';choose.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();$('sticker-pack-status').textContent='Выбери один или несколько стикеров ниже.';};const refresh=el('button','Проверить количество','secondary');refresh.type='button';refresh.onclick=async()=>{if(packBusy)return;refresh.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='В Telegram: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Проверка не удалась.';}finally{refresh.disabled=false;}};item.append(open,choose,refresh);}
+  if(p.status==='ready'){const opt=el('option',p.title);opt.value=p.name;select.append(opt);const open=el('button','Открыть в Telegram','secondary');open.type='button';open.onclick=()=>openPackLink(p.name);const choose=el('button','＋ Добавить стикеры','secondary');choose.type='button';choose.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();$('sticker-pack-status').textContent='Выбери один или несколько стикеров ниже.';};const refresh=el('button','Проверить количество','secondary');refresh.type='button';refresh.onclick=async()=>{if(packBusy)return;refresh.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='В Telegram: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Проверка не удалась.';}finally{refresh.disabled=false;}};const contents=el('button','Посмотреть стикеры','secondary');contents.type='button';contents.onclick=()=>showPackContents(p);item.append(open,contents,choose,refresh);}
   else{item.append(el('p','Создание пока не подтверждено.','detail'));const check=el('button','Проверить набор','secondary');check.type='button';check.onclick=async()=>{if(packBusy)return;check.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='Набор подтверждён: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Набор пока не подтверждён.';}finally{check.disabled=false;}};item.append(check);}
-  root.append(item);
+  const del=el('button','Удалить набор','secondary pack-delete');del.type='button';del.onclick=()=>deletePack(p,del);item.append(del);root.append(item);
  }
  const preferred=packTargetName||old;select.value=Array.from(select.options).some(o=>o.value===preferred)?preferred:'';$('sticker-pack-title-wrap').hidden=!!select.value;
  if(!packRows.length)root.append(el('p','Пока нет наборов. Выбери «В стикерпак» на готовой работе.','detail'));
@@ -1880,12 +1948,12 @@ function renderPackSelection(){
  $('sticker-pack-source').textContent='Выбрано: '+packWorks.length+' / '+PACK_SELECTION_LIMIT;
  $('sticker-pack-publish').textContent='Опубликовать · '+packWorks.length;
  $('sticker-pack-publish').disabled=packBusy||!packWorks.length;
- for(const work of packWorks){const row=el('div','','pack-selected-row'),label=el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU'));const remove=el('button','Убрать','secondary');remove.type='button';remove.disabled=packBusy;remove.onclick=()=>{if(packBusy)return;packWorks=packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};row.append(label,remove);root.append(row);}
+ for(const work of packWorks){const row=el('div','','pack-selected-row'),label=el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU'));const remove=el('button','Убрать','secondary');remove.type='button';remove.disabled=packBusy;remove.onclick=()=>{if(packBusy)return;packWorks=packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};row.append(packThumb({action:'member_preview',mid:work.mid,original:true},'work:'+work.mid),label,remove);root.append(row);}
  const choices=$('sticker-pack-choices');choices.replaceChildren();
  for(const work of (memberData?.history||[]).filter(w=>w.kind==='sticker')){
   const row=el('label','','pack-choice'),box=document.createElement('input');box.type='checkbox';box.checked=packWorks.some(x=>x.mid===work.mid);box.disabled=packBusy||(!box.checked&&packWorks.length>=PACK_SELECTION_LIMIT);
   box.onchange=()=>{if(packBusy)return;packWorks=box.checked?mergePackWorks(packWorks,work):packWorks.filter(x=>x.mid!==work.mid);renderPackSelection();};
-  row.append(box,el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU')));choices.append(row);
+  row.append(box,packThumb({action:'member_preview',mid:work.mid,original:true},'work:'+work.mid),el('span',work.title+' · '+new Date(work.at).toLocaleString('ru-RU')));choices.append(row);
  }
 }
 function openPackForm(work){
@@ -1949,6 +2017,7 @@ async function publishStickerPack(){
  }finally{packBusy=false;packControls(false);renderPackSelection();}
 }
 function initStickerPacks(){
+ $('sticker-pack-contents-close').onclick=clearPackContents;
  $('sticker-pack-refresh').onclick=()=>{if(!packBusy)loadStickerPacks();};
  $('sticker-pack-select').onchange=()=>{packTargetName=$('sticker-pack-select').value;$('sticker-pack-title-wrap').hidden=!!packTargetName;};
  $('sticker-pack-cancel').onclick=()=>{if(!packBusy){packWorks=[];$('sticker-pack-form').hidden=true;renderPackSelection();}};

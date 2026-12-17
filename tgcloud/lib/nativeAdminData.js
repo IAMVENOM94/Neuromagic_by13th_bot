@@ -285,7 +285,7 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
-  if(offset===0&&category!=='original'&&category!=='compare-source'){
+  if(offset===0&&category!=='original'&&category!=='compare-source'&&category!=='pack-original'){
    const thumb=await telegramThumbnail(work.previewFileId);
    if(thumb)return {available:true,source:'telegram_preview',mime:memberPreviewMime(thumb),base64:encodeBase64(thumb)};
    const archive=await archivedPreview(owner,work);
@@ -602,6 +602,7 @@ const packKey=id=>'member:packs:v1:'+id;
 const packDraftKey=id=>'member:pack:draft:'+id;
 const packOpKey=(id,session)=>'member:pack:op:'+id+':'+session;
 const packError=(message,code='PACK_INVALID')=>memberError(message,code);
+const packViewKey=(id,session)=>'member:pack:view:'+id+':'+session;
 async function packLocked(id,fn){
  const key='member:pack:lock:'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(key,token,{ttl:120}))throw packError('Операция с набором уже выполняется.','PACK_BUSY');
@@ -616,8 +617,33 @@ async function packDraft(id,session){
 export async function memberStickerPack(input,ctx){
  const {id}=await requireMember(ctx),action=input.action;
  if(action==='member_pack_list')return {packs:stickerPackRows(await kv.get(packKey(id),{consistent:true}))};
+ if(action==='member_pack_contents'||action==='member_pack_preview'){
+  const own=stickerPackRows(await kv.get(packKey(id),{consistent:true})).find(p=>p.name===input.name&&p.status==='ready');
+  if(!own||!studioSessionId(input.session))throw packError('Набор недоступен.');
+  const key=packViewKey(id,input.session);
+  if(action==='member_pack_contents'){
+   const page=input.page??0;if(!Number.isInteger(page)||page<0||page>=10)throw packError('Неверная страница.');
+   const set=stickerApiResult(await api.getStickerSet({name:own.name})),count=stickerSetCount(set,own.name);
+   const start=page*12;if(start>=count&&page!==0)throw packError('Страница больше недоступна.');
+   const items=set.stickers.slice(start,start+12).map((v,index)=>({index:start+index,fileId:typeof v.file_id==='string'&&v.file_id.length<=1024?v.file_id:'',emoji:typeof v.emoji==='string'?v.emoji.slice(0,32):'',static:!v.is_animated&&!v.is_video}));
+   await cache.set(key,{name:own.name,items},{ttl:300});
+   return {count,page,items:items.map(v=>({index:v.index,emoji:v.emoji,static:v.static}))};
+  }
+  const view=await cache.get(key),item=view?.name===own.name&&Array.isArray(view.items)?view.items.find(v=>v.index===input.index):null;
+  if(!item?.fileId||!item.static)throw packError('Предпросмотр недоступен. Обнови набор.');
+  return readOwnedPreview(id,{fileId:item.fileId},'pack-original',id,input.offset??0);
+ }
  return packLocked(id,async()=>{
   let packs=stickerPackRows(await kv.get(packKey(id),{consistent:true}));
+  if(action==='member_pack_delete'){
+   const p=packs.find(v=>v.name===input.name);
+   if(!p||input.confirmed!==true)throw packError('Подтверди удаление своего набора.');
+   // Never remove the local record on an ambiguous Telegram response.
+   try{const deleted=stickerApiResult(await api.deleteStickerSet({name:p.name}));if(deleted!==true)throw Error('PACK_DELETE_UNKNOWN');}
+   catch{throw packError('Telegram не подтвердил удаление. Проверь набор перед повтором.','PACK_DELETE_UNKNOWN');}
+   packs=packs.filter(v=>v.name!==p.name);await kv.set(packKey(id),packs);
+   return {deleted:true,packs};
+  }
   if(action==='member_pack_check'){
    const p=packs.find(v=>v.name===input.name);if(!p)throw packError('Набор не найден.');
    try{const x=stickerApiResult(await api.getStickerSet({name:p.name}));const count=stickerSetCount(x,p.name);if(x.title!==p.title&&p.status==='pending')throw Error('PACK_UNCONFIRMED');
