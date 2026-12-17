@@ -36,7 +36,7 @@ export async function restorePaidPreflight(id,mid){
 // worker calls it with verified provider evidence. Free credits are returned
 // as one usable common-wallet credit, exactly like manual support grants.
 export async function compensateTechnicalFailure(id,mid,reason){
- if(!['OPENAI_CONFIRMED_TECHNICAL_FAILURE','PNG_INVALID_ENCODING','PNG_INVALID_SIGNATURE'].includes(reason))return '';
+ if(!['OPENAI_CONFIRMED_TECHNICAL_FAILURE','PNG_INVALID_ENCODING','PNG_INVALID_SIGNATURE','STICKER_BACKGROUND_NOT_TRANSPARENT','STICKER_PNG_UNVERIFIED'].includes(reason))return '';
  const k=jobKeys(id,mid);
  const [raw,cfg]=await Promise.all([kv.get('account:v1:'+id,{consistent:true}),kv.get('private:config',{consistent:true})]);
  const a=normalizeAccount(raw),job=a.jobs.find(j=>j.mid===mid);

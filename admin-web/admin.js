@@ -998,7 +998,7 @@ function pumpMemberPreviews(){
  const current=()=>item.seq===memberGallerySeq&&item.target.isConnected;
  if(!current()){pumpMemberPreviews();return;}
  memberPreviewActive=true;
- loadPrivatePreview({action:'member_preview',mid:item.mid},item.target,current,()=>{memberPreviewActive=false;pumpMemberPreviews();});
+ loadPrivatePreview({action:'member_preview',mid:item.mid,...(item.target.classList.contains('sticker-preview')?{original:true}:{})},item.target,current,()=>{memberPreviewActive=false;pumpMemberPreviews();});
 }
 let galleryOnlyFavorites=false,galleryFavoriteBusy=false;
 let galleryDownloadBusy=false,galleryDownloadUrl=null,galleryDownloadButton=null,galleryDownloadFormat=null;
@@ -1125,6 +1125,7 @@ function renderGalleryViewer(){
  status.textContent='';actions.replaceChildren();image.replaceChildren();
  const cached=Array.from($('member-works').querySelectorAll('.portrait-preview')).find(p=>p.dataset.mid===w.mid)?.querySelector('img');
  if(cached?.complete&&cached.naturalWidth){const img=el('img','');img.alt=w.title;img.src=cached.src;image.append(img);}
+ else if(w.kind==='sticker')loadPrivatePreview({action:'member_preview',mid:w.mid,original:true},image,current);
  else loadPrivatePreview({action:'member_preview',mid:w.mid},image,current);
  const download=el('button','Скачать PNG');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq,status,current);
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
@@ -1479,6 +1480,7 @@ async function studioPrepare(){
  if(!count){studioStatus('Сначала выбери фотографию.');return;}
  if(studioBatch&&count<2){studioStatus('Для пакета выбери минимум два фото.');return;}
  const details=studioDetails();
+ if(studioMode==='sticker'&&$('studio-sticker-look').value==='custom'&&!$('studio-sticker-custom-style').value.trim()){studioStatus('Опиши произвольный стиль стикера.');return;}
  if(['custom','editor'].includes(studioMode)&&!details.length){studioStatus('Опиши желаемые изменения.');return;}
  if(['personal','retouch'].includes(studioMode)&&details.length>6){studioStatus('Для этого инструмента доступно до 6 дополнительных уточнений.');return;}
  if(studioMode==='ready'&&(!$('studio-style').value||!$('studio-preset').value)){studioStatus('Выбери доступный стиль и образ.');return;}
@@ -1486,7 +1488,7 @@ async function studioPrepare(){
  studioInvalidate();studioSetBusy(true);studioStatus('Проверяем актуальную стоимость…');
  try{
   const session=personalId(),sources=studioWork?[{kind:'history',mid:studioWork.mid}]:studioFiles.map(f=>({kind:'upload',mime:f.type,bytes:f.size}));
-  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:$('studio-sticker-phrase').value.trim()}}:{})});
+  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:$('studio-sticker-phrase').value.trim(),customStylePrompt:$('studio-sticker-custom-style').value.trim()}}:{})});
   if(x.session!==session||!x.quote||x.quote.count!==count)throw Error('Количество фото не подтверждено. Рассчитай стоимость заново.');
   studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
  }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');$('studio-cancel-chat').hidden=e?.parameters?.code!=='STUDIO_CHAT_DRAFT';}
@@ -1578,9 +1580,11 @@ function initStudio(){
  };
  $('studio-source-clear').onclick=studioClearSource;
  $('studio-style').onchange=()=>{studioPreset();studioInvalidate();};
- for(const id of ['studio-preset','studio-intensity','studio-personal-select','studio-sticker-look','studio-sticker-outline'])$(id).onchange=studioInvalidate;
+ for(const id of ['studio-preset','studio-intensity','studio-personal-select','studio-sticker-outline'])$(id).onchange=studioInvalidate;
  $('studio-tool').onchange=()=>{$('studio-prompt').placeholder=studioToolHints[$('studio-tool').value];studioInvalidate();};
  $('studio-sticker-phrase').oninput=studioInvalidate;
+ $('studio-sticker-custom-style').oninput=studioInvalidate;
+ $('studio-sticker-look').onchange=()=>{$('studio-sticker-custom-wrap').hidden=$('studio-sticker-look').value!=='custom';studioInvalidate();};
  $('studio-prompt').oninput=()=>{$('studio-prompt-count').textContent=$('studio-prompt').value.length+' / 500';studioInvalidate();};
  $('studio-extra-add').onclick=()=>{
   const root=$('studio-extras');if(root.children.length>=6)return;

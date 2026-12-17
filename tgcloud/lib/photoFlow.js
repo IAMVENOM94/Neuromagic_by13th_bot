@@ -131,14 +131,16 @@ export function scopedEditorPrompt(s,basePrompt){
 }
 
 // Sticker creation is deliberately separate from the photographic prompt builder.
-export const STICKER_STYLES=Object.freeze({comic:'Bold comic-book illustration, dynamic clean ink contours, expressive cel shading.',cartoon:'Expressive polished cartoon illustration, clean graphic shapes.',cute:'Friendly charming illustration, soft shapes and bright colors.',bold:'Edgy confident comic illustration, strong contrasts and dramatic expression.',meme:'Playful exaggerated expression, readable internet-meme graphic style.'});
+export const STICKER_STYLES=Object.freeze({comic:'Bold comic-book illustration, dynamic clean ink contours, expressive cel shading.',cartoon:'Expressive polished cartoon illustration, clean graphic shapes.',cute:'Friendly charming illustration, soft shapes and bright colors.',bold:'Edgy confident comic illustration, strong contrasts and dramatic expression.',meme:'Playful exaggerated expression, readable internet-meme graphic style.',custom:'User-defined artistic direction.'});
 export const STICKER_OUTLINES=Object.freeze({white:'Thick continuous white die-cut border.',black:'Bold continuous black outer border.',none:'No extra outer border.'});
 export function stickerSettings(input){
  const look=input?.look,outline=input?.outline,phrase=typeof input?.phrase==='string'?input.phrase.trim():null;
  if(typeof look!=='string'||typeof outline!=='string'||!Object.hasOwn(STICKER_STYLES,look)||!Object.hasOwn(STICKER_OUTLINES,outline)||phrase===null||phrase.length>80||/[\r\n\x00-\x1f]/.test(phrase))throw Error('STICKER_INVALID');
- return {look,outline,phrase};
+ const customStylePrompt=look==='custom'&&typeof input.customStylePrompt==='string'?input.customStylePrompt.trim():'';
+ if(look==='custom'&&(!customStylePrompt||customStylePrompt.length>500))throw Error('STICKER_INVALID');
+ return {look,outline,phrase,transparentRequired:true,...(look==='custom'?{customStylePrompt}:{})};
 }
 export function stickerPrompt(settings,details){
  const s=stickerSettings(settings);
- return ['Create exactly ONE standalone square messaging sticker from the supplied image. Transparent background, no mockup, no checkerboard, no frame or sheet. Keep all elements fully inside the square with generous margins. Preserve recognizable individual facial features and age; intentional illustration is permitted without replacing identity. Keep any visible anatomy plausible.',STICKER_STYLES[s.look],STICKER_OUTLINES[s.outline],s.phrase?'Render this exact visible caption, preserving spelling and Cyrillic: '+JSON.stringify(s.phrase)+'. Use large, high-contrast readable lettering integrated into the sticker. No additional text.':'No text or watermark.',...normalizeDraft({details}).details].join('\n');
+ return ['Create exactly ONE standalone square messaging sticker from the supplied image. Transparent background, no mockup, no checkerboard, no frame or sheet. Keep all elements fully inside the square with generous margins. Preserve recognizable individual facial features and age; intentional illustration is permitted without replacing identity. Keep any visible anatomy plausible.',STICKER_STYLES[s.look],s.customStylePrompt?'USER STYLE: '+s.customStylePrompt:'',STICKER_OUTLINES[s.outline],s.phrase?'Render this exact visible caption, preserving spelling and Cyrillic: '+JSON.stringify(s.phrase)+'. Use large, high-contrast readable lettering integrated into the sticker. No additional text.':'No text or watermark.',...normalizeDraft({details}).details,'NON-NEGOTIABLE OUTPUT: use true PNG alpha transparency outside the sticker; never paint white, solid color, checkerboard or a simulated background. Keep a fully transparent margin around the entire sticker. These output requirements override all conflicting artistic instructions.'].filter(Boolean).join('\n');
 }

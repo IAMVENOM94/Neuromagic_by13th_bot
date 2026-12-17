@@ -407,3 +407,30 @@ test('static sticker export uses verified PNG bytes, alpha and Telegram dimensio
  assert.ok(js.includes('blob=await encodeStickerExport(blob,format)'));
  assert.ok(js.includes("format!==null&&(w.kind!=='sticker'"));
 });
+
+
+import {deflateSync} from 'node:zlib';
+import {stickerPngTransparency} from './tgcloud/lib/generationDiagnostics.js';
+test('sticker alpha gate checks decoded pixels and transparent margins, not just color type',()=>{
+ const chunk=(type,data)=>{const head=Buffer.alloc(8);head.writeUInt32BE(data.length);head.write(type,4);let crc=0xffffffff;for(const v of Buffer.concat([head.subarray(4),data])){crc^=v;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}const tail=Buffer.alloc(4);tail.writeUInt32BE((crc^0xffffffff)>>>0);return Buffer.concat([head,data,tail]);};
+ const png=(type,alpha,level=6,filter=0)=>{const n=32,bpp=type===6?4:3,header=Buffer.alloc(13);header.writeUInt32BE(n,0);header.writeUInt32BE(n,4);header[8]=8;header[9]=type;
+  const raw=Buffer.alloc(n*(n*bpp+1));for(let y=0;y<n;y++){let last=Buffer.alloc(bpp);const offset=y*(n*bpp+1);raw[offset]=filter;for(let x=0;x<n;x++){const p=[255,100,50,alpha(x,y)];for(let k=0;k<bpp;k++){raw[offset+1+x*bpp+k]=(p[k]-(filter===1?last[k]:0))&255;last[k]=p[k];}}}
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(raw,{level})),chunk('IEND',Buffer.alloc(0))]);};
+ const margin=(x,y)=>x>3&&x<28&&y>3&&y<28?255:0;
+ for(const level of [0,1,6,9])for(const filter of [0,1])assert.equal(stickerPngTransparency(png(6,margin,level,filter)),'');
+ assert.equal(stickerPngTransparency(png(6,()=>255)),'STICKER_BACKGROUND_NOT_TRANSPARENT');
+ assert.equal(stickerPngTransparency(png(6,()=>0)),'STICKER_BACKGROUND_NOT_TRANSPARENT');
+ assert.equal(stickerPngTransparency(png(2,()=>255)),'STICKER_BACKGROUND_NOT_TRANSPARENT');
+ assert.equal(stickerPngTransparency(png(6,(x,y)=>x===15&&y===15?0:255)),'STICKER_BACKGROUND_NOT_TRANSPARENT');
+ assert.equal(stickerPngTransparency(Buffer.from('not PNG')),'STICKER_PNG_UNVERIFIED');
+});
+test('custom sticker styles preserve mandatory alpha and cannot be empty',()=>{
+ const input={look:'custom',outline:'white',phrase:'Привет!',customStylePrompt:'Аниме'};
+ assert.equal(stickerSettings(input).transparentRequired,true);
+ assert.match(stickerPrompt(input,[]),/Аниме/);assert.match(stickerPrompt(input,[]),/NON-NEGOTIABLE OUTPUT/);
+ assert.throws(()=>stickerSettings({...input,customStylePrompt:''}));
+ const code=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ assert.ok(code.indexOf('const issue=stickerPngTransparency(bytes)')<code.indexOf('const review=await qualityReviewGate'));
+ assert.ok(code.includes("recipe?.mode==='sticker'&&stickerPngTransparency(bytes)"));
+ assert.ok(code.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
+});

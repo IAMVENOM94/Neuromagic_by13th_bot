@@ -400,7 +400,7 @@ async function studioSettingsFromInput(id,input,definitions){
   const choice=catalogChoice(input.style,input.preset,definitions);
   if(!choice||!Object.hasOwn(intensities,input.intensity))throw studioError('Стиль или образ недоступен.');
   style=choice.style;preset=choice.preset;intensity=input.intensity;
- }else if(mode==='sticker'){try{sticker=stickerSettings(input.sticker);}catch{throw studioError('Выбери стиль и обводку. Фраза — до 80 символов.');}}
+ }else if(mode==='sticker'){try{sticker=stickerSettings(input.sticker);}catch{throw studioError('Выбери стиль и обводку. Фраза — до 80 символов, произвольный стиль — до 500 символов.');}}
  else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
  else if(mode==='editor'){
   if(!editorTool(input.tool))throw studioError('Выбери инструмент редактора.');

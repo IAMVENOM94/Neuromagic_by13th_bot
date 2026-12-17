@@ -47,6 +47,8 @@ export function diagnosticCode(e,stage='CHECK_RESPONSE'){
  return phase+'_ERROR';
 }
 export function errorHint(code){
+ if(code==='STICKER_BACKGROUND_NOT_TRANSPARENT')return 'Стикер отклонён: фон не прозрачный или нет прозрачного поля вокруг рисунка. Непригодный файл не отправлен. Создай стикер заново.';
+ if(code==='STICKER_PNG_UNVERIFIED')return 'Не удалось надёжно проверить прозрачность PNG. Файл не выдан как готовый стикер.';
  if(/MODERATION_BLOCKED|CONTENT_POLICY_VIOLATION|SAFETY_VIOLATION|CONTENT_FILTER|OPENAI_REFUSAL/.test(code))return 'Запрос отклонён проверкой безопасности. Обработка этого запроса остановлена.';
  if(code.startsWith('FILE_UPLOAD_'))return 'Не удалось подготовить изображение через OpenAI Files. Платная генерация ещё не отправлена; попытка возвращается при успешном учёте сбоя.';
  if(code==='SUBMIT_PAYLOAD_LIMIT')return 'Сервис отклонил размер передаваемых данных. Запрос мог не дойти до OpenAI; новый запуск автоматически не выполняется.';
@@ -93,4 +95,80 @@ export function confirmedInvalidPng(data,bytes){
  const signature=[137,80,78,71,13,10,26,10];
  if(bytes instanceof Uint8Array&&(bytes.length<8||signature.some((v,i)=>bytes[i]!==v)))return 'PNG_INVALID_SIGNATURE';
  return '';
+}
+
+
+// Bounded RFC1950/1951 decoder: the Serverless runtime does not need Node zlib
+// or another deployed module. Only the exact expected PNG scanline size is allowed.
+function inflateStickerPng(src,size){
+ if(src.length<6||(src[0]&15)!==8||(src[0]>>4)>7||((src[0]*256+src[1])%31)!==0||(src[1]&32))throw Error('zlib');
+ let bit=16,pos=0,final=0;const limit=(src.length-4)*8,out=new Uint8Array(size);
+ function read(n){if(bit+n>limit)throw Error('bits');let v=0;for(let i=0;i<n;i++,bit++)v|=((src[bit>>3]>>(bit&7))&1)<<i;return v;}
+ function tree(lengths){
+  const count=new Uint16Array(16),next=new Uint16Array(16),maps=Array.from({length:16},()=>new Map());let left=1,code=0,max=0;
+  for(const n of lengths){if(n<0||n>15)throw Error('tree');if(n){count[n]++;max=Math.max(max,n);}}
+  for(let n=1;n<=15;n++){left=left*2-count[n];if(left<0)throw Error('tree');code=(code+count[n-1])*2;next[n]=code;}
+  lengths.forEach((n,s)=>{if(n)maps[n].set(next[n]++,s);});
+  return ()=>{let v=0;for(let n=1;n<=max;n++){v=v*2+read(1);const s=maps[n].get(v);if(s!==undefined)return s;}throw Error('symbol');};
+ }
+ const lb=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],le=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+ const db=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577],de=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+ function put(v){if(pos>=size)throw Error('size');out[pos++]=v;}
+ do{
+  final=read(1);const type=read(2);
+  if(type===0){bit=(bit+7)&~7;const n=read(16);if((n^65535)!==read(16))throw Error('stored');for(let i=0;i<n;i++)put(read(8));continue;}
+  let lit,dist;
+  if(type===1){lit=tree(Array.from({length:288},(_,i)=>i<144?8:i<256?9:i<280?7:8));dist=tree(Array(32).fill(5));}
+  else if(type===2){
+   const nl=read(5)+257,nd=read(5)+1,nc=read(4)+4,order=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],cl=Array(19).fill(0);
+   if(nl>286)throw Error('tree');for(let i=0;i<nc;i++)cl[order[i]]=read(3);
+   const get=tree(cl),lengths=[];
+   while(lengths.length<nl+nd){const s=get();if(s<=15)lengths.push(s);else{if(s===16&&!lengths.length)throw Error('repeat');const n=s===16?read(2)+3:s===17?read(3)+3:read(7)+11,v=s===16?lengths[lengths.length-1]:0;if(lengths.length+n>nl+nd)throw Error('repeat');for(let i=0;i<n;i++)lengths.push(v);}}
+   if(!lengths[256])throw Error('end');lit=tree(lengths.slice(0,nl));dist=tree(lengths.slice(nl));
+  }else throw Error('block');
+  for(;;){const s=lit();if(s<256){put(s);continue;}if(s===256)break;if(s>285)throw Error('length');const n=lb[s-257]+read(le[s-257]),d=dist();if(d>29)throw Error('distance');const back=db[d]+read(de[d]);if(back>pos||pos+n>size)throw Error('distance');for(let i=0;i<n;i++)put(out[pos-back]);}
+ }while(!final);
+ if(pos!==size||Math.ceil(bit/8)!==src.length-4)throw Error('size');
+ let a=1,b=0;for(const v of out){a=(a+v)%65521;b=(b+a)%65521;}
+ const expected=new DataView(src.buffer,src.byteOffset,src.byteLength).getUint32(src.length-4);if((((b<<16)|a)>>>0)!==expected)throw Error('checksum');
+ return out;
+}
+// Fail closed: verify actual decoded alpha, not merely an RGBA header.
+// Require visible art and a predominantly fully transparent outer margin.
+export function stickerPngTransparency(bytes){
+ try{
+  if(!(bytes instanceof Uint8Array)||bytes.length<45||bytes.length>20*1024*1024||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error('png');
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),parts=[];let width=0,height=0,channels=0,color=-1,alpha=null,total=0,end=false,palette=false;
+  for(let p=8;p+12<=bytes.length;){
+   const n=view.getUint32(p),kind=String.fromCharCode(...bytes.subarray(p+4,p+8)),s=p+8;if(n>bytes.length-s-4)throw Error('chunk');
+   if(kind==='IHDR'){if(p!==8||n!==13)throw Error('header');width=view.getUint32(s);height=view.getUint32(s+4);color=bytes[s+9];if(width!==height||width<1||width>2048||bytes[s+8]!==8||bytes[s+10]||bytes[s+11]||bytes[s+12])throw Error('format');channels=({0:1,2:3,3:1,4:2,6:4})[color];if(!channels)throw Error('format');}
+   else if(kind==='PLTE'){palette=n>0&&n<=768&&n%3===0?n/3:false;}
+   else if(kind==='tRNS'){if(parts.length||n>256)throw Error('alpha');alpha=bytes.subarray(s,s+n);}
+   else if(kind==='IDAT'){if(!channels)throw Error('header');parts.push(bytes.subarray(s,s+n));total+=n;}
+   else if(kind==='IEND'){if(n!==0||s+4!==bytes.length)throw Error('end');end=true;break;}
+   else if(kind==='acTL')throw Error('animation');
+   p=s+n+4;
+  }
+  if(!end||!total||!channels||(color===3&&!palette))throw Error('png');
+  if(color!==4&&color!==6&&!alpha)return 'STICKER_BACKGROUND_NOT_TRANSPARENT';
+  if(alpha&&((color===0&&alpha.length!==2)||(color===2&&alpha.length!==6)||(color===3&&alpha.length>palette)||color===4||color===6))throw Error('alpha');
+  const compressed=new Uint8Array(total);let at=0;for(const part of parts){compressed.set(part,at);at+=part.length;}
+  const stride=width*channels,raw=inflateStickerPng(compressed,(stride+1)*height);
+  let prev=new Uint8Array(stride),row=new Uint8Array(stride),clear=0,visible=0,border=0,borderClear=0;
+  function paeth(a,b,c){const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
+  for(let y=0;y<height;y++){
+   const off=y*(stride+1),filter=raw[off];if(filter>4)throw Error('filter');
+   for(let i=0;i<stride;i++){const a=i>=channels?row[i-channels]:0,b=prev[i],c=i>=channels?prev[i-channels]:0;row[i]=(raw[off+1+i]+(filter===0?0:filter===1?a:filter===2?b:filter===3?Math.floor((a+b)/2):paeth(a,b,c)))&255;}
+   for(let x=0;x<width;x++){const i=x*channels;let v=255;
+    if(color===6||color===4)v=row[i+channels-1];
+    else if(color===3){if(row[i]>=palette)throw Error('palette');v=alpha[row[i]]??255;}
+    else if(color===0)v=row[i]===alpha[0]*256+alpha[1]?0:255;
+    else if(color===2)v=[0,1,2].every(k=>row[i+k]===alpha[k*2]*256+alpha[k*2+1])?0:255;
+    if(v===0)clear++;else visible++;
+    if(x===0||y===0||x===width-1||y===height-1){border++;if(v===0)borderClear++;}
+   }
+   [prev,row]=[row,prev];
+  }
+  return clear>=Math.ceil(width*height*0.01)&&visible>0&&borderClear>=Math.ceil(border*0.95)?'':'STICKER_BACKGROUND_NOT_TRANSPARENT';
+ }catch{return 'STICKER_PNG_UNVERIFIED';}
 }
