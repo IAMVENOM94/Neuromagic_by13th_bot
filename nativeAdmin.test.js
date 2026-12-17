@@ -563,3 +563,28 @@ test('stickers support text-only illustration and typography without image input
  assert.ok(data.includes("['logo','sticker'].includes(input.mode)"));assert.ok(data.includes("settings.sticker.composition==='text'&&sources[0].kind!=='text'"));
  assert.ok(js.includes('const count=studioResultCount()'));assert.ok(js.includes('expectedCount=studioResultCount()'));
 });
+
+
+test('local sticker motions loop and GIF encodes transparent indexed frames without provider calls',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ const pure=js.slice(js.indexOf('const STICKER_MOTIONS='),js.indexOf('let stickerAnimSeq='));
+ const {stickerMotionAt,stickerGifHeader,stickerGifFrame,gifLiteralLzw}=Function(pure+';return {stickerMotionAt,stickerGifHeader,stickerGifFrame,gifLiteralLzw};')();
+ for(const preset of ['bounce','pulse','tilt','shake','shine']){
+  const a=stickerMotionAt(preset,0),b=stickerMotionAt(preset,1);
+  for(const key of Object.keys(a))assert.ok(Math.abs(a[key]-b[key])<1e-8);
+ }
+ for(let i=0;i<100;i++){const m=stickerMotionAt('bounce',i/100);assert.ok(0.5+m.y-0.35*m.scale>=0);assert.ok(0.5+m.y+0.35*m.scale<=1);}
+ const indices=Uint8Array.from({length:1000},(_,i)=>i%253),bytes=gifLiteralLzw(indices);
+ let bit=0,decoded=[],clears=0;
+ while(bit+9<=bytes.length*8){const p=bit>>3,shift=bit&7,code=((bytes[p]|((bytes[p+1]||0)<<8))>>shift)&511;bit+=9;if(code===257)break;if(code===256){clears++;continue;}decoded.push(code);}
+ assert.deepEqual(decoded,Array.from(indices));assert.equal(clears,5);
+ const rgba=Uint8Array.of(255,255,255,0,255,0,0,255,0,255,0,255,0,0,0,255);
+ const frame=stickerGifFrame(rgba,2,8),head=stickerGifHeader(2);
+ assert.equal(Buffer.from(head[0]).subarray(0,6).toString(),'GIF89a');assert.equal(head[1].length,768);
+ assert.deepEqual(Array.from(frame[0]),[33,249,4,9,8,0,0,0]);
+ assert.equal(frame[1][10],8);assert.equal(frame.at(-1)[0],0);
+ assert.throws(()=>stickerGifFrame(rgba,3,8));
+ const code=js.slice(js.indexOf('async function exportStickerAnimation'),js.indexOf('function initStickerAnimation'));
+ assert.ok(code.includes("type:'image/gif'"));assert.doesNotMatch(code,/studioRpc|member_studio_start|debitPaid/);
+ assert.ok(js.includes('openStickerAnimation(w)'));
+});
