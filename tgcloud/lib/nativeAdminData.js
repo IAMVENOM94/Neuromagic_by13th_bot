@@ -469,8 +469,12 @@ export async function memberStudio(input,ctx){
   if(await kv.get(studioLaunchKey(id,input.session),{consistent:true}))throw studioError('Этот сеанс уже использован.','STUDIO_DUPLICATE');
   const previous=await cache.get(studioKey(id));
   if(previous?.session===input.session&&previous.expires>Date.now())return {session:previous.session,quote:previous.quote};
-  let sources;try{sources=input.mode==='logo'&&Array.isArray(input.sources)&&input.sources.length===0?[{kind:'text'}]:studioSources(input.sources);if(input.mode==='logo'&&sources.length!==1)throw Error('LOGO_SOURCE');}catch{throw studioError(input.mode==='logo'?'Для логотипа нужен максимум один референс.':'Выбери 1–5 фото до 10 МБ каждое и до 20 МБ суммарно.');}
+  let sources;try{sources=['logo','sticker'].includes(input.mode)&&Array.isArray(input.sources)&&input.sources.length===0?[{kind:'text'}]:studioSources(input.sources);if(input.mode==='logo'&&sources.length!==1)throw Error('LOGO_SOURCE');}catch{throw studioError(input.mode==='logo'?'Для логотипа нужен максимум один референс.':'Выбери 1–5 фото до 10 МБ каждое и до 20 МБ суммарно.');}
   const definitions=await publishedStyles(),settings=await studioSettingsFromInput(id,input,definitions);
+  if(settings.mode==='sticker'){
+   if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
+   if(sources[0].kind==='text'&&!settings.sticker.phrase&&!settings.sticker.customStylePrompt&&!settings.details.length)throw studioError('Опиши стикер или введи фразу.');
+  }
   if(sources.some(v=>v.kind==='history')){
    const raw=await kv.get('account:v1:'+id,{consistent:true});
    const work=memberWork(raw,sources[0].mid);
@@ -532,7 +536,7 @@ export async function memberStudio(input,ctx){
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
   if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
-  if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&draft.settings.mode==='logo'&&draft.sources.length===1)))throw studioError('Загрузка не завершена.');
+  if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&draft.sources.length===1)))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
    if(!work||work.fileId!==draft.sources[0].fileId)throw studioError('Работа больше недоступна.');

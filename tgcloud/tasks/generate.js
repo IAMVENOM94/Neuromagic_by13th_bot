@@ -26,8 +26,8 @@ export default async function(s){
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
-  const textOnly=s.mode==='logo'&&s.textOnly===true&&!s.fileId;
-  stage='DOWNLOAD';await mark(id,mid,textOnly?'Подготовка описания логотипа':s.studioUpload?'Чтение загруженного исходника Mini App':'Загрузка исходной фотографии');
+  const textOnly=['logo','sticker'].includes(s.mode)&&s.textOnly===true&&!s.fileId;
+  stage='DOWNLOAD';await mark(id,mid,textOnly?'Подготовка текстового запроса':s.studioUpload?'Чтение загруженного исходника Mini App':'Загрузка исходной фотографии');
   let bytes;
   if(textOnly)bytes=new Uint8Array(0);
   else if(s.studioUpload){
@@ -38,7 +38,7 @@ export default async function(s){
   stage='INPUT';if(!textOnly&&(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime)))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const settings=await studioSettings(),definitions=withStyleSnapshot(styles,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s);let prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);
-  if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details);
+  if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details,!textOnly);
   if(s.mode==='logo')prompt=logoPrompt(s.logo,s.details,!textOnly);
   providerKey=cfg.openaiKey;
   if(!textOnly&&useVisionFile(bytes.length)){

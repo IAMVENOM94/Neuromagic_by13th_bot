@@ -543,5 +543,23 @@ test('logo studio supports text-only generation and isolated logo history',()=>{
  const account=completeAccount(null,'logo_1',{fileId:'result',kind:'logo',brand:'Мой бренд',style:'custom',at:10});
  assert.equal(memberHistory(account)[0].kind,'logo');assert.equal(memberHistory(account)[0].brand,'Мой бренд');
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),worker=readFileSync(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
- assert.ok(data.includes("draft.sources[0].kind==='text'?{textOnly:true}"));assert.ok(worker.includes("s.mode==='logo'&&s.textOnly===true&&!s.fileId"));
+ assert.ok(data.includes("draft.sources[0].kind==='text'?{textOnly:true}"));assert.ok(worker.includes("['logo','sticker'].includes(s.mode)&&s.textOnly===true&&!s.fileId"));
+});
+
+
+test('stickers support text-only illustration and typography without image input',()=>{
+ const base={look:'comic',outline:'white',phrase:''};
+ assert.match(stickerPrompt(base,['Кот в космосе'],false),/without assuming any supplied photograph/);
+ assert.match(stickerPrompt(base,[],true),/Use the supplied image/);
+ assert.throws(()=>stickerPrompt(base,[],false));
+ const typ={...base,composition:'text',phrase:'Мут на сутки'};
+ assert.match(stickerPrompt(typ,[],false),/Typography-only sticker/);
+ assert.match(stickerPrompt(typ,[],false),/Мут на сутки/);
+ assert.throws(()=>stickerSettings({...typ,phrase:''}));
+ assert.throws(()=>stickerSettings({...typ,composition:'unknown'}));
+ const payload=stickerPayload({imageModel:'gpt-image-test',size:'1024x1024',prompt:stickerPrompt(typ,[],false),background:'transparent',textOnly:true});
+ assert.equal(payload.tools[0].action,'generate');assert.equal(payload.input[0].content.length,1);assert.equal(payload.tools[0].background,'transparent');
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.ok(data.includes("['logo','sticker'].includes(input.mode)"));assert.ok(data.includes("settings.sticker.composition==='text'&&sources[0].kind!=='text'"));
+ assert.ok(js.includes('const count=studioResultCount()'));assert.ok(js.includes('expectedCount=studioResultCount()'));
 });
