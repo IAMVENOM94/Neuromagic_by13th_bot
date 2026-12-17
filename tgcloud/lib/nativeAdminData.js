@@ -183,6 +183,18 @@ export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
+ if(input.compare===true){
+  const offset=input.offset??0;
+  if(!validPreviewOffset(offset))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
+  // A refinement is compared to the exact retained parent, never a guessed image.
+  if(work.parentMid){
+   const parent=memberWork(await kv.get('account:v1:'+id,{consistent:true}),work.parentMid);
+   if(parent){const x=await readOwnedPreview(id,parent,'compare-parent',id,offset);return {...x,source:'previous_version'};}
+  }
+  if(offset!==0)return {available:false};
+  const source=await archivedPreview(id,work,'original');
+  return source?{available:true,source:'archive_original',mime:memberPreviewMime(source),base64:encodeBase64(source)}:{available:false};
+ }
  return readOwnedPreview(id,work,input.original===true?'original':'private',id,input.offset??0);
 }
 async function smallImage(body,limit=MEMBER_PREVIEW_LIMIT){
@@ -197,11 +209,12 @@ async function smallImage(body,limit=MEMBER_PREVIEW_LIMIT){
  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
  return memberPreviewMime(bytes,limit)?bytes:null;
 }
-async function archivedPreview(owner,work){
+async function archivedPreview(owner,work,kind='result'){
  try{
-  const spec=archiveSpec(owner,work.mid,'result','image/png');
-  const row=await db.get("SELECT status,epoch FROM archive_items WHERE id=:id AND user_id=:uid AND kind='result'",{':id':spec.id,':uid':owner});
+  const key=archiveSpec(owner,work.mid,kind,'image/png');
+  const row=await db.get("SELECT status,epoch,mime FROM archive_items WHERE id=:id AND user_id=:uid AND kind=:kind",{':id':key.id,':uid':owner,':kind':kind});
   if(row?.status!=='saved')return null;
+  const spec=archiveSpec(owner,work.mid,kind,kind==='original'?row.mime:'image/png');
   const [config,stored,notice,archive]=await Promise.all([kv.get('private:config'),kv.get('archive:consent:'+owner,{consistent:true}),kv.get('archive:notice:v1:'+owner),kv.get('private:archive',{consistent:true})]);
   const consent=effectiveArchiveConsent(stored,adminIds(config).includes(owner),!!notice);
   if(!archive?.token||!consentValid(consent)||consent.epoch!==row.epoch)return null;
@@ -545,7 +558,7 @@ export async function memberStudio(input,ctx){
     unknown=true;
    }
    if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
-   if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,draft.sources[0].mid,'original',s.mime,s.fileId);}catch{}
+   if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,mid,'original',s.mime,s.fileId);}catch{}
   }
   if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:86400});
   if(started||unknown){try{if(!multi)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}

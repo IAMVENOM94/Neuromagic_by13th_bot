@@ -321,7 +321,7 @@ test('native file picker appends each new selection and keeps earlier files on i
  assert.equal(merge([a,b,a,b,a],[b],1000,2000),null);assert.equal(merge([a],[b],1000,200),null);assert.equal(merge([a],[{...b,type:'text/plain'}],1000,2000),null);
  assert.match(js,/studioFiles=merged/);assert.match(js,/x.quote.count!==count/);assert.match(js,/expectedCount!==studioQuoteData.count/);
  const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');const batch=worker.slice(worker.indexOf('export async function startBatch'),worker.indexOf('export async function fail'));
- assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map(item=>queueArchive'));assert.match(batch,/Promise.all\(children.map/);
+ assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map((item,i)=>queueArchive'));assert.match(batch,/Promise.all\(children.map/);
  assert.match(worker,/PNG_DELIVERY_UNCONFIRMED/);
 });
 
@@ -346,4 +346,14 @@ test('private fullscreen gallery uses current filtered items and invalidates sta
  assert.ok(js.includes("loadPrivatePreview({action:'member_preview',mid:w.mid},image,current)"));assert.ok(js.includes('downloadGalleryOriginal(w,download,seq,status,current)'));
  assert.ok(js.includes('closeGalleryViewer();memberGallerySeq++'));assert.ok(js.includes("dialog.addEventListener('close'"));
  assert.ok(css.includes('#gallery-viewer-image img'));assert.ok(css.includes('object-fit:contain'));
+});
+
+
+test('comparison reads only owned archived originals or exact previous versions and pairs new uploads by job ID',()=>{
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
+ const route=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('async function smallImage'));
+ assert.ok(route.includes('input.compare===true'));assert.ok(route.includes('work.parentMid'));assert.ok(route.includes("archivedPreview(id,work,'original')"));assert.doesNotMatch(route,/input\.fileId|input\.parentMid/);
+ assert.ok(data.includes("kind=:kind"));assert.ok(data.includes("consent.epoch!==row.epoch"));assert.ok(data.includes("queueArchive(id,mid,'original',s.mime,s.fileId)"));
+ assert.ok(worker.includes("queueArchive(id,children[i],'original',item.mime,item.fileId)"));
+ assert.ok(js.includes("compare:true"));assert.ok(js.includes('galleryCompareSeq'));assert.ok(js.includes('ctx.clip()'));assert.ok(js.includes("$('gallery-compare-range').oninput=drawGalleryCompare"));
 });

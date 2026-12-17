@@ -123,7 +123,7 @@ export async function startBatch(id,s,panelId){
  // Every item gets its own watchdog. None of these ancillary calls can block
  // dispatch of another paid generation. Never retry an ambiguous enqueue.
  await Promise.allSettled(children.map((mid,i)=>tasks.enqueue('watchGeneration',{id,mid},{delay:300+i*5})));
- await Promise.allSettled(items.map(item=>queueArchive(id,item.mid,'original',item.mime,item.fileId)));
+ await Promise.allSettled(items.map((item,i)=>queueArchive(id,children[i],'original',item.mime,item.fileId)));
  return {ok:true,count:children.length,unknown};
 }
 export async function fail(id,mid,code,evidence){

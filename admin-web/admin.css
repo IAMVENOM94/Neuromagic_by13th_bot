@@ -181,3 +181,12 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 .gallery-viewer-nav button,#gallery-viewer-actions button{margin:0;font-size:13px;min-height:44px;padding:8px}
 #gallery-viewer-status{margin:0;overflow-wrap:anywhere;flex-shrink:0}
 #gallery-viewer-status:empty{display:none}
+
+#gallery-compare-panel{display:flex;flex-direction:column;min-height:0;gap:4px;flex:0 1 auto}
+#gallery-compare-panel:has(#gallery-compare-controls:not([hidden])){flex:1 1 0;min-height:150px}
+#gallery-compare-status{margin:0;flex-shrink:0}
+#gallery-compare-controls{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0}
+.gallery-compare-labels{display:flex;justify-content:space-between;font-size:12px;color:var(--gold);gap:8px}
+#gallery-compare-canvas{display:block;width:100%;flex:1;min-height:0;object-fit:contain;background:#0a0910;border-radius:12px}
+#gallery-compare-range{padding:0;min-height:32px;accent-color:var(--gold)}
+#gallery-compare-toggle{margin:0;min-height:40px;padding:7px;flex-shrink:0}
