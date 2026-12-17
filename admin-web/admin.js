@@ -904,7 +904,7 @@ const memberMode=new URLSearchParams(location.search).get('view')==='profile';
 let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGalleryObserver=null,memberPreviewQueue=[],memberPreviewActive=false,memberVersionFilter=null;
 const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
- if(name!=='works'){closeGalleryViewer();clearPackContents();}else if(!packBusy)loadStickerPacks();
+ if(name!=='works'){closeGalleryViewer();clearPackContents();closeStickerAnimationBrief();}else if(!packBusy)loadStickerPacks();
  if(name==='catalog'&&memberData)renderStyleCatalog();
  if(name==='more'&&memberData&&!memberBusy)loadMemberPreferences();
  if(name==='wallet'&&memberData&&!memberBusy){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}
@@ -1081,7 +1081,7 @@ function galleryStickerButtons(w,seq,status,valid){
   const button=el('button',galleryDownloadLabel(format),'secondary sticker-export');button.type='button';
   button.onclick=()=>downloadGalleryOriginal(w,button,seq,status,valid,format);return button;
  });
- const add=el('button','＋ В стикерпак','secondary sticker-export');add.type='button';add.onclick=()=>{if(valid()&&!memberBusy&&!galleryDownloadBusy&&!packBusy){closeGalleryViewer();openPackForm(w);}};return [...buttons,add];
+ const add=el('button','＋ В стикерпак','secondary sticker-export');add.type='button';add.onclick=()=>{if(valid()&&!memberBusy&&!galleryDownloadBusy&&!packBusy){closeGalleryViewer();openPackForm(w);}};const animate=el('button','✦ Оживить','secondary sticker-export');animate.type='button';animate.onclick=()=>{if(valid()&&!memberBusy&&!galleryDownloadBusy&&!packBusy){closeGalleryViewer();openStickerAnimationBrief(w);}};return [...buttons,add,animate];
 }
 let galleryViewer=null,galleryViewerSeq=0,galleryViewerTouch=null;
 function closeGalleryViewer(){
@@ -1864,7 +1864,7 @@ function initMember(){
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
  $('member-chat-profile').onclick=()=>memberSend({action:'member_menu',menu:'profile'},true);
- initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();initGalleryFilters();initGalleryViewer();initStickerPacks();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
+ initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();initGalleryFilters();initGalleryViewer();initStickerPacks();initStickerAnimationBrief();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
 // Sticker pack builder: private gallery source, browser resize, server validation,
@@ -2043,6 +2043,52 @@ function initStickerPacks(){
  $('sticker-pack-new').onclick=()=>{if(packBusy||memberBusy)return;packTargetName='';$('sticker-pack-select').value='';$('sticker-pack-title-wrap').hidden=false;$('sticker-pack-form').hidden=false;renderPackSelection();};
 }
 
+
+
+// Prepare a creative brief without pretending a video provider is connected.
+let animationBriefWork=null,animationBriefSeq=0;
+function stickerAnimationBrief(mode,description){
+ if(!['auto','custom'].includes(mode))throw Error('ANIMATION_MODE');
+ const custom=typeof description==='string'?description.trim():'';
+ if(mode==='custom'&&(!custom||custom.length>500))throw Error('ANIMATION_BRIEF');
+ return ['Оживи содержимое исходного стикера, а не картинку целиком.',mode==='auto'?'Самостоятельно выбери естественные движения персонажа, мимику и отдельные эффекты с учётом сюжета.':custom,'Сохрани узнаваемость лица, пропорции, оригинальный художественный стиль, надписи без изменения букв, обводку и прозрачный фон. Неподвижные элементы не деформируй. Без перемещения всей картинки, без изменения кадрирования. Плавный зацикленный результат.'].join('\n');
+}
+function resetStickerAnimationBrief(){
+ animationBriefSeq++;animationBriefWork=null;$('animation-brief-preview').replaceChildren();$('animation-brief-text').value='';$('animation-brief-output').value='';$('animation-brief-output-wrap').hidden=true;$('animation-brief-status').textContent='';
+}
+function closeStickerAnimationBrief(){
+ const dialog=$('animation-brief-dialog');if(dialog.open)dialog.close();resetStickerAnimationBrief();
+}
+function updateStickerAnimationBrief(){
+ const mode=$('animation-brief-mode').value;
+ $('animation-brief-custom').hidden=mode!=='custom';$('animation-brief-prepare').disabled=!animationBriefWork||(mode==='custom'&&!$('animation-brief-text').value.trim());$('animation-brief-output-wrap').hidden=true;$('animation-brief-output').value='';
+}
+function openStickerAnimationBrief(work){
+ if(work.kind!=='sticker'||memberBusy||packBusy||galleryDownloadBusy)return;
+ const dialog=$('animation-brief-dialog');
+ if(typeof dialog.showModal!=='function'){$('member-gallery-status').textContent='Редактор анимации недоступен в этом WebView.';return;}
+ resetStickerAnimationBrief();try{dialog.showModal();}catch{return;}
+ animationBriefWork=work;const seq=animationBriefSeq;
+ $('animation-brief-mode').value='auto';updateStickerAnimationBrief();
+ loadPrivatePreview({action:'member_preview',mid:work.mid,original:true},$('animation-brief-preview'),()=>dialog.open&&seq===animationBriefSeq);
+}
+function initStickerAnimationBrief(){
+ const dialog=$('animation-brief-dialog');
+ $('animation-brief-close').onclick=closeStickerAnimationBrief;
+ dialog.addEventListener('close',()=>{if(!dialog.open&&animationBriefWork)resetStickerAnimationBrief();});
+ $('animation-brief-mode').onchange=updateStickerAnimationBrief;
+ $('animation-brief-text').oninput=updateStickerAnimationBrief;
+ $('animation-brief-prepare').onclick=()=>{
+  if(!animationBriefWork)return;
+  try{$('animation-brief-output').value=stickerAnimationBrief($('animation-brief-mode').value,$('animation-brief-text').value);$('animation-brief-output-wrap').hidden=false;$('animation-brief-status').textContent='Запрос подготовлен. Генерация видео пока не подключена; кредиты не списаны.';}
+  catch{$('animation-brief-status').textContent='Опиши движение до 500 символов.';}
+ };
+ $('animation-brief-copy').onclick=async()=>{
+  const output=$('animation-brief-output');if(!output.value)return;const seq=animationBriefSeq;
+  try{await navigator.clipboard.writeText(output.value);if(seq===animationBriefSeq)$('animation-brief-status').textContent='Запрос скопирован.';}
+  catch{if(seq===animationBriefSeq){output.focus();output.select();$('animation-brief-status').textContent='Скопируй выделенный запрос вручную.';}}
+ };
+}
 
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
 

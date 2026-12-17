@@ -567,8 +567,13 @@ test('stickers support text-only illustration and typography without image input
 
 test('sticker gallery does not expose simulated whole-image motion as AI animation',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
- assert.doesNotMatch(js,/STICKER_MOTIONS|openStickerAnimation|drawStickerMotion|stickerGifFrame/);
+ assert.doesNotMatch(js,/STICKER_MOTIONS|openStickerAnimation\(|drawStickerMotion|stickerGifFrame/);
  assert.doesNotMatch(html,/sticker-animation-preset|id="sticker-animation"/);
  assert.ok(js.includes('function galleryStickerButtons'));
- assert.ok(js.includes("return [...buttons,add]"));
+ assert.ok(js.includes("return [...buttons,add,animate]"));
+ assert.ok(js.includes('openStickerAnimationBrief(w)'));assert.ok(html.includes('id="animation-brief-dialog"'));
+ const pure=js.slice(js.indexOf('function stickerAnimationBrief('),js.indexOf('function resetStickerAnimationBrief('));
+ const brief=Function(pure+';return stickerAnimationBrief;')();
+ assert.match(brief('auto',''),/Самостоятельно выбери/);assert.match(brief('custom','Моргает'),/Моргает/);assert.throws(()=>brief('custom',''));
+ assert.match(html,/Реальная AI-анимация ещё не подключена/);
 });
