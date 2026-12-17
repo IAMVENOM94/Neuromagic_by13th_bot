@@ -154,3 +154,16 @@ export function stickerPackName(session,bot){
 export function stickerPackRows(raw){
  return (Array.isArray(raw)?raw:[]).filter(p=>p&&typeof p.name==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(p.name)&&typeof p.title==='string'&&p.title.length<=64&&['pending','ready'].includes(p.status)).slice(0,STICKER_PACK_LIMIT);
 }
+
+export function stickerApiResult(value){
+ return value&&typeof value==='object'&&Object.hasOwn(value,'result')?value.result:value;
+}
+export function stickerSetCount(value,name){
+ const set=stickerApiResult(value);
+ if(set?.name!==name||!Array.isArray(set.stickers)||set.stickers.length>120)throw Error('PACK_UNCONFIRMED');
+ return set.stickers.length;
+}
+export function stickerSetContains(value,file){
+ const set=stickerApiResult(value);
+ return Array.isArray(set?.stickers)&&set.stickers.some(s=>(typeof file?.file_unique_id==='string'&&file.file_unique_id&&s.file_unique_id===file.file_unique_id)||(typeof file?.file_id==='string'&&file.file_id&&s.file_id===file.file_id));
+}

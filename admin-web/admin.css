@@ -196,3 +196,5 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 .sticker-export{font-size:12px!important;min-height:40px!important;padding:6px!important;margin:0!important;line-height:1.2;overflow-wrap:anywhere}
 
 #sticker-pack-panel{scroll-margin:12px}#sticker-pack-panel h2{margin-top:0}.pack-list-item{padding:10px}.pack-list-item strong{display:block;overflow-wrap:anywhere}#sticker-pack-form{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}#sticker-pack-form label{display:block;margin:7px 0 3px;color:var(--muted);font-size:13px}
+
+.pack-selected-row,.pack-choice{display:flex!important;align-items:center;gap:8px;justify-content:space-between;padding:6px 0}.pack-selected-row button{width:auto;min-width:76px;margin:0;padding:6px}.pack-choice{justify-content:flex-start!important}.pack-choice input{width:20px!important;height:20px!important;flex-shrink:0;margin:0!important}#sticker-pack-choices{max-height:250px;overflow:auto}#sticker-pack-form details{padding:8px 0}#sticker-pack-form summary{cursor:pointer;color:var(--gold)}

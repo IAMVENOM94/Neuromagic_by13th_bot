@@ -463,3 +463,19 @@ test('flat exterior is repaired without erasing enclosed white details, unsuitab
  assert.equal(repairStickerBackground(png([255,255,255],false),'white'),null);
  assert.equal(repairStickerBackground(png([120,120,120]),'white'),null);
 });
+
+
+import {stickerApiResult,stickerSetCount,stickerSetContains} from './tgcloud/lib/nativeAdminModel.js';
+test('pack selection accumulates distinct works and publishes sequentially into the same set',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ const fn=js.slice(js.indexOf('function mergePackWorks('),js.indexOf('function packLink('));
+ const merge=Function('const PACK_SELECTION_LIMIT=10;'+fn+';return mergePackWorks;')();
+ const a={mid:'a'},b={mid:'b'};assert.deepEqual(merge(merge([],a),b),[a,b]);assert.deepEqual(merge([a,b],a),[a,b]);
+ const ten=Array.from({length:10},(_,i)=>({mid:String(i)}));assert.equal(merge(ten,a),ten);
+ assert.ok(js.includes('for(const [index,work] of selected.entries())'));assert.ok(js.includes('name=x.name;packTargetName=name'));
+ assert.ok(js.includes('packWorks=packWorks.filter(v=>v.mid!==work.mid)'));
+ const set={name:'test',stickers:[{file_unique_id:'u1'},{file_id:'f2'}]};
+ assert.equal(stickerApiResult({result:true}),true);assert.equal(stickerSetCount({result:set},'test'),2);assert.throws(()=>stickerSetCount(set,'wrong'));
+ assert.equal(stickerSetContains(set,{file_unique_id:'u1'}),true);assert.equal(stickerSetContains(set,{file_id:'f2'}),true);assert.equal(stickerSetContains(set,{file_id:'other'}),false);
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');assert.ok(data.includes('count<=before&&!duplicate'));assert.ok(data.includes('stickerApiResult(ok)!==true'));
+});

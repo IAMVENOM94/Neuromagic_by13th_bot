@@ -391,7 +391,7 @@ async function studioDraft(id,session){
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
 import {stickerSettings} from './photoFlow.js';
 import {stickerPngTransparency} from './generationDiagnostics.js';
-import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows} from './nativeAdminModel.js';
+import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
  if(!['ready','custom','retouch','editor','personal','sticker'].includes(mode))throw studioError('Выбери инструмент.');
@@ -621,9 +621,9 @@ export async function memberStickerPack(input,ctx){
   let packs=stickerPackRows(await kv.get(packKey(id),{consistent:true}));
   if(action==='member_pack_check'){
    const p=packs.find(v=>v.name===input.name);if(!p)throw packError('Набор не найден.');
-   try{const x=await api.getStickerSet({name:p.name});if(x?.name!==p.name||!Array.isArray(x.stickers)||x.title!==p.title&&p.status==='pending')throw Error('PACK_UNCONFIRMED');
-    packs=packs.map(v=>v.name===p.name?{...v,title:typeof x.title==='string'?x.title.slice(0,64):v.title,status:'ready'}:v);
-    await kv.set(packKey(id),packs);return {packs,count:x.stickers.length};
+   try{const x=stickerApiResult(await api.getStickerSet({name:p.name}));const count=stickerSetCount(x,p.name);if(x.title!==p.title&&p.status==='pending')throw Error('PACK_UNCONFIRMED');
+    packs=packs.map(v=>v.name===p.name?{...v,title:typeof x.title==='string'?x.title.slice(0,64):v.title,status:'ready',count}:v);
+    await kv.set(packKey(id),packs);return {packs,count};
    }catch{throw packError('Telegram пока не подтвердил набор. Проверь позже.','PACK_UNKNOWN');}
   }
   if(action==='member_pack_prepare'){
@@ -663,23 +663,27 @@ export async function memberStickerPack(input,ctx){
   if(name){if(!packs.some(p=>p.name===name&&p.status==='ready'))throw packError('Набор недоступен.');}
   else{
    if(packs.length>=STICKER_PACK_LIMIT)throw packError('Лимит наборов.');
-   const me=await api.getMe();name=stickerPackName(draft.session,me?.username);
+   const me=stickerApiResult(await api.getMe());name=stickerPackName(draft.session,me?.username);
    if(packs.some(p=>p.name===name))throw packError('Этот набор уже зарегистрирован.');
   }
-  const uploaded=await api.uploadStickerFile({user_id:id,sticker:new InputFile(bytes,'sticker.png',{type:'image/png'}),sticker_format:'static'});
+  const uploaded=stickerApiResult(await api.uploadStickerFile({user_id:id,sticker:new InputFile(bytes,'sticker.png',{type:'image/png'}),sticker_format:'static'}));
   if(typeof uploaded?.file_id!=='string'||!uploaded.file_id)throw packError('Telegram не подтвердил загрузку PNG.');
   const sticker={sticker:uploaded.file_id,format:'static',emoji_list:[draft.emoji]};
+  let before=0;
+  if(draft.name){const set=await api.getStickerSet({name});before=stickerSetCount(set,name);if(stickerSetContains(set,uploaded)){const result={ok:true,duplicate:true,name,title:draft.title,count:before};await kv.set(packOpKey(id,draft.session),result,{ttl:86400});try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':params[':session']});await cache.delete(packDraftKey(id));}catch{}return result;}if(before>=120)throw packError('В наборе уже 120 стикеров.');}
   // Persist the uncertain state BEFORE issuing the one external mutation.
-  const pending={unknown:true,name,title:draft.title};
+  const pending={unknown:true,name,title:draft.title,before};
   await kv.set(packOpKey(id,draft.session),pending,{ttl:86400});
   if(!draft.name){packs=[{name,title:draft.title,status:'pending'},...packs];await kv.set(packKey(id),packs);}
   try{
    const ok=draft.name?await api.addStickerToSet({user_id:id,name,sticker}):await api.createNewStickerSet({user_id:id,name,title:draft.title,stickers:[sticker],sticker_type:'regular'});
-   if(ok!==true)throw Error('PACK_UNKNOWN');
-   if(!draft.name){packs=packs.map(p=>p.name===name?{...p,status:'ready'}:p);await kv.set(packKey(id),packs);}
-   const result={ok:true,name,title:draft.title};await kv.set(packOpKey(id,draft.session),result,{ttl:86400});
+   if(stickerApiResult(ok)!==true)throw Error('PACK_UNKNOWN');
+   const after=await api.getStickerSet({name}),count=stickerSetCount(after,name),duplicate=count===before&&stickerSetContains(after,uploaded);
+   if(count<=before&&!duplicate)throw Error('PACK_NO_CHANGE');
+   packs=packs.map(p=>p.name===name?{...p,status:'ready',count}:p);await kv.set(packKey(id),packs);
+   const result={ok:true,name,title:draft.title,count,duplicate};await kv.set(packOpKey(id,draft.session),result,{ttl:86400});
    return result;
-  }catch{return pending;}
+  }catch(e){const code=e?.message==='PACK_NO_CHANGE'?'PACK_NO_CHANGE':'PACK_UNKNOWN';const result={...pending,code};try{await kv.set(packOpKey(id,draft.session),result,{ttl:86400});}catch{}return result;}
   finally{try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':params[':session']});await cache.delete(packDraftKey(id));}catch{}}
  });
 }
