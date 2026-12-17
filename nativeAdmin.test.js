@@ -616,3 +616,19 @@ test('phrase batches independently validate 2–5 stickers and dispatch text-onl
  const done=completeAccount(null,'text_a',{fileId:'result',kind:'sticker',phrase:'Мяу мяу',style:'custom',at:10});
  assert.equal(memberHistory(done)[0].phrase,'Мяу мяу');
 });
+
+
+import {stickerPhotoBatch} from './tgcloud/lib/photoFlow.js';
+test('photo sticker batches keep each photo paired with its own phrase',()=>{
+ const base={look:'comic',outline:'white',composition:'illustration',phrase:''};
+ const photos=Array.from({length:5},(_,i)=>({mid:String(i+1),fileId:'file-'+i,mime:'image/jpeg'}));
+ const phrases=['Один','Два','Три','Четыре','Пять'];
+ const items=stickerPhotoBatch(base,photos,phrases);
+ assert.deepEqual(items.map(v=>[v.fileId,v.sticker.phrase]),photos.map((v,i)=>[v.fileId,phrases[i]]));
+ assert.match(stickerPrompt(items[3].sticker,[],true),/Четыре/);assert.doesNotMatch(stickerPrompt(items[3].sticker,[],true),/Один/);
+ for(const invalid of [phrases.slice(1),[...phrases.slice(0,4),''],[...phrases.slice(0,4),'Один']])assert.throws(()=>stickerPhotoBatch(base,photos,invalid));
+ assert.throws(()=>stickerPhotoBatch({...base,composition:'text'},photos,phrases));
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.ok(gen.includes('stickerPhotoBatch(s.sticker,s.batchItems,s.stickerPhotoPhrases)'));assert.ok(gen.includes('sticker:item.sticker||s.sticker'));
+ assert.ok(data.includes('if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase)'));assert.ok(js.includes('studioPhotoPhraseMap.delete(file)'));assert.ok(js.includes('stickerPhotoPhrases:photoPhrases'));
+});

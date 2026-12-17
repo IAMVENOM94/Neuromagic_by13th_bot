@@ -482,6 +482,10 @@ export async function memberStudio(input,ctx){
    if(input.mode!=='sticker'||!Array.isArray(input.sources)||input.sources.length!==0)throw studioError('Пакет фраз создаётся без фотографий.');
    try{const rows=stickerPhraseBatch(input.sticker,input.stickerPhrases);sources=rows.map(v=>({kind:'text',phrase:v.phrase}));input={...input,sticker:rows[0]};}catch{throw studioError('Введи 2–5 разных непустых фраз, до 80 символов каждая.');}
   }
+  if(input.stickerPhotoPhrases!==undefined){
+   if(input.mode!=='sticker'||input.stickerPhrases!==undefined||input.sticker?.composition==='text'||sources.length<2||!sources.every(v=>v.kind==='upload')||!Array.isArray(input.stickerPhotoPhrases)||input.stickerPhotoPhrases.length!==sources.length)throw studioError('Нужно 2–5 фотографий с отдельными фразами.');
+   try{const rows=stickerPhraseBatch(input.sticker,input.stickerPhotoPhrases);sources=sources.map((v,i)=>({...v,phrase:rows[i].phrase}));input={...input,sticker:rows[0]};}catch{throw studioError('Для каждого фото введи отдельную непустую фразу до 80 символов.');}
+  }
   const settings=await studioSettingsFromInput(id,input,definitions);
   if(settings.mode==='sticker'){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
@@ -550,7 +554,9 @@ export async function memberStudio(input,ctx){
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
   if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
   const phraseBatch=draft.settings.mode==='sticker'&&draft.sources.length>1&&draft.sources.every(v=>v.kind==='text');
-  if(phraseBatch){try{stickerPhraseBatch(draft.settings.sticker,draft.sources.map(v=>v.phrase));}catch{throw studioError('Пакет фраз повреждён. Подготовь заново.');}}
+  const paired=draft.settings.mode==='sticker'&&draft.sources.some(v=>v.kind==='upload'&&v.phrase!==undefined);
+  if(paired&&(!draft.sources.every(v=>v.kind==='upload')||draft.settings.sticker.composition==='text'))throw studioError('Пакет фото повреждён. Подготовь заново.');
+  if(phraseBatch||paired){try{stickerPhraseBatch(draft.settings.sticker,draft.sources.map(v=>v.phrase));}catch{throw studioError('Пакет фраз повреждён. Подготовь заново.');}}
   if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&(draft.sources.length===1||phraseBatch))))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
@@ -563,7 +569,7 @@ export async function memberStudio(input,ctx){
   const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
   const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
   if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase);
-  else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));}
+  else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase);}
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
   await kv.set(key,{mid,status:'pending',count:draft.sources.length},{ttl:86400});

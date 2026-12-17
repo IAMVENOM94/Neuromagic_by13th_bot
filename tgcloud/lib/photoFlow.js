@@ -149,6 +149,13 @@ export function stickerPhraseBatch(base,phrases){
  if(new Set(rows.map(s=>s.phrase)).size!==rows.length)throw Error('STICKER_BATCH_DUPLICATE');
  return rows;
 }
+// Pair normalized sticker settings with each validated photo in the original slot order.
+export function stickerPhotoBatch(base,photos,phrases){
+ const items=batchItems(photos);
+ if(!items||base?.composition==='text'||!Array.isArray(phrases)||phrases.length!==items.length)throw Error('STICKER_PHOTO_BATCH_INVALID');
+ const settings=stickerPhraseBatch(base,phrases);
+ return items.map((item,i)=>({...item,sticker:settings[i]}));
+}
 export function stickerPrompt(settings,details,reference=true){
  const s=stickerSettings(settings);
  if(!reference&&!s.phrase&&!s.customStylePrompt&&!normalizeDraft({details}).details.length)throw Error('STICKER_EMPTY_BRIEF');

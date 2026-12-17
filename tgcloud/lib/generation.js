@@ -1,4 +1,4 @@
-import {batchItems,validBatchId,stickerPhraseBatch} from './photoFlow.js';
+import {batchItems,validBatchId,stickerPhraseBatch,stickerPhotoBatch} from './photoFlow.js';
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
 import {qualityReviewGate} from './generationMetrics.js';
@@ -78,8 +78,11 @@ export async function unlock(id,mid){
 export async function startBatch(id,s,panelId){
  const parent=String(s.messageId);let items;
  if(s.stickerPhrases!==undefined){
-  if(s.mode!=='sticker'||s.textOnly!==true||s.fileId||s.batchItems||s.studioUploads)return {ok:false,reason:'invalid_batch'};
+  if(s.mode!=='sticker'||s.textOnly!==true||s.fileId||s.batchItems||s.studioUploads||s.stickerPhotoPhrases!==undefined)return {ok:false,reason:'invalid_batch'};
   try{items=stickerPhraseBatch(s.sticker,s.stickerPhrases).map(sticker=>({textOnly:true,sticker}));}catch{return {ok:false,reason:'invalid_batch'};}
+ }else if(s.stickerPhotoPhrases!==undefined){
+  if(s.mode!=='sticker'||s.textOnly===true)return {ok:false,reason:'invalid_batch'};
+  try{items=stickerPhotoBatch(s.sticker,s.batchItems,s.stickerPhotoPhrases);}catch{return {ok:false,reason:'invalid_batch'};}
  }else items=batchItems(s.batchItems);
  if(!items||!validBatchId(parent)||!Object.hasOwn(withStyleSnapshot(styles,s.style,s.styleSpec),s.style))return {ok:false,reason:'invalid_batch'};
  const children=batchChildIds(parent,items.length),lock='busy:'+id;
@@ -87,7 +90,7 @@ export async function startBatch(id,s,panelId){
  let ready=false,created=false;
  try{
   if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
-  await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now(),...(s.stickerPhrases?{kind:'sticker'}:{})},{ttl:86400});created=true;
+  await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now(),...(s.mode==='sticker'?{kind:'sticker'}:{})},{ttl:86400});created=true;
   const pricing=stylePrice(s.style,withStyleSnapshot(styles,s.style,s.styleSpec));
   const reservation=await reserveBatchGeneration(id,children,pricing.price,pricing.exclusive,s.priceQuote?.charged);
   if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
@@ -96,7 +99,7 @@ export async function startBatch(id,s,panelId){
   for(const mid of children)await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
   if(panelId)await cache.set(progressKey(id,parent),panelId,{ttl:86400});
   if(String(await cache.get(lock))!==parent||await kv.get(resetKey(id,parent),{consistent:true}))throw Error('BATCH_CANCELLED');
-  await kv.set(batchRunKey(id,parent),{children,ready:true,createdAt:Date.now(),...(s.stickerPhrases?{kind:'sticker'}:{})},{ttl:86400});
+  await kv.set(batchRunKey(id,parent),{children,ready:true,createdAt:Date.now(),...(s.mode==='sticker'?{kind:'sticker'}:{})},{ttl:86400});
   ready=true;
  }catch{
   // No enqueue has occurred yet. Only still-reserved jobs can be restored.
