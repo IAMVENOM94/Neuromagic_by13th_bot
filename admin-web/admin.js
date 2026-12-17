@@ -1123,12 +1123,13 @@ function renderGalleryViewer(){
  status.textContent='';actions.replaceChildren();image.replaceChildren();
  const cached=Array.from($('member-works').querySelectorAll('.portrait-preview')).find(p=>p.dataset.mid===w.mid)?.querySelector('img');
  if(cached?.complete&&cached.naturalWidth){const img=el('img','');img.alt=w.title;img.src=cached.src;image.append(img);}
- else if(['sticker','logo'].includes(w.kind))loadPrivatePreview({action:'member_preview',mid:w.mid,original:true},image,current);
+ else if(['sticker','logo','sticker_animation'].includes(w.kind))loadPrivatePreview({action:'member_preview',mid:w.mid,original:true},image,current);
  else loadPrivatePreview({action:'member_preview',mid:w.mid},image,current);
  const download=el('button','Скачать PNG');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq,status,current);
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
  const edit=el('button','Доработать','secondary');edit.type='button';edit.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();studioUseWork(w);};
  actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
+ if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.onclick=()=>{if(current()){closeGalleryViewer();openAnimationResult(w);}};actions.prepend(play);}
  const compare=$('gallery-compare-toggle');compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
 }
 let galleryCompareSeq=0,galleryCompareActive=false,galleryCompareImages=null;
@@ -1233,7 +1234,7 @@ function renderMemberGallery(){
  for(const w of items){
   const root=w.rootMid||w.mid,count=groups.get(root)?.length||1;
   const card=el('article','','member-portrait user'),preview=el('div','','portrait-preview');
-  preview.dataset.mid=w.mid;if(['sticker','logo'].includes(w.kind))preview.classList.add('sticker-preview');preview.append(el('span','✦','portrait-placeholder'));
+  preview.dataset.mid=w.mid;if(['sticker','logo','sticker_animation'].includes(w.kind))preview.classList.add('sticker-preview');preview.append(el('span','✦','portrait-placeholder'));
   preview.onclick=e=>{if(e.target.closest('button'))return;openGalleryViewer(items,w.mid,seq);};
   const view=el('button','На весь экран','secondary portrait-view');view.type='button';view.onclick=()=>openGalleryViewer(items,w.mid,seq);
   card.append(preview);const body=el('div','','portrait-body');
@@ -1246,6 +1247,7 @@ function renderMemberGallery(){
   const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
   const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);body.append(download);
   if(w.kind==='sticker')body.append(...galleryStickerButtons(w,seq,$('member-gallery-status'),()=>card.isConnected));
+  if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.type='button';play.onclick=()=>openAnimationResult(w);body.append(play);}
   const b=el('button','Получить в чате','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
   const edit=el('button','Доработать','secondary portrait-refine');edit.type='button';edit.onclick=()=>studioUseWork(w);body.append(edit);
   card.append(body);$('member-works').append(card);
@@ -2045,51 +2047,80 @@ function initStickerPacks(){
 
 
 
-// Prepare a creative brief without pretending a video provider is connected.
-let animationBriefWork=null,animationBriefSeq=0;
-function stickerAnimationBrief(mode,description){
- if(!['auto','custom'].includes(mode))throw Error('ANIMATION_MODE');
- const custom=typeof description==='string'?description.trim():'';
- if(mode==='custom'&&(!custom||custom.length>500))throw Error('ANIMATION_BRIEF');
- return ['Оживи содержимое исходного стикера, а не картинку целиком.',mode==='auto'?'Самостоятельно выбери естественные движения персонажа, мимику и отдельные эффекты с учётом сюжета.':custom,'Сохрани узнаваемость лица, пропорции, оригинальный художественный стиль, надписи без изменения букв, обводку и прозрачный фон. Неподвижные элементы не деформируй. Без перемещения всей картинки, без изменения кадрирования. Плавный зацикленный результат.'].join('\n');
-}
+
+// AI frame-sheet jobs use the same confirmed quote and durable launch as studio.
+let animationBriefWork=null,animationBriefSeq=0,animationQuote=null,animationSession=null,animationBusy=false,animationTimer=null;
 function resetStickerAnimationBrief(){
- animationBriefSeq++;animationBriefWork=null;$('animation-brief-preview').replaceChildren();$('animation-brief-text').value='';$('animation-brief-output').value='';$('animation-brief-output-wrap').hidden=true;$('animation-brief-status').textContent='';
+ animationBriefSeq++;clearInterval(animationTimer);animationTimer=null;animationBriefWork=null;animationQuote=null;animationSession=null;
+ $('animation-brief-preview').replaceChildren();$('animation-brief-text').value='';$('animation-brief-status').textContent='';$('animation-brief-form').hidden=false;$('animation-brief-playback').hidden=true;$('animation-brief-start').hidden=true;
 }
 function closeStickerAnimationBrief(){
- const dialog=$('animation-brief-dialog');if(dialog.open)dialog.close();resetStickerAnimationBrief();
+ if(animationBusy)return;const dialog=$('animation-brief-dialog');if(dialog.open)dialog.close();resetStickerAnimationBrief();
 }
 function updateStickerAnimationBrief(){
- const mode=$('animation-brief-mode').value;
- $('animation-brief-custom').hidden=mode!=='custom';$('animation-brief-prepare').disabled=!animationBriefWork||(mode==='custom'&&!$('animation-brief-text').value.trim());$('animation-brief-output-wrap').hidden=true;$('animation-brief-output').value='';
+ const mode=$('animation-brief-mode').value;animationQuote=null;animationSession=null;
+ $('animation-brief-custom').hidden=mode!=='custom';$('animation-brief-prepare').disabled=!animationBriefWork||(mode==='custom'&&!$('animation-brief-text').value.trim());$('animation-brief-start').hidden=true;$('animation-brief-status').textContent='';
 }
 function openStickerAnimationBrief(work){
  if(work.kind!=='sticker'||memberBusy||packBusy||galleryDownloadBusy)return;
- const dialog=$('animation-brief-dialog');
- if(typeof dialog.showModal!=='function'){$('member-gallery-status').textContent='Редактор анимации недоступен в этом WebView.';return;}
+ const dialog=$('animation-brief-dialog');if(typeof dialog.showModal!=='function')return;
  resetStickerAnimationBrief();try{dialog.showModal();}catch{return;}
- animationBriefWork=work;const seq=animationBriefSeq;
- $('animation-brief-mode').value='auto';updateStickerAnimationBrief();
+ animationBriefWork=work;const seq=animationBriefSeq;$('animation-brief-mode').value='auto';updateStickerAnimationBrief();
  loadPrivatePreview({action:'member_preview',mid:work.mid,original:true},$('animation-brief-preview'),()=>dialog.open&&seq===animationBriefSeq);
+}
+function openAnimationResult(work){
+ if(work.kind!=='sticker_animation'||memberBusy||packBusy)return;
+ const dialog=$('animation-brief-dialog');resetStickerAnimationBrief();try{dialog.showModal();}catch{return;}
+ animationBriefWork=work;const seq=animationBriefSeq,valid=()=>dialog.open&&seq===animationBriefSeq;
+ $('animation-brief-form').hidden=true;$('animation-brief-playback').hidden=false;
+ const target=$('animation-brief-preview');$('animation-brief-status').textContent='Загружаем AI-кадры…';
+ loadPrivatePreview({action:'member_preview',mid:work.mid,original:true},target,valid,()=>{
+  const img=target.querySelector('img');if(!valid())return;
+  if(!img?.naturalWidth||!img.naturalHeight){$('animation-brief-status').textContent='Не удалось загрузить кадры.';return;}
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=320;const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)return;
+  target.replaceChildren(canvas);let frame=0;
+  const draw=()=>{if(!valid()){clearInterval(animationTimer);animationTimer=null;return;}const x=frame%3,y=Math.floor(frame/3),left=Math.floor(x*img.naturalWidth/3),top=Math.floor(y*img.naturalHeight/3),right=Math.floor((x+1)*img.naturalWidth/3),bottom=Math.floor((y+1)*img.naturalHeight/3);ctx.clearRect(0,0,320,320);ctx.drawImage(img,left,top,right-left,bottom-top,0,0,320,320);frame=(frame+1)%9;};
+  draw();animationTimer=setInterval(draw,200);$('animation-brief-status').textContent='9 AI-кадров · цикл 1,8 сек.';
+ },true);
+ $('animation-brief-send').textContent=work.animationAvailable?'Получить GIF в чате':'Получить лист кадров в чате';
+ $('animation-brief-send').onclick=()=>{closeStickerAnimationBrief();memberSend({action:'member_work',mid:work.mid},false);};
+}
+function animationControls(busy){
+ animationBusy=busy;memberBusy=busy;
+ for(const id of ['animation-brief-close','animation-brief-mode','animation-brief-text','animation-brief-prepare','animation-brief-start'])$(id).disabled=busy;
+}
+async function prepareStickerAnimation(){
+ if(!animationBriefWork||animationBusy||memberBusy||!memberData||memberData.active||studioUncertain)return;
+ const work=animationBriefWork,session=personalId(),mode=$('animation-brief-mode').value,description=$('animation-brief-text').value.trim(),status=$('animation-brief-status');
+ if(mode==='custom'&&!description)return;
+ studioInvalidate();animationControls(true);status.textContent='Рассчитываем стоимость…';$('animation-brief-start').hidden=true;
+ try{
+  const x=await studioRpc({action:'member_studio_prepare',session,sources:[{kind:'history',mid:work.mid}],mode:'sticker_animation',details:[],animation:{mode,description}});
+  if(x.session!==session||x.quote?.count!==1)throw Error('Стоимость не подтверждена.');
+  animationQuote=x.quote;animationSession=session;status.textContent=x.quote.affordable?'Стоимость: '+(x.quote.total||0)+' кр. Подтверди запуск.':'Недостаточно кредитов.';
+  $('animation-brief-start').hidden=!x.quote.affordable;
+ }catch(e){status.textContent=e?.message||'Не удалось рассчитать стоимость.';}finally{animationControls(false);}
+}
+async function startStickerAnimation(){
+ if(animationBusy||memberBusy||!animationSession||!animationQuote?.affordable||memberData?.active||studioUncertain)return;
+ const session=animationSession,status=$('animation-brief-status');animationControls(true);status.textContent='Запускаем AI-кадры…';
+ try{
+  const x=await studioRpc({action:'member_studio_start',session,confirmed:true},90000);
+  if(x.started||x.unknown){
+   if(memberData)memberData.active=true;studioLastActive=true;studioUncertain=!!x.unknown;animationControls(false);closeStickerAnimationBrief();memberTab('home');studioStatus(x.unknown?'Запуск анимации не подтверждён. Не повторяй запрос.':'AI-анимация запущена. Результат появится в чате и галерее.');studioPoll(true);return;
+  }
+  if(x.quote){animationQuote=x.quote;status.textContent=x.quote.affordable?'Цена обновилась: '+(x.quote.total||0)+' кр. Подтверди снова.':'Недостаточно кредитов.';$('animation-brief-start').hidden=!x.quote.affordable;}
+  else{status.textContent='Запуск отклонён. Рассчитай стоимость заново.';animationSession=null;$('animation-brief-start').hidden=true;}
+ }catch{studioUncertain=true;studioLastActive=true;status.textContent='Запуск не подтверждён. Не повторяй запрос. Проверь статус и баланс.';$('animation-brief-start').hidden=true;studioPoll(true);}
+ finally{animationControls(false);}
 }
 function initStickerAnimationBrief(){
  const dialog=$('animation-brief-dialog');
- $('animation-brief-close').onclick=closeStickerAnimationBrief;
+ $('animation-brief-close').onclick=closeStickerAnimationBrief;dialog.addEventListener('cancel',e=>{if(animationBusy)e.preventDefault();});
  dialog.addEventListener('close',()=>{if(!dialog.open&&animationBriefWork)resetStickerAnimationBrief();});
- $('animation-brief-mode').onchange=updateStickerAnimationBrief;
- $('animation-brief-text').oninput=updateStickerAnimationBrief;
- $('animation-brief-prepare').onclick=()=>{
-  if(!animationBriefWork)return;
-  try{$('animation-brief-output').value=stickerAnimationBrief($('animation-brief-mode').value,$('animation-brief-text').value);$('animation-brief-output-wrap').hidden=false;$('animation-brief-status').textContent='Запрос подготовлен. Генерация видео пока не подключена; кредиты не списаны.';}
-  catch{$('animation-brief-status').textContent='Опиши движение до 500 символов.';}
- };
- $('animation-brief-copy').onclick=async()=>{
-  const output=$('animation-brief-output');if(!output.value)return;const seq=animationBriefSeq;
-  try{await navigator.clipboard.writeText(output.value);if(seq===animationBriefSeq)$('animation-brief-status').textContent='Запрос скопирован.';}
-  catch{if(seq===animationBriefSeq){output.focus();output.select();$('animation-brief-status').textContent='Скопируй выделенный запрос вручную.';}}
- };
+ $('animation-brief-mode').onchange=updateStickerAnimationBrief;$('animation-brief-text').oninput=updateStickerAnimationBrief;
+ $('animation-brief-prepare').onclick=prepareStickerAnimation;$('animation-brief-start').onclick=startStickerAnimation;
 }
-
 tg?.ready();tg?.expand();if(memberMode)initMember();else load(0);
 
 $('lab-catalog-draft').onchange=labPresetChanged;

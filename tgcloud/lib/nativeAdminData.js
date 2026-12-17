@@ -85,7 +85,7 @@ export async function readMemberCabinet(input,ctx){
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
+ favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),...(w.kind==='sticker_animation'?{animationAvailable:w.animationAvailable===true}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер':w.kind==='sticker_animation'?'Анимация · 9 кадров':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
@@ -167,7 +167,7 @@ export async function memberCabinetAction(input,ctx){
  // Per-user throttle bounds repeated sends, not generation access or balance.
  if(!await cache.add('member:web:send:'+id,'1',{ttl:8}))throw memberError('Недавняя отправка уже обрабатывается. Проверь чат.','MEMBER_SEND_BUSY');
  if(work){
-  await api.sendDocument({chat_id:id,document:work.fileId,caption:'✨ Оригинал из личного кабинета. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+work.mid}],...qualityRows(work.mid)]}});
+  await api.sendDocument({chat_id:id,document:work.kind==='sticker_animation'&&work.animationFileId?work.animationFileId:work.fileId,caption:work.kind==='sticker_animation'?(work.animationFileId?'✨ GIF-анимация из личного кабинета.':'✨ Лист кадров PNG. GIF не был подтверждён.'):'✨ Оригинал из личного кабинета. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+work.mid}],...qualityRows(work.mid)]}});
  }else{
   await api.sendMessage({chat_id:id,text:menu.text+'\nПродолжи в чате с ботом.',reply_markup:{inline_keyboard:[[{text:menu.text,callback_data:menu.callback}]]}});
  }
@@ -389,19 +389,20 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
-import {stickerSettings,logoSettings} from './photoFlow.js';
+import {stickerSettings,logoSettings,stickerAnimationSettings} from './photoFlow.js';
 import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
- if(!['ready','custom','retouch','editor','personal','sticker','logo'].includes(mode))throw studioError('Выбери инструмент.');
+ if(!['ready','custom','retouch','editor','personal','sticker','logo','sticker_animation'].includes(mode))throw studioError('Выбери инструмент.');
  const raw=input.details??[];
  if(!Array.isArray(raw)||raw.length>MAX_DETAILS||raw.some(t=>typeof t!=='string'||!t.trim()||t.length>500))throw studioError('До 7 уточнений по 500 символов.');
- let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null,logo=null;
+ let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null,logo=null,animation=null;
  if(mode==='ready'){
   const choice=catalogChoice(input.style,input.preset,definitions);
   if(!choice||!Object.hasOwn(intensities,input.intensity))throw studioError('Стиль или образ недоступен.');
   style=choice.style;preset=choice.preset;intensity=input.intensity;
  }else if(mode==='sticker'){try{sticker=stickerSettings(input.sticker);}catch{throw studioError('Выбери стиль и обводку. Фраза — до 80 символов, произвольный стиль — до 500 символов.');}}
+ else if(mode==='sticker_animation'){try{animation=stickerAnimationSettings(input.animation);}catch{throw studioError('Опиши движение до 500 символов.');}}
  else if(mode==='logo'){try{logo=logoSettings(input.logo);}catch{throw studioError('Проверь название, стиль, палитру и параметры логотипа.');}}
  else if(mode==='retouch'){details=normalizeDetails([RETOUCH_BRIEF,...details]);}
  else if(mode==='editor'){
@@ -415,7 +416,7 @@ async function studioSettingsFromInput(id,input,definitions){
  }
  if((mode==='custom'||mode==='editor')&&!details.length)throw studioError('Опиши желаемые изменения.');
  if((mode==='retouch'||mode==='personal')&&raw.length>=MAX_DETAILS)throw studioError('Слишком много дополнительных уточнений.');
- return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{}),...(sticker?{sticker}:{}),...(logo?{logo}:{})};
+ return {style,preset,intensity,details,mode:mode==='personal'?'custom':mode,refinement:false,...(editor?{editorTool:editor}:{}),...(personal?{personalStyleName:personal.name}:{}),...(sticker?{sticker}:{}),...(logo?{logo}:{}),...(animation?{animation}:{})};
 }
 async function studioCurrentQuote(id,admin,p,s,count,definitions){
  const pricing=stylePrice(s.style,definitions),a=await account(id),wallet=await db.get(BALANCE_SQL,{':uid':id});
@@ -475,10 +476,11 @@ export async function memberStudio(input,ctx){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
    if(sources[0].kind==='text'&&!settings.sticker.phrase&&!settings.sticker.customStylePrompt&&!settings.details.length)throw studioError('Опиши стикер или введи фразу.');
   }
+  if(settings.mode==='sticker_animation'&&(sources.length!==1||sources[0].kind!=='history'))throw studioError('Выбери один готовый стикер из галереи.');
   if(sources.some(v=>v.kind==='history')){
    const raw=await kv.get('account:v1:'+id,{consistent:true});
    const work=memberWork(raw,sources[0].mid);
-   if(!work)throw studioError('Работа не найдена.');
+   if(!work||settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа не найдена или не является стикером.');
    sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
   }
   if(!admin&&p.creditMode)await tryWelcome(id);
@@ -539,7 +541,7 @@ export async function memberStudio(input,ctx){
   if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&draft.sources.length===1)))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
-   if(!work||work.fileId!==draft.sources[0].fileId)throw studioError('Работа больше недоступна.');
+   if(!work||work.fileId!==draft.sources[0].fileId||draft.settings.mode==='sticker_animation'&&work.kind!=='sticker')throw studioError('Работа больше недоступна.');
   }
   const definitions=await publishedStyles(),settings=draft.settings;
   if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
