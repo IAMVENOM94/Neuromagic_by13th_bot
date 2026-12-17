@@ -167,3 +167,32 @@ export function stickerSetContains(value,file){
  const set=stickerApiResult(value);
  return Array.isArray(set?.stickers)&&set.stickers.some(s=>(typeof file?.file_unique_id==='string'&&file.file_unique_id&&s.file_unique_id===file.file_unique_id)||(typeof file?.file_id==='string'&&file.file_id&&s.file_id===file.file_id));
 }
+
+
+// Track the identity of the actual sticker in the set, not just the upload.
+export function stickerSetIds(value){
+ const set=stickerApiResult(value);if(!Array.isArray(set?.stickers))throw Error('PACK_UNCONFIRMED');
+ const ids=set.stickers.map(s=>typeof s?.file_unique_id==='string'&&s.file_unique_id?'u:'+s.file_unique_id:typeof s?.file_id==='string'&&s.file_id?'f:'+s.file_id:'');
+ if(ids.some(x=>!x)||new Set(ids).size!==ids.length)throw Error('PACK_UNCONFIRMED');
+ return ids;
+}
+export function stickerAddition(before,after,uploaded){
+ const prev=new Set(stickerSetIds(before)),next=stickerSetIds(after);
+ const fresh=next.filter(x=>!prev.has(x));
+ // Telegram may convert the uploaded PNG and assign a new sticker identity.
+ if(fresh.length===1&&next.length===prev.size+1&&[...prev].every(x=>next.includes(x)))return {id:fresh[0],duplicate:false};
+ if(fresh.length===0&&next.length===prev.size&&stickerSetContains(after,uploaded)){
+  const s=stickerApiResult(after).stickers.find(s=>stickerSetContains({stickers:[s]},uploaded));
+  return {id:stickerSetIds({stickers:[s]})[0],duplicate:true};
+ }
+ return null;
+}
+export function stickerTrackedMembers(pack){
+ return (Array.isArray(pack?.members)?pack.members:[]).filter(v=>v&&typeof v.mid==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(v.mid)&&typeof v.id==='string'&&/^[uf]:.{1,1024}$/.test(v.id)).slice(0,120);
+}
+export function stickerPackPublic(pack,set){
+ const base={name:pack.name,title:pack.title,status:pack.status};
+ if(!set)return {...base,count:null,live:false,missing:[]};
+ const count=stickerSetCount(set,pack.name),ids=new Set(stickerSetIds(set));
+ return {...base,status:'ready',title:typeof stickerApiResult(set).title==='string'?stickerApiResult(set).title.slice(0,64):pack.title,count,live:true,missing:stickerTrackedMembers(pack).filter(v=>!ids.has(v.id)).map(v=>v.mid)};
+}

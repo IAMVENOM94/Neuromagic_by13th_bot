@@ -1905,7 +1905,8 @@ async function showPackContents(p,page=0){
    else cell.append(el('span','Анимация','detail'));
    cell.append(el('span',item.emoji||'№'+(item.index+1),'detail'));grid.append(cell);
   }
-  $('sticker-pack-page').textContent=x.count?'Стикеры '+(page*12+1)+'–'+Math.min((page+1)*12,x.count)+' из '+x.count:'Набор пуст';
+  $('sticker-pack-page').textContent=x.count?'Стикеры '+(page*12+1)+'–'+Math.min((page+1)*12,x.count)+' из '+x.count+' · Telegram':'Набор пуст';
+  packRows=packRows.map(v=>v.name===p.name?{...v,count:x.count,live:true}:v);renderStickerPacks();
   $('sticker-pack-prev').disabled=page===0;$('sticker-pack-next').disabled=(page+1)*12>=x.count;
   $('sticker-pack-prev').onclick=()=>showPackContents(p,page-1);$('sticker-pack-next').onclick=()=>showPackContents(p,page+1);
  }catch(e){if(seq===packViewSeq)$('sticker-pack-page').textContent=e?.message||'Не удалось загрузить содержимое набора.';}
@@ -1930,8 +1931,9 @@ function deletePack(p,button){
 function renderStickerPacks(){
  const root=$('sticker-pack-list'),select=$('sticker-pack-select'),old=select.value;root.replaceChildren();select.replaceChildren(el('option','＋ Новый набор'));select.firstChild.value='';
  for(const p of packRows){
-  const item=el('div','','user pack-list-item');item.append(el('strong',p.title));if(Number.isInteger(p.count))item.append(el('p',p.count+' стикеров','detail'));
-  if(p.status==='ready'){const opt=el('option',p.title);opt.value=p.name;select.append(opt);const open=el('button','Открыть в Telegram','secondary');open.type='button';open.onclick=()=>openPackLink(p.name);const choose=el('button','＋ Добавить стикеры','secondary');choose.type='button';choose.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();$('sticker-pack-status').textContent='Выбери один или несколько стикеров ниже.';};const refresh=el('button','Проверить количество','secondary');refresh.type='button';refresh.onclick=async()=>{if(packBusy)return;refresh.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='В Telegram: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Проверка не удалась.';}finally{refresh.disabled=false;}};const contents=el('button','Посмотреть стикеры','secondary');contents.type='button';contents.onclick=()=>showPackContents(p);item.append(open,contents,choose,refresh);}
+  const item=el('div','','user pack-list-item');item.append(el('strong',p.title));item.append(el('p',p.live===true&&Number.isInteger(p.count)?p.count+' стикеров · данные Telegram':'Количество не подтверждено · обнови набор','detail'));
+  if(p.status==='ready'){const opt=el('option',p.title);opt.value=p.name;select.append(opt);const open=el('button','Открыть в Telegram','secondary');open.type='button';open.onclick=()=>openPackLink(p.name);const choose=el('button','＋ Добавить стикеры','secondary');choose.type='button';choose.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;renderPackSelection();$('sticker-pack-status').textContent='Выбери один или несколько стикеров ниже.';};const refresh=el('button','Проверить количество','secondary');refresh.type='button';refresh.onclick=async()=>{if(packBusy)return;refresh.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='В Telegram: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Проверка не удалась.';}finally{refresh.disabled=false;}};const contents=el('button','Посмотреть стикеры','secondary');contents.type='button';contents.onclick=()=>showPackContents(p);item.append(open,contents,choose,refresh);
+   if(p.missing?.length){item.append(el('p','В Telegram отсутствует ранее подтверждённых работ: '+p.missing.length,'detail'));const restore=el('button','Выбрать отсутствующие','secondary');restore.type='button';restore.onclick=()=>{if(packBusy||memberBusy)return;packTargetName=p.name;select.value=p.name;$('sticker-pack-title-wrap').hidden=true;$('sticker-pack-form').hidden=false;for(const w of (memberData?.history||[]))if(w.kind==='sticker'&&p.missing.includes(w.mid))packWorks=mergePackWorks(packWorks,w);renderPackSelection();$('sticker-pack-status').textContent='Выбраны доступные исходники отсутствующих стикеров. Проверь превью и подтверди добавление.';};item.append(restore);}}
   else{item.append(el('p','Создание пока не подтверждено.','detail'));const check=el('button','Проверить набор','secondary');check.type='button';check.onclick=async()=>{if(packBusy)return;check.disabled=true;try{const x=await studioRpc({action:'member_pack_check',name:p.name});packRows=x.packs;renderStickerPacks();$('sticker-pack-status').textContent='Набор подтверждён: '+x.count+' стикеров.';}catch(e){$('sticker-pack-status').textContent=e?.message||'Набор пока не подтверждён.';}finally{check.disabled=false;}};item.append(check);}
   const del=el('button','Удалить набор','secondary pack-delete');del.type='button';del.onclick=()=>deletePack(p,del);item.append(del);root.append(item);
  }
@@ -1939,8 +1941,8 @@ function renderStickerPacks(){
  if(!packRows.length)root.append(el('p','Пока нет наборов. Выбери «В стикерпак» на готовой работе.','detail'));
 }
 async function loadStickerPacks(){
- const seq=++packLoadSeq;
- try{const x=await studioRpc({action:'member_pack_list'});if(seq!==packLoadSeq)return;if(!Array.isArray(x.packs))throw Error('PACK_LIST');packRows=x.packs;renderStickerPacks();}
+ const seq=++packLoadSeq;packRows=packRows.map(p=>({...p,count:null,live:false}));renderStickerPacks();
+ try{const x=await studioRpc({action:'member_pack_list'},90000);if(seq!==packLoadSeq)return;if(!Array.isArray(x.packs))throw Error('PACK_LIST');packRows=x.packs;renderStickerPacks();}
  catch{if(seq===packLoadSeq)$('sticker-pack-status').textContent='Не удалось получить список наборов. Обнови его.';}
 }
 function renderPackSelection(){
@@ -2007,7 +2009,7 @@ async function publishStickerPack(){
    packWorks=packWorks.filter(v=>v.mid!==work.mid);committed=false;
    status.textContent='Подтверждено '+(index+1)+' / '+selected.length+' · в наборе '+x.count;
   }
-  showResult();await loadStickerPacks();status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. Открой набор в Telegram.';
+  showResult();await loadStickerPacks();const final=packRows.find(p=>p.name===name);status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. '+(final?.live?'Сейчас в Telegram: '+final.count+'.':'Текущее количество не подтверждено.')+' Открой набор в Telegram.';
  }catch(e){
   uncertain=uncertain||committed;if(name){packTargetName=name;showResult();}
   const detail=e?.message==='STICKER_TOO_LARGE'?'Оптимизированный PNG превышает 512 КБ.':e?.message||'Не удалось подготовить стикер.';

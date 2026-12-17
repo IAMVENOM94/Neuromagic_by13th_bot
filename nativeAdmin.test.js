@@ -476,7 +476,7 @@ test('pack selection accumulates distinct works and publishes sequentially into 
  const set={name:'test',stickers:[{file_unique_id:'u1'},{file_id:'f2'}]};
  assert.equal(stickerApiResult({result:true}),true);assert.equal(stickerSetCount({result:set},'test'),2);assert.throws(()=>stickerSetCount(set,'wrong'));
  assert.equal(stickerSetContains(set,{file_unique_id:'u1'}),true);assert.equal(stickerSetContains(set,{file_id:'f2'}),true);assert.equal(stickerSetContains(set,{file_id:'other'}),false);
- const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');assert.ok(data.includes('count<=before&&!duplicate'));assert.ok(data.includes('stickerApiResult(ok)!==true'));
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');assert.ok(data.includes('stickerAddition(prior,after,uploaded)'));assert.ok(data.includes('stickerApiResult(ok)!==true'));
 });
 
 
@@ -498,4 +498,20 @@ test('pack deletion is explicit, scoped and only removes registry after Telegram
  assert.ok(view.includes('items.map(v=>({index:v.index,emoji:v.emoji,static:v.static}))'));
  assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true}"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
  assert.ok(js.includes("action:'member_pack_delete',name:p.name,confirmed:true"));assert.ok(html.includes('id="sticker-pack-grid"'));
+});
+
+
+import {stickerAddition,stickerSetIds,stickerPackPublic} from './tgcloud/lib/nativeAdminModel.js';
+test('pack counts use live Telegram data and confirm the actual added sticker identity',()=>{
+ const set=(...ids)=>({name:'test',title:'Test',stickers:ids.map(file_unique_id=>({file_unique_id}))});
+ const old=set('a','b','c','d'),six=set('a','b','c','d','e','f');
+ assert.equal(stickerPackPublic({name:'test',title:'Test',status:'ready',count:6},old).count,4);
+ assert.equal(stickerPackPublic({name:'test',title:'Test',status:'ready',count:6},null).count,null);
+ assert.deepEqual(stickerAddition(old,set('a','b','c','d','e'),{file_unique_id:'upload'}),{id:'u:e',duplicate:false});
+ assert.equal(stickerAddition(old,six,{file_unique_id:'upload'}),null);
+ assert.equal(stickerAddition(old,set('a','b','c','z','e'),{file_unique_id:'upload'}),null);
+ assert.deepEqual(stickerAddition(old,old,{file_unique_id:'d'}),{id:'u:d',duplicate:true});
+ assert.equal(stickerAddition(old,old,{file_unique_id:'upload'}),null);
+ assert.deepEqual(stickerSetIds(old),['u:a','u:b','u:c','u:d']);
+ assert.deepEqual(stickerPackPublic({name:'test',title:'Test',status:'ready',members:[{mid:'work1',id:'u:a'},{mid:'work2',id:'u:f'}]},old).missing,['work2']);
 });
