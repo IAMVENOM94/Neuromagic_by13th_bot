@@ -1139,7 +1139,7 @@ function renderGalleryViewer(){
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
  const edit=el('button','Доработать','secondary');edit.type='button';edit.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();studioUseWork(w);};
  if(w.kind==='sticker_animation')actions.append(chat);else actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
- if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.onclick=()=>{if(current()){closeGalleryViewer();openAnimationResult(w);}};actions.prepend(play);}
+ if(w.kind==='sticker_animation'){const play=el('button','▶ Смотреть анимацию','secondary');play.onclick=()=>{if(current()){closeGalleryViewer();openAnimationResult(w);}};const add=el('button','＋ В стикерпак','secondary');add.onclick=()=>{if(current()){closeGalleryViewer();openPackForm(w);}};actions.prepend(play,add);}
  const compare=$('gallery-compare-toggle');compare.hidden=w.kind==='sticker_animation';compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
 }
 let galleryCompareSeq=0,galleryCompareActive=false,galleryCompareImages=null;
@@ -1928,7 +1928,7 @@ async function showPackContents(p,page=0){
   const x=await studioRpc({action:'member_pack_contents',name:p.name,session,page});if(seq!==packViewSeq)return;
   if(!Array.isArray(x.items)||!Number.isInteger(x.count))throw Error('PACK_CONTENTS');
   for(const item of x.items){const cell=el('div','','pack-content-cell');
-   if(item.static)cell.append(packThumb({action:'member_pack_preview',name:p.name,session,index:item.index},'set:'+session+':'+item.index));
+   if(item.static||item.preview)cell.append(packThumb({action:'member_pack_preview',name:p.name,session,index:item.index},'set:'+session+':'+item.index));
    else cell.append(el('span','Анимация','detail'));
    cell.append(el('span',item.emoji||'№'+(item.index+1),'detail'));grid.append(cell);
   }
@@ -2081,7 +2081,7 @@ async function encodeVideoSticker(blob,current,status){
  try{
   decoder=new ImageDecoder({data:await blob.arrayBuffer(),type:'image/gif',preferAnimation:true});
   await decoder.tracks.ready;const count=decoder.tracks.selectedTrack?.frameCount;
-  if(!Number.isInteger(count)||count<2||count>120)throw Error('VIDEO_INVALID');
+  if(!Number.isInteger(count)||count<2||count>60)throw Error('VIDEO_INVALID');
   for(let i=0;i<count;i++){
    if(!alive())throw Error('VIDEO_INTERRUPTED');
    const {image}=await decoder.decode({frameIndex:i});

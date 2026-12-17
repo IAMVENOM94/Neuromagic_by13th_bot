@@ -647,13 +647,13 @@ export async function memberStickerPack(input,ctx){
    const page=input.page??0;if(!Number.isInteger(page)||page<0||page>=10)throw packError('Неверная страница.');
    const set=stickerApiResult(await api.getStickerSet({name:own.name})),count=stickerSetCount(set,own.name);
    const start=page*12;if(start>=count&&page!==0)throw packError('Страница больше недоступна.');
-   const items=set.stickers.slice(start,start+12).map((v,index)=>({index:start+index,fileId:typeof v.file_id==='string'&&v.file_id.length<=1024?v.file_id:'',emoji:typeof v.emoji==='string'?v.emoji.slice(0,32):'',static:!v.is_animated&&!v.is_video}));
+   const items=set.stickers.slice(start,start+12).map((v,index)=>({index:start+index,fileId:typeof v.file_id==='string'&&v.file_id.length<=1024?v.file_id:'',thumbId:typeof v.thumbnail?.file_id==='string'&&v.thumbnail.file_id.length<=1024?v.thumbnail.file_id:'',emoji:typeof v.emoji==='string'?v.emoji.slice(0,32):'',static:!v.is_animated&&!v.is_video}));
    await cache.set(key,{name:own.name,items},{ttl:300});
-   return {count,page,items:items.map(v=>({index:v.index,emoji:v.emoji,static:v.static}))};
+   return {count,page,items:items.map(v=>({index:v.index,emoji:v.emoji,static:v.static,preview:!!v.thumbId}))};
   }
   const view=await cache.get(key),item=view?.name===own.name&&Array.isArray(view.items)?view.items.find(v=>v.index===input.index):null;
-  if(!item?.fileId||!item.static)throw packError('Предпросмотр недоступен. Обнови набор.');
-  return readOwnedPreview(id,{fileId:item.fileId},'pack-original',id,input.offset??0);
+  if(!item||!(item.static?item.fileId:item.thumbId))throw packError('Предпросмотр недоступен. Обнови набор.');
+  return readOwnedPreview(id,{fileId:item.static?item.fileId:item.thumbId},'pack-original',id,input.offset??0);
  }
  return packLocked(id,async()=>{
   let packs=stickerPackRows(await kv.get(packKey(id),{consistent:true}));

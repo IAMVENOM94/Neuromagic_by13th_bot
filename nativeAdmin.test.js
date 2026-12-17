@@ -495,8 +495,8 @@ test('pack deletion is explicit, scoped and only removes registry after Telegram
  assert.ok(del.indexOf('await api.deleteStickerSet')<del.indexOf('packs=packs.filter'));assert.ok(del.includes('deleted!==true'));assert.doesNotMatch(del,/account:v1|queueArchive/);
  const view=data.slice(data.indexOf("if(action==='member_pack_contents'||"),data.indexOf('return packLocked',data.indexOf("if(action==='member_pack_contents'||")));
  assert.ok(view.includes('packKey(id)'));assert.ok(view.includes('packViewKey(id,input.session)'));assert.ok(view.includes('view?.name===own.name'));assert.doesNotMatch(view,/input\.fileId/);
- assert.ok(view.includes('items.map(v=>({index:v.index,emoji:v.emoji,static:v.static}))'));
- assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true}"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
+ assert.ok(view.includes('items.map(v=>({index:v.index,emoji:v.emoji,static:v.static,preview:!!v.thumbId}))'));
+ assert.ok(js.includes("packThumb({action:'member_preview',mid:work.mid,original:true,"));assert.ok(js.includes("action:'member_pack_preview',name:p.name,session,index:item.index"));
  assert.ok(js.includes("action:'member_pack_delete',name:p.name,confirmed:true"));assert.ok(html.includes('id="sticker-pack-grid"'));
 });
 
