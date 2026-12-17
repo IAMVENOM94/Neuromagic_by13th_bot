@@ -321,7 +321,7 @@ test('native file picker appends each new selection and keeps earlier files on i
  assert.equal(merge([a,b,a,b,a],[b],1000,2000),null);assert.equal(merge([a],[b],1000,200),null);assert.equal(merge([a],[{...b,type:'text/plain'}],1000,2000),null);
  assert.match(js,/studioFiles=merged/);assert.match(js,/x.quote.count!==count/);assert.match(js,/expectedCount!==studioQuoteData.count/);
  const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');const batch=worker.slice(worker.indexOf('export async function startBatch'),worker.indexOf('export async function fail'));
- assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map((item,i)=>queueArchive'));assert.match(batch,/Promise.all\(children.map/);
+ assert.ok(batch.indexOf("tasks.enqueue('generate',child)")<batch.indexOf('items.map((item,i)=>item.textOnly?Promise.resolve():queueArchive'));assert.match(batch,/Promise.all\(children.map/);
  assert.match(worker,/PNG_DELIVERY_UNCONFIRMED/);
 });
 
@@ -597,4 +597,22 @@ test('animation creation and video export are disabled while existing GIF histor
  const a=completeAccount(null,'sticker_a',{fileId:'original',kind:'sticker',style:'custom',at:10});
  const done=completeAccount(a,'animated_a',{fileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
  assert.equal(done.history[0].rootMid,'animated_a');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
+});
+
+
+import {stickerPhraseBatch} from './tgcloud/lib/photoFlow.js';
+test('phrase batches independently validate 2–5 stickers and dispatch text-only children',()=>{
+ const base={look:'comic',outline:'white',composition:'text',phrase:''};
+ const list=stickerPhraseBatch(base,[' Мут на сутки ','Мяу мяу','Го в Зеро?!']);
+ assert.deepEqual(list.map(s=>s.phrase),['Мут на сутки','Мяу мяу','Го в Зеро?!']);
+ assert.ok(list.every(s=>s.look==='comic'&&s.outline==='white'&&s.transparentRequired));
+ for(const bad of [[],['one'],['one',' one '],['one',''],['one','x'.repeat(81)],Array.from({length:6},(_,i)=>String(i))])assert.throws(()=>stickerPhraseBatch(base,bad));
+ assert.match(stickerPrompt(list[1],[],false),/Мяу мяу/);assert.doesNotMatch(stickerPrompt(list[1],[],false),/Мут на сутки/);
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.ok(gen.includes("stickerPhraseBatch(s.sticker,s.stickerPhrases).map(sticker=>({textOnly:true,sticker}))"));
+ assert.ok(gen.includes("item.textOnly?{textOnly:true}"));assert.ok(gen.includes("sticker:item.sticker||s.sticker"));
+ assert.ok(data.includes("if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase)"));assert.ok(data.includes('settings,sources.length,definitions'));
+ assert.ok(js.includes("studioPhraseBatch()?studioPhraseLines().length"));assert.ok(js.includes("stickerPhrases:phrases"));
+ const done=completeAccount(null,'text_a',{fileId:'result',kind:'sticker',phrase:'Мяу мяу',style:'custom',at:10});
+ assert.equal(memberHistory(done)[0].phrase,'Мяу мяу');
 });

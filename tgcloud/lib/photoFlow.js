@@ -142,6 +142,13 @@ export function stickerSettings(input){
  if(!['illustration','text'].includes(composition)||composition==='text'&&!phrase)throw Error('STICKER_INVALID');
  return {look,outline,phrase,composition,transparentRequired:true,...(look==='custom'?{customStylePrompt}:{})};
 }
+// Every line becomes one independently validated sticker job.
+export function stickerPhraseBatch(base,phrases){
+ if(!Array.isArray(phrases)||phrases.length<2||phrases.length>BATCH_MAX)throw Error('STICKER_BATCH_INVALID');
+ const rows=phrases.map(phrase=>{if(typeof phrase!=='string'||!phrase.trim())throw Error('STICKER_BATCH_INVALID');return stickerSettings({...base,phrase});});
+ if(new Set(rows.map(s=>s.phrase)).size!==rows.length)throw Error('STICKER_BATCH_DUPLICATE');
+ return rows;
+}
 export function stickerPrompt(settings,details,reference=true){
  const s=stickerSettings(settings);
  if(!reference&&!s.phrase&&!s.customStylePrompt&&!normalizeDraft({details}).details.length)throw Error('STICKER_EMPTY_BRIEF');
