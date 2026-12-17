@@ -431,7 +431,7 @@ test('custom sticker styles preserve mandatory alpha and cannot be empty',()=>{
  assert.throws(()=>stickerSettings({...input,customStylePrompt:''}));
  const code=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
  assert.doesNotMatch(code,/stickerPngTransparency|repairStickerBackground/);
- assert.ok(code.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
+ assert.ok(code.includes("if(recipe?.mode!=='sticker'&&recipe?.mode!=='logo')try{const sent=await api.sendPhoto"));
 });
 
 
@@ -483,7 +483,7 @@ test('pack selection accumulates distinct works and publishes sequentially into 
 test('sticker originals are delivered unchanged; alpha heuristics never block export or pack publication',()=>{
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  assert.doesNotMatch(gen,/stickerPngTransparency|repairStickerBackground/);assert.doesNotMatch(data,/stickerPngTransparency/);assert.doesNotMatch(js,/STICKER_OPAQUE/);
- assert.ok(js.includes("input.original===true?canvas.toDataURL('image/png')"));assert.ok(gen.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
+ assert.ok(js.includes("input.original===true?canvas.toDataURL('image/png')"));assert.ok(gen.includes("if(recipe?.mode!=='sticker'&&recipe?.mode!=='logo')try{const sent=await api.sendPhoto"));
  assert.ok(data.includes('getUint32(16)!==512'));assert.ok(data.includes('input.bytes>STICKER_PACK_BYTES'));
 });
 
@@ -530,4 +530,18 @@ test('stale pack deletion distinguishes explicit absence from permission, rate l
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),del=data.slice(data.indexOf("if(action==='member_pack_delete')"),data.indexOf("if(action==='member_pack_check')"));
  assert.ok(del.includes('input.confirmed!==true'));assert.ok(del.includes('await api.getStickerSet({name:p.name})'));
  assert.ok(del.includes("stickerPackErrorKind(check)==='PACK_NOT_FOUND'"));assert.ok(del.indexOf('if(!alreadyAbsent)throw')<del.indexOf('packs=packs.filter'));
+});
+
+
+import {logoSettings,logoPrompt} from './tgcloud/lib/photoFlow.js';
+test('logo studio supports text-only generation and isolated logo history',()=>{
+ const settings={name:'Мой бренд',look:'minimal',layout:'combined',background:'transparent',palette:'Gold',tagline:'Привет'};
+ assert.match(logoPrompt(settings,[]),/Мой бренд/);assert.match(logoPrompt(settings,[],true),/attached reference/);
+ assert.throws(()=>logoSettings({...settings,name:''}));assert.throws(()=>logoSettings({...settings,look:'custom'}));
+ const payload=stickerPayload({imageModel:'gpt-image-test',size:'1024x1024',prompt:logoPrompt(settings,[]),background:'transparent',textOnly:true});
+ assert.equal(payload.tools[0].action,'generate');assert.equal(payload.input[0].content.length,1);assert.equal(payload.tools[0].background,'transparent');
+ const account=completeAccount(null,'logo_1',{fileId:'result',kind:'logo',brand:'Мой бренд',style:'custom',at:10});
+ assert.equal(memberHistory(account)[0].kind,'logo');assert.equal(memberHistory(account)[0].brand,'Мой бренд');
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),worker=readFileSync(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
+ assert.ok(data.includes("draft.sources[0].kind==='text'?{textOnly:true}"));assert.ok(worker.includes("s.mode==='logo'&&s.textOnly===true&&!s.fileId"));
 });

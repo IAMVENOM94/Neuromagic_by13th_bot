@@ -1,4 +1,4 @@
-import {scopedEditorPrompt,stickerPrompt} from '../lib/photoFlow.js';
+import {scopedEditorPrompt,stickerPrompt,logoPrompt} from '../lib/photoFlow.js';
 import {generationCost} from '../lib/accountModel.js';
 import { api, fetch, kv, cache, db, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
@@ -26,25 +26,28 @@ export default async function(s){
   if((await economyPolicy()).paused)return preflightFail('GLOBAL_PAUSED');
   const cfg=await kv.get('private:config');
   if(!cfg?.openaiKey||!await studioAccess(id)) return preflightFail('CONFIG');
-  stage='DOWNLOAD';await mark(id,mid,s.studioUpload?'Чтение загруженного исходника Mini App':'Загрузка исходной фотографии');
+  const textOnly=s.mode==='logo'&&s.textOnly===true&&!s.fileId;
+  stage='DOWNLOAD';await mark(id,mid,textOnly?'Подготовка описания логотипа':s.studioUpload?'Чтение загруженного исходника Mini App':'Загрузка исходной фотографии');
   let bytes;
-  if(s.studioUpload){
+  if(textOnly)bytes=new Uint8Array(0);
+  else if(s.studioUpload){
    try{bytes=await readStudioBatchSource(db,id,mid,s.mime,s.studioUpload);}
    catch(e){return preflightFail(e?.message==='STUDIO_SOURCE_INCOMPLETE'?'STUDIO_SOURCE_INCOMPLETE':'STUDIO_SOURCE_READ');}
   }else bytes=await downloadSource(api,s.fileId,async code=>{await mark(id,mid,'Резервная загрузка файла Telegram',code);});
   if(!await activeJob({cache,kv},id,mid))return;
-  stage='INPUT';if(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime))return preflightFail('INVALID_INPUT');
+  stage='INPUT';if(!textOnly&&(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime)))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const settings=await studioSettings(),definitions=withStyleSnapshot(styles,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s);let prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);
   if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details);
+  if(s.mode==='logo')prompt=logoPrompt(s.logo,s.details,!textOnly);
   providerKey=cfg.openaiKey;
-  if(useVisionFile(bytes.length)){
+  if(!textOnly&&useVisionFile(bytes.length)){
    if(!await activeJob({cache,kv},id,mid))return;
    stage='FILE_UPLOAD';await mark(id,mid,'Подготовка изображения в OpenAI');
    providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
   }
   stage='PROMPT';
-  const prepared=prepareBackground(makePayload({imageModel,size:s.mode==='sticker'?'1024x1024':size,...(s.mode==='sticker'?{background:'transparent'}:{}),prompt,mime:s.mime,...(providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo'].includes(s.mode)?'1024x1024':size,...(s.mode==='sticker'||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
   const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
@@ -77,7 +80,7 @@ export default async function(s){
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
-  const recipe={fileId:s.fileId,mime:s.mime,style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
+  const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
   await mark(id,mid,'Отправка запроса OpenAI');

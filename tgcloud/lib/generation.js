@@ -171,7 +171,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
    if(!(bytes instanceof Uint8Array)||!bytes.length)return false;
    if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
    await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
-   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n'+(recipe?.mode==='sticker'?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n'+(['sticker','logo'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
    const msg=sent?.result||sent;
    receipt=batchDeliveryReceipt({fileId:msg?.document?.file_id,messageId:msg?.message_id,previewFileId:msg?.document?.thumbnail?.file_id||msg?.document?.thumb?.file_id||''});
    if(!receipt)throw Error('PNG_DELIVERY_UNCONFIRMED');
@@ -210,9 +210,9 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
    return;
   }
   await mark(id,mid,'Отправка PNG в Telegram');
-  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=recipe?.mode==='sticker'?'Стикер':definitions[style]?.name||'Портрет';
+  const definitions=withStyleSnapshot(styles,style,recipe?.styleSpec),styleName=recipe?.mode==='sticker'?'Стикер':recipe?.mode==='logo'?'Логотип':definitions[style]?.name||'Портрет';
   let repeat={};
-  if(recipe?.fileId&&Object.hasOwn(definitions,recipe.style)){
+  if(recipe?.fileId&&recipe.mode!=='logo'&&Object.hasOwn(definitions,recipe.style)){
    try{
     await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});
     repeat={reply_markup:{inline_keyboard:[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]}};
@@ -221,12 +221,12 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   if(!await activeJob({cache,kv},id,mid))return;
   // Preview is optional; the full-resolution PNG remains the authoritative delivery.
   let previewFileId;
-  if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styleName});
+  if(recipe?.mode!=='sticker'&&recipe?.mode!=='logo')try{const sent=await api.sendPhoto({chat_id:id,photo:new InputFile(bytes,'preview.png',{type:'image/png'}),caption:'✨ '+styleName});
    const photos=sent?.photo||sent?.result?.photo;
    if(Array.isArray(photos)){const sizes=photos.filter(p=>typeof p?.file_id==='string'&&(!Number.isFinite(p.file_size)||p.file_size<=384*1024));const preferred=sizes.filter(p=>Math.max(p.width||0,p.height||0)<=900);previewFileId=(preferred[preferred.length-1]||sizes[0])?.file_id;}
   }catch{}
   if(!await activeJob({cache,kv},id,mid))return;
-  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n'+(recipe?.mode==='sticker'?'1:1 • PNG':'9:16 • PNG')+(review.caption?'\n\n'+review.caption:'')+'\n\nДля нового портрета отправь фотографию.',...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
+  let delivered;try{delivered=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(batchParent(mid)?' · Фото '+String(mid).split('-p').pop()+' из пакета':'')+'\n'+(['sticker','logo'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(review.caption?'\n\n'+review.caption:'')+(recipe?.mode==='logo'?'\n\nЛоготип сохранён в студии.':'\n\nДля нового портрета отправь фотографию.'),...repeat});}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DELIVERY'));}
   const confirmedDocument=delivered?.document||delivered?.result?.document;
   if(typeof confirmedDocument?.file_id!=='string'||!confirmedDocument.file_id)return fail(id,mid,'PNG_DELIVERY_UNCONFIRMED');
   try{await markMetricDelivered(id,String(mid));}catch{}

@@ -2,9 +2,9 @@
 // No stream negotiation and no retry of an ambiguous submission.
 export const BASE_RESPONSE_MODEL='gpt-5.4';
 export const PROMPT_RELAY_INSTRUCTIONS='Use the image_generation tool to perform the requested image edit. Follow applicable safety requirements. Pass the supplied image-edit text verbatim to the image generation tool whenever possible. Do not paraphrase, translate, shorten, soften, amplify, omit or invent creative instructions. Preserve all user clarifications in their original wording and order. Explicit user clarifications take precedence over conflicting artistic defaults. Do not add unsolicited changes.';
-export function makePayload({imageModel,size,prompt,mime,base64,fileId,background}){
- const image=fileId?{type:'input_image',file_id:fileId,detail:'high'}:{type:'input_image',image_url:'data:'+mime+';base64,'+base64,detail:'high'};
- return {model:BASE_RESPONSE_MODEL,instructions:PROMPT_RELAY_INSTRUCTIONS,background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:prompt},image]}],tools:[{type:'image_generation',model:imageModel,action:'edit',size,quality:'high',output_format:'png',...(background==='transparent'?{background}:{})}],tool_choice:{type:'image_generation'}};
+export function makePayload({imageModel,size,prompt,mime,base64,fileId,background,textOnly=false}){
+ const image=textOnly?null:fileId?{type:'input_image',file_id:fileId,detail:'high'}:{type:'input_image',image_url:'data:'+mime+';base64,'+base64,detail:'high'};
+ return {model:BASE_RESPONSE_MODEL,instructions:textOnly?'Use the image_generation tool to create the requested original image. Follow the supplied creative brief and preserve exact requested lettering.':PROMPT_RELAY_INSTRUCTIONS,background:true,store:true,input:[{role:'user',content:[{type:'input_text',text:prompt},...(image?[image]:[])]}],tools:[{type:'image_generation',model:imageModel,action:textOnly?'generate':'edit',size,quality:'high',output_format:'png',...(background==='transparent'?{background}:{})}],tool_choice:{type:'image_generation'}};
 }
 // Large strings can hit the runtime's message transport limits. The SDK
 // streams Uint8Array request bodies. Keep the existing JSON API and single POST.

@@ -86,7 +86,7 @@ export async function releaseGeneration(id,mid){
 export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
  const document=doc?.document||doc?.result?.document;
  const fileId=document?.file_id;
- return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now(),sourceFileId:recipe?.fileId,kind:recipe?.mode==='sticker'?'sticker':undefined,previewFileId:previewFileId||document?.thumbnail?.file_id||document?.thumb?.file_id}));
+ return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now(),sourceFileId:recipe?.fileId,kind:['sticker','logo'].includes(recipe?.mode)?recipe.mode:undefined,brand:recipe?.mode==='logo'?recipe.logo?.name:undefined,previewFileId:previewFileId||document?.thumbnail?.file_id||document?.thumb?.file_id}));
 }
 export const balanceText=(a,admin=false)=>admin?'Без личного лимита (админ)':'Генерации доступны по балансу';
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
