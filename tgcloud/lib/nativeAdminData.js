@@ -66,7 +66,7 @@ async function requireMember(ctx){
  if(!hasStudioAccess(cfg,p,id))throw memberError('Студия пока недоступна для этого аккаунта.','MEMBER_DENIED');
  return {id,admin:adminIds(cfg).includes(id),p};
 }
-import {memberFavoriteIds,updateMemberFavorites} from './nativeAdminModel.js';
+import {memberFavoriteIds,updateMemberFavorites,memberComparisonFile} from './nativeAdminModel.js';
 const favoriteKey=id=>'member:favorites:v1:'+id;
 export async function readMemberCabinet(input,ctx){
  const {id,admin,p}=await requireMember(ctx);
@@ -189,11 +189,19 @@ export async function readMemberPreview(input,ctx){
   // A refinement is compared to the exact retained parent, never a guessed image.
   if(work.parentMid){
    const parent=memberWork(await kv.get('account:v1:'+id,{consistent:true}),work.parentMid);
-   if(parent){const x=await readOwnedPreview(id,parent,'compare-parent',id,offset);return {...x,source:'previous_version'};}
+   if(parent){const x=await readOwnedPreview(id,parent,'compare-parent',id,offset);if(x.available)return {...x,source:'previous_version'};if(offset!==0)return {available:false,reason:'SOURCE_READ_FAILED'};}
   }
-  if(offset!==0)return {available:false};
+  // Existing work recipes may still be retained for 24 hours. Never accept a file ID from the browser.
+  let file=memberComparisonFile(work,null);
+  if(!file){const recipe=await kv.get('recipe:'+id+':'+work.mid,{consistent:true});file=memberComparisonFile(work,recipe);}
+  if(file){
+   const original=await readOwnedPreview(id,{fileId:file},'compare-source',id,offset);
+   if(original.available)return {...original,source:work.parentMid?'previous_version':'telegram_source'};
+   if(offset!==0)return {available:false,reason:'SOURCE_READ_FAILED'};
+  }
+  if(offset!==0)return {available:false,reason:'SOURCE_READ_FAILED'};
   const source=await archivedPreview(id,work,'original');
-  return source?{available:true,source:'archive_original',mime:memberPreviewMime(source),base64:encodeBase64(source)}:{available:false};
+  return source?{available:true,source:'archive_original',mime:memberPreviewMime(source),base64:encodeBase64(source)}:{available:false,reason:file?'SOURCE_READ_FAILED':'SOURCE_NOT_LINKED'};
  }
  return readOwnedPreview(id,work,input.original===true?'original':'private',id,input.offset??0);
 }
@@ -277,7 +285,7 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
-  if(offset===0&&category!=='original'){
+  if(offset===0&&category!=='original'&&category!=='compare-source'){
    const thumb=await telegramThumbnail(work.previewFileId);
    if(thumb)return {available:true,source:'telegram_preview',mime:memberPreviewMime(thumb),base64:encodeBase64(thumb)};
    const archive=await archivedPreview(owner,work);

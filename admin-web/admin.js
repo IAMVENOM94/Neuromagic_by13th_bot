@@ -971,6 +971,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
    busyRetries=0;
    const b=x?.base64;
    if(offset===0)target.dataset.previewSource=x?.source||'';
+   target.dataset.previewError=e?.parameters?.code||x?.reason||(!x?.available?'PREVIEW_UNAVAILABLE':'');
    if(e||!x?.available||typeof b!=='string'||b.length>524288||!/^[A-Za-z0-9+/]+={0,2}$/.test(b)){unavailable();return;}
    if(x.total===undefined){
     if(offset!==0||!PREVIEW_TYPES.includes(x.mime)){unavailable();return;}
@@ -989,7 +990,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
    offset=end;target.replaceChildren(el('span','Загрузка · '+Math.floor(100*offset/total)+'%','detail'));request();
   });
  }
- target.replaceChildren(el('span','Загрузка превью…','detail'));request();
+ delete target.dataset.previewError;target.replaceChildren(el('span','Загрузка превью…','detail'));request();
 }
 function pumpMemberPreviews(){
  if(memberPreviewActive||!memberPreviewQueue.length)return;
@@ -1117,15 +1118,15 @@ function toggleGalleryCompare(w,viewerCurrent){
  galleryCompareActive=true;const token=++galleryCompareSeq,current=()=>viewerCurrent()&&galleryCompareActive&&token===galleryCompareSeq;
  const panel=$('gallery-compare-panel'),status=$('gallery-compare-status'),source=$('gallery-compare-source'),result=$('gallery-compare-result'),button=$('gallery-compare-toggle');
  button.textContent='Закрыть сравнение';panel.hidden=false;status.textContent='Ищем сохранённый исходник…';
- const fail=()=>{if(!current())return;status.textContent='Исходник или предыдущая версия недоступны. Сравнение возможно только для сохранённых фотографий.';};
+ const fail=(target)=>{if(!current())return;status.textContent=target===result?'Не удалось загрузить готовый портрет. Закрой сравнение и попробуй снова.':target.dataset.previewError==='SOURCE_NOT_LINKED'?'У этой старой работы не сохранилась связь с исходником. Для новых работ исходник привязывается автоматически.':'Не удалось получить исходное фото. Попробуй открыть сравнение ещё раз.';};
  loadPrivatePreview({action:'member_preview',mid:w.mid,compare:true},source,current,()=>{
   if(!current())return;
-  const before=source.querySelector('img');if(!before){fail();return;}
+  const before=source.querySelector('img');if(!before){fail(source);return;}
   $('gallery-compare-before').textContent=source.dataset.previewSource==='previous_version'?'Предыдущая версия':'До · исходник';
   status.textContent='Загружаем результат…';
   loadPrivatePreview({action:'member_preview',mid:w.mid},result,current,()=>{
    if(!current())return;
-   const after=result.querySelector('img');if(!after?.naturalWidth||!after.naturalHeight||!before.naturalWidth||!before.naturalHeight){fail();return;}
+   const after=result.querySelector('img');if(!after?.naturalWidth||!after.naturalHeight||!before.naturalWidth||!before.naturalHeight){fail(result);return;}
    const canvas=$('gallery-compare-canvas'),scale=Math.min(1,1000/Math.max(after.naturalWidth,after.naturalHeight));
    canvas.width=Math.max(1,Math.round(after.naturalWidth*scale));canvas.height=Math.max(1,Math.round(after.naturalHeight*scale));
    galleryCompareImages=[before,after];$('gallery-compare-range').value='50';

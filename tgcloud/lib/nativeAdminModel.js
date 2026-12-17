@@ -48,6 +48,14 @@ export function memberWork(raw,mid){
  if(!qualityMid(mid))return null;
  return normalizeAccount(raw).history.find(w=>w.mid===mid&&typeof w.fileId==='string'&&w.fileId.length>0&&w.fileId.length<=1024)||null;
 }
+// Source references come only from the owned history or its server-side recipe.
+export function memberComparisonFile(work,recipe){
+ if(!work)return null;
+ for(const file of [work.sourceFileId,recipe?.fileId]){
+  if(typeof file==='string'&&file.length>0&&file.length<=1024&&file!==work.fileId)return file;
+ }
+ return null;
+}
 export function memberHistory(raw){
  return normalizeAccount(raw).history.filter(w=>memberWork(raw,w.mid)&&Number.isSafeInteger(w.at)&&w.at>=0).map(w=>({mid:w.mid,style:typeof w.style==='string'?w.style:'custom',preset:typeof w.preset==='string'?w.preset:'',at:w.at,...(qualityMid(w.rootMid)?{rootMid:w.rootMid,version:Number.isSafeInteger(w.version)&&w.version>0?w.version:1}:{}),...(qualityMid(w.parentMid)&&w.parentMid!==w.mid?{parentMid:w.parentMid}:{}),...(typeof w.previewFileId==='string'&&w.previewFileId.length>0?{previewAvailable:true}:{})}));
 }

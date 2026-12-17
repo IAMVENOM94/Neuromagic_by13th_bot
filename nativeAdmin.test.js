@@ -357,3 +357,21 @@ test('comparison reads only owned archived originals or exact previous versions 
  assert.ok(worker.includes("queueArchive(id,children[i],'original',item.mime,item.fileId)"));
  assert.ok(js.includes("compare:true"));assert.ok(js.includes('galleryCompareSeq'));assert.ok(js.includes('ctx.clip()'));assert.ok(js.includes("$('gallery-compare-range').oninput=drawGalleryCompare"));
 });
+
+
+import {memberComparisonFile} from './tgcloud/lib/nativeAdminModel.js';
+test('comparison keeps a private source reference with each delivered history item and supports old recipes',()=>{
+ const raw=completeAccount(null,'new_work',{fileId:'result-png',sourceFileId:'source-jpeg',style:'magic',at:10});
+ const work=memberWork(raw,'new_work');
+ assert.equal(memberComparisonFile(work,null),'source-jpeg');
+ assert.equal(memberComparisonFile(work,{fileId:'older-recipe'}),'source-jpeg');
+ assert.equal(memberComparisonFile({fileId:'result-png'},{fileId:'legacy-source'}),'legacy-source');
+ assert.equal(memberComparisonFile({fileId:'result-png'},{fileId:'result-png'}),null);
+ assert.equal(memberComparisonFile({fileId:'result-png',sourceFileId:'x'.repeat(1025)},null),null);
+ assert.equal(memberComparisonFile(null,{fileId:'foreign'}),null);
+ assert.doesNotMatch(JSON.stringify(memberHistory(raw)),/source-jpeg|sourceFileId/);
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ const route=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('async function smallImage'));
+ assert.ok(route.includes("kv.get('recipe:'+id+':'+work.mid"));assert.ok(route.includes("readOwnedPreview(id,{fileId:file},'compare-source',id,offset)"));
+ assert.doesNotMatch(route,/input\.fileId/);assert.ok(data.includes("category!=='compare-source'"));
+});

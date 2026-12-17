@@ -66,7 +66,7 @@ export function completeAccount(raw,mid,work){
   const parent=typeof work.sourceFileId==='string'?a.history.find(w=>w.fileId===work.sourceFileId&&qualityMid(w.mid)&&w.mid!==mid):null;
   const root=parent?(qualityMid(parent.rootMid)?parent.rootMid:parent.mid):mid;
   const version=parent?1+Math.max(1,...a.history.filter(w=>w.mid===root||w.rootMid===root).map(w=>Number.isSafeInteger(w.version)&&w.version>0&&w.version<100000?w.version:1)):1;
-  const entry={mid,fileId:work.fileId,style:work.style,preset:work.preset||'',at:work.at,rootMid:root,version,...(parent?{parentMid:parent.mid}:{}),...(typeof work.previewFileId==='string'&&work.previewFileId.length>0&&work.previewFileId.length<=1024?{previewFileId:work.previewFileId}:{})};
+  const entry={mid,fileId:work.fileId,style:work.style,preset:work.preset||'',at:work.at,rootMid:root,version,...(parent?{parentMid:parent.mid}:{}),...(typeof work.sourceFileId==='string'&&work.sourceFileId.length>0&&work.sourceFileId.length<=1024&&work.sourceFileId!==work.fileId?{sourceFileId:work.sourceFileId}:{}),...(typeof work.previewFileId==='string'&&work.previewFileId.length>0&&work.previewFileId.length<=1024?{previewFileId:work.previewFileId}:{})};
   a.history=[entry,...a.history].slice(0,HISTORY_LIMIT);
  }
  return a;
