@@ -390,7 +390,6 @@ async function studioDraft(id,session){
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
 import {stickerSettings} from './photoFlow.js';
-import {stickerPngTransparency} from './generationDiagnostics.js';
 import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
@@ -658,7 +657,7 @@ export async function memberStickerPack(input,ctx){
    const rows=await db.all(STUDIO_CHUNK_READ,{...params,':offset':offset});if(!rows.length)throw packError('PNG загружен не полностью.');
    for(const row of rows){if(row.offset!==offset)throw packError('PNG загружен не полностью.');studioChunkInfo(draft,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;}
   }
-  if(bytes.length<45||new DataView(bytes.buffer).getUint32(16)!==512||new DataView(bytes.buffer).getUint32(20)!==512||stickerPngTransparency(bytes))throw packError('Нужен проверенный прозрачный PNG 512 × 512.','PACK_PNG_INVALID');
+  if(bytes.length<45||memberPreviewMime(bytes,STICKER_PACK_BYTES)!=='image/png'||String.fromCharCode(...bytes.subarray(12,16))!=='IHDR'||new DataView(bytes.buffer).getUint32(8)!==13||new DataView(bytes.buffer).getUint32(16)!==512||new DataView(bytes.buffer).getUint32(20)!==512)throw packError('Нужен PNG 512 × 512.','PACK_PNG_INVALID');
   let name=draft.name;
   if(name){if(!packs.some(p=>p.name===name&&p.status==='ready'))throw packError('Набор недоступен.');}
   else{

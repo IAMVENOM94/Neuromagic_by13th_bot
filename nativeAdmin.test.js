@@ -402,8 +402,8 @@ test('static sticker export uses verified PNG bytes, alpha and Telegram dimensio
  assert.deepEqual(fit(500,1000),{w:256,h:512,x:128,y:0});
  assert.throws(()=>fit(0,1024));assert.throws(()=>fit(10000,10000));
  assert.ok(js.includes('STICKER_EXPORT_LIMIT=512*1024'));assert.ok(js.includes('blob.size<=STICKER_EXPORT_LIMIT'));
- assert.ok(js.includes('blob.type!==mime'));assert.ok(js.includes('ctx.getImageData(rect.x,rect.y,rect.w,rect.h)'));
- assert.ok(js.includes("if(!transparent||!visible)throw Error('STICKER_OPAQUE')"));
+ assert.ok(js.includes('blob.type!==mime'));assert.ok(js.includes("canvas.getContext('2d',{alpha:true})"));
+ assert.doesNotMatch(js,/throw Error\('STICKER_OPAQUE'\)/);
  assert.ok(js.includes('blob=await encodeStickerExport(blob,format)'));
  assert.ok(js.includes("format!==null&&(w.kind!=='sticker'"));
 });
@@ -430,8 +430,7 @@ test('custom sticker styles preserve mandatory alpha and cannot be empty',()=>{
  assert.match(stickerPrompt(input,[]),/Аниме/);assert.match(stickerPrompt(input,[]),/NON-NEGOTIABLE OUTPUT/);
  assert.throws(()=>stickerSettings({...input,customStylePrompt:''}));
  const code=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
- assert.ok(code.indexOf('const issue=stickerPngTransparency(bytes)')<code.indexOf('const review=await qualityReviewGate'));
- assert.ok(code.includes("recipe?.mode==='sticker'&&stickerPngTransparency(bytes)"));
+ assert.doesNotMatch(code,/stickerPngTransparency|repairStickerBackground/);
  assert.ok(code.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
 });
 
@@ -445,7 +444,7 @@ test('sticker pack names and titles are bounded and server-owned',()=>{
  assert.equal(stickerPackTitle('  Реакции  '),'Реакции');assert.equal(stickerPackRows([{name,title:'test',status:'ready'},{name:'https://evil',title:'bad',status:'ready'}]).length,1);
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=data.slice(data.indexOf('export async function memberStickerPack'));
  assert.ok(code.includes('const {id}=await requireMember(ctx)'));assert.ok(code.includes("work?.kind!=='sticker'"));
- assert.ok(code.includes('stickerPngTransparency(bytes)'));assert.ok(code.includes('api.uploadStickerFile'));assert.ok(code.includes('api.createNewStickerSet'));assert.ok(code.includes('api.addStickerToSet'));
+ assert.doesNotMatch(code,/stickerPngTransparency/);assert.ok(code.includes("memberPreviewMime(bytes,STICKER_PACK_BYTES)!=='image/png'"));assert.ok(code.includes('api.uploadStickerFile'));assert.ok(code.includes('api.createNewStickerSet'));assert.ok(code.includes('api.addStickerToSet'));
  assert.ok(code.indexOf('await kv.set(packOpKey(id,draft.session),pending')<code.indexOf('await api.createNewStickerSet'));
  assert.doesNotMatch(code,/reserveGeneration|submitBackground|debitPaid/);
 });
@@ -478,4 +477,12 @@ test('pack selection accumulates distinct works and publishes sequentially into 
  assert.equal(stickerApiResult({result:true}),true);assert.equal(stickerSetCount({result:set},'test'),2);assert.throws(()=>stickerSetCount(set,'wrong'));
  assert.equal(stickerSetContains(set,{file_unique_id:'u1'}),true);assert.equal(stickerSetContains(set,{file_id:'f2'}),true);assert.equal(stickerSetContains(set,{file_id:'other'}),false);
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');assert.ok(data.includes('count<=before&&!duplicate'));assert.ok(data.includes('stickerApiResult(ok)!==true'));
+});
+
+
+test('sticker originals are delivered unchanged; alpha heuristics never block export or pack publication',()=>{
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ assert.doesNotMatch(gen,/stickerPngTransparency|repairStickerBackground/);assert.doesNotMatch(data,/stickerPngTransparency/);assert.doesNotMatch(js,/STICKER_OPAQUE/);
+ assert.ok(js.includes("input.original===true?canvas.toDataURL('image/png')"));assert.ok(gen.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
+ assert.ok(data.includes('getUint32(16)!==512'));assert.ok(data.includes('input.bytes>STICKER_PACK_BYTES'));
 });

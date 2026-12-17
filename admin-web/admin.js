@@ -952,7 +952,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
      const scale=Math.min(1,768/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');
      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
-     const small=canvas.toDataURL('image/webp',0.86);
+     const small=input.original===true?canvas.toDataURL('image/png'):canvas.toDataURL('image/webp',0.86);
      if(!/^data:image\//.test(small))throw Error('preview encode');
      img.onload=null;img.src=small;
     }catch{}
@@ -1042,13 +1042,13 @@ async function downloadGalleryOriginal(w,button,seq,status=$('member-gallery-sta
    status.textContent='Подготовка оригинала PNG без повторной генерации…';
    if(end===total){
     let blob=new Blob(parts,{type:'image/png'});
-    if(format){button.textContent='Подготовка 512 px…';status.textContent='Проверяем прозрачность, размеры и вес…';blob=await encodeStickerExport(blob,format);if(!current())return;}
+    if(format){button.textContent='Подготовка 512 px…';status.textContent='Подготавливаем размер и вес…';blob=await encodeStickerExport(blob,format);if(!current())return;}
     galleryDownloadUrl=URL.createObjectURL(blob);galleryDownloadButton=button;galleryDownloadFormat=format;
     button.textContent='Сохранить '+(format?format.toUpperCase()+' 512':'PNG');
     status.textContent=format?'Готово: 512 × 512 · '+Math.ceil(blob.size/1024)+' КБ. Нажми кнопку сохранения.':'Оригинал готов. Нажми «Сохранить PNG».';return;
    }
   }
- }catch(e){if(current()){button.textContent=galleryDownloadLabel(format);status.textContent=format?(e?.message==='STICKER_OPAQUE'?'У изображения нет прозрачного фона. Создай стикер с прозрачным фоном.':e?.message==='STICKER_TOO_LARGE'?'Файл больше 512 КБ. '+(format==='png'?'Попробуй WEBP.':'Упрощённый стикер будет легче.'):e?.message==='STICKER_FORMAT'?'Этот браузер не поддерживает выбранный формат. Попробуй PNG или другое устройство.':'Не удалось подготовить стикер. Попробуй повторить.'):'Оригинал не удалось загрузить. Используй «Получить в чате».';}}
+ }catch(e){if(current()){button.textContent=galleryDownloadLabel(format);status.textContent=format?(e?.message==='STICKER_TOO_LARGE'?'Файл больше 512 КБ. '+(format==='png'?'Попробуй WEBP.':'Упрощённый стикер будет легче.'):e?.message==='STICKER_FORMAT'?'Этот браузер не поддерживает выбранный формат. Попробуй PNG или другое устройство.':'Не удалось подготовить стикер. Попробуй повторить.'):'Оригинал не удалось загрузить. Используй «Получить в чате».';}}
  finally{parts.length=0;galleryDownloadBusy=false;if(current())button.disabled=memberBusy;}
 }
 // Resample the verified original, never a compressed gallery thumbnail.
@@ -1065,11 +1065,7 @@ async function encodeStickerExport(original,format,packOptimize=false){
   const rect=stickerExportRect(img.naturalWidth,img.naturalHeight),canvas=document.createElement('canvas');canvas.width=canvas.height=512;
   const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)throw Error('STICKER_DECODE');
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(img,rect.x,rect.y,rect.w,rect.h);
-  // Inspect the content region: transparent padding alone is not background removal.
-  const pixels=ctx.getImageData(rect.x,rect.y,rect.w,rect.h).data;
-  let transparent=false,visible=false;
-  for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)transparent=true;if(pixels[i]>0)visible=true;}
-  if(!transparent||!visible)throw Error('STICKER_OPAQUE');
+  // Canvas retains the original alpha; do not reject artwork using alpha thresholds.
   const mime='image/'+format;
   for(const quality of format==='webp'?[0.95,0.85,0.7,0.55,0.4,0.25]:[undefined]){
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,quality));
@@ -1555,7 +1551,7 @@ function studioPoll(immediate=false){
    const x=await studioRpc({action:'member_studio_status'});
    const wasActive=studioLastActive||memberData?.active;studioLastActive=x.active;studioRenderProgress(x);
    if(memberData)memberData.active=x.active;
-   if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' фото готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' фото. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):x.job?.code?.startsWith('STICKER_')?'Стикер не прошёл проверку прозрачности. Проверь сообщение в чате и возврат кредитов.':x.job?.stage==='Готово'?'Готово! Проверь галерею.':x.job?.stage==='Ошибка'?'Обработка завершилась ошибкой. Проверь код и сообщение в чате.':'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
+   if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' фото готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' фото. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):x.job?.stage==='Готово'?'Готово! Проверь галерею.':x.job?.stage==='Ошибка'?'Обработка завершилась ошибкой. Проверь код и сообщение в чате.':'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
    if(studioRecoverMid){
     const recovered=x.batch?.rows?.find(r=>r.mid===studioRecoverMid);
     if(recovered?.done&&recovered.stage==='Готово'&&recovered.code!=='PNG_HISTORY_UNCONFIRMED'){
@@ -1946,7 +1942,7 @@ async function publishStickerPack(){
   showResult();await loadStickerPacks();status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. Открой набор в Telegram.';
  }catch(e){
   uncertain=uncertain||committed;if(name){packTargetName=name;showResult();}
-  const detail=e?.message==='STICKER_OPAQUE'?'У стикера нет прозрачного фона.':e?.message==='STICKER_TOO_LARGE'?'Оптимизированный PNG превышает 512 КБ.':e?.message||'Не удалось подготовить стикер.';
+  const detail=e?.message==='STICKER_TOO_LARGE'?'Оптимизированный PNG превышает 512 КБ.':e?.message||'Не удалось подготовить стикер.';
   // An ambiguous mutation is never automatically repeated; keep remaining choices.
   if(uncertain&&committed){const attempted=selected[added+duplicates];if(attempted)packWorks=packWorks.filter(v=>v.mid!==attempted.mid);}
   await loadStickerPacks();status.textContent='Добавлено: '+added+' · уже в наборе: '+duplicates+'. '+(uncertain?'Проверь спорный стикер в Telegram. Остальные не отправлены. ': '')+detail;
