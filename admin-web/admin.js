@@ -1554,7 +1554,7 @@ function studioPoll(immediate=false){
    const x=await studioRpc({action:'member_studio_status'});
    const wasActive=studioLastActive||memberData?.active;studioLastActive=x.active;studioRenderProgress(x);
    if(memberData)memberData.active=x.active;
-   if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' фото готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' фото. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
+   if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' фото готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' фото. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):x.job?.code?.startsWith('STICKER_')?'Стикер не прошёл проверку прозрачности. Проверь сообщение в чате и возврат кредитов.':x.job?.stage==='Готово'?'Готово! Проверь галерею.':x.job?.stage==='Ошибка'?'Обработка завершилась ошибкой. Проверь код и сообщение в чате.':'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
    if(studioRecoverMid){
     const recovered=x.batch?.rows?.find(r=>r.mid===studioRecoverMid);
     if(recovered?.done&&recovered.stage==='Готово'&&recovered.code!=='PNG_HISTORY_UNCONFIRMED'){

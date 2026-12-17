@@ -449,3 +449,17 @@ test('sticker pack names and titles are bounded and server-owned',()=>{
  assert.ok(code.indexOf('await kv.set(packOpKey(id,draft.session),pending')<code.indexOf('await api.createNewStickerSet'));
  assert.doesNotMatch(code,/reserveGeneration|submitBackground|debitPaid/);
 });
+
+
+import {repairStickerBackground} from './tgcloud/lib/generationDiagnostics.js';
+test('flat exterior is repaired without erasing enclosed white details, unsuitable images fail closed',()=>{
+ const chunk=(type,data)=>{const head=Buffer.alloc(8);head.writeUInt32BE(data.length);head.write(type,4);let crc=0xffffffff;for(const v of Buffer.concat([head.subarray(4),data])){crc^=v;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}const tail=Buffer.alloc(4);tail.writeUInt32BE((crc^0xffffffff)>>>0);return Buffer.concat([head,data,tail]);};
+ const png=(background,art=true)=>{const n=64,header=Buffer.alloc(13);header.writeUInt32BE(n,0);header.writeUInt32BE(n,4);header[8]=8;header[9]=2;const raw=Buffer.alloc(n*(n*3+1));for(let y=0;y<n;y++)for(let x=0;x<n;x++){const inside=x>10&&x<53&&y>10&&y<53,detail=x>24&&x<39&&y>24&&y<39;const p=art&&inside?(detail?[255,255,255]:[90,35,55]):background;raw.set(p,y*(n*3+1)+1+x*3);}return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);};
+ for(const bg of [[255,255,255],[0,255,0],[255,0,255]]){
+  const before=png(bg),after=repairStickerBackground(before,'white');assert.ok(after);assert.equal(stickerPngTransparency(after),'');
+  const decoded=stickerPngTransparency(after,true);const pixel=(x,y)=>Array.from(decoded.rgba.subarray((y*64+x)*4,(y*64+x)*4+4));
+  assert.deepEqual(pixel(0,0),[0,0,0,0]);assert.deepEqual(pixel(32,32),[255,255,255,255]);assert.deepEqual(pixel(20,20),[90,35,55,255]);
+ }
+ assert.equal(repairStickerBackground(png([255,255,255],false),'white'),null);
+ assert.equal(repairStickerBackground(png([120,120,120]),'white'),null);
+});

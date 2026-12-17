@@ -135,7 +135,7 @@ function inflateStickerPng(src,size){
 }
 // Fail closed: verify actual decoded alpha, not merely an RGBA header.
 // Require visible art and a predominantly fully transparent outer margin.
-export function stickerPngTransparency(bytes){
+export function stickerPngTransparency(bytes,decodeForRepair=false){
  try{
   if(!(bytes instanceof Uint8Array)||bytes.length<45||bytes.length>20*1024*1024||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error('png');
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),parts=[];let width=0,height=0,channels=0,color=-1,alpha=null,total=0,end=false,palette=false;
@@ -150,10 +150,12 @@ export function stickerPngTransparency(bytes){
    p=s+n+4;
   }
   if(!end||!total||!channels||(color===3&&!palette))throw Error('png');
-  if(color!==4&&color!==6&&!alpha)return 'STICKER_BACKGROUND_NOT_TRANSPARENT';
+  if(decodeForRepair&&(width>1536||![2,6].includes(color)||alpha))return null;
+  if(!decodeForRepair&&color!==4&&color!==6&&!alpha)return 'STICKER_BACKGROUND_NOT_TRANSPARENT';
   if(alpha&&((color===0&&alpha.length!==2)||(color===2&&alpha.length!==6)||(color===3&&alpha.length>palette)||color===4||color===6))throw Error('alpha');
   const compressed=new Uint8Array(total);let at=0;for(const part of parts){compressed.set(part,at);at+=part.length;}
   const stride=width*channels,raw=inflateStickerPng(compressed,(stride+1)*height);
+  const rgba=decodeForRepair?new Uint8Array(width*height*4):null;
   let prev=new Uint8Array(stride),row=new Uint8Array(stride),clear=0,visible=0,border=0,borderClear=0;
   function paeth(a,b,c){const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
   for(let y=0;y<height;y++){
@@ -163,12 +165,64 @@ export function stickerPngTransparency(bytes){
     if(color===6||color===4)v=row[i+channels-1];
     else if(color===3){if(row[i]>=palette)throw Error('palette');v=alpha[row[i]]??255;}
     else if(color===0)v=row[i]===alpha[0]*256+alpha[1]?0:255;
-    else if(color===2)v=[0,1,2].every(k=>row[i+k]===alpha[k*2]*256+alpha[k*2+1])?0:255;
+    else if(color===2&&alpha)v=[0,1,2].every(k=>row[i+k]===alpha[k*2]*256+alpha[k*2+1])?0:255;
+    if(rgba){const p=(y*width+x)*4;rgba[p]=row[i];rgba[p+1]=row[i+1];rgba[p+2]=row[i+2];rgba[p+3]=v;}
     if(v===0)clear++;else visible++;
     if(x===0||y===0||x===width-1||y===height-1){border++;if(v===0)borderClear++;}
    }
    [prev,row]=[row,prev];
   }
+  if(rgba)return {width,height,rgba};
   return clear>=Math.ceil(width*height*0.01)&&visible>0&&borderClear>=Math.ceil(border*0.95)?'':'STICKER_BACKGROUND_NOT_TRANSPARENT';
- }catch{return 'STICKER_PNG_UNVERIFIED';}
+ }catch{return decodeForRepair?null:'STICKER_PNG_UNVERIFIED';}
+}
+
+
+// Repair only a uniform exterior connected to the canvas edge. Never erase
+// isolated matching colors inside the design. Rebuild a narrow white outline
+// when white-on-white made the original outline indistinguishable.
+function encodeStickerRgba(width,height,rgba){
+ const stride=width*4,raw=new Uint8Array((stride+1)*height);
+ for(let y=0;y<height;y++)raw.set(rgba.subarray(y*stride,(y+1)*stride),y*(stride+1)+1);
+ const z=new Uint8Array(2+raw.length+5*Math.ceil(raw.length/65535)+4);z[0]=0x78;z[1]=0x01;
+ let p=2,a=1,b=0;for(let i=0;i<raw.length;){const n=Math.min(65535,raw.length-i),last=i+n===raw.length;z[p++]=last?1:0;z[p++]=n&255;z[p++]=n>>8;z[p++]=(~n)&255;z[p++]=((~n)>>8)&255;z.set(raw.subarray(i,i+n),p);p+=n;i+=n;}
+ for(const v of raw){a=(a+v)%65521;b=(b+a)%65521;}
+ new DataView(z.buffer).setUint32(p,((b<<16)|a)>>>0);
+ const table=Uint32Array.from({length:256},(_,i)=>{let v=i;for(let j=0;j<8;j++)v=(v>>>1)^((v&1)?0xedb88320:0);return v>>>0;});
+ const chunk=(type,data)=>{const out=new Uint8Array(data.length+12),view=new DataView(out.buffer);view.setUint32(0,data.length);for(let i=0;i<4;i++)out[i+4]=type.charCodeAt(i);out.set(data,8);let crc=0xffffffff;for(let i=4;i<out.length-4;i++)crc=(crc>>>8)^table[(crc^out[i])&255];view.setUint32(out.length-4,(crc^0xffffffff)>>>0);return out;};
+ const head=new Uint8Array(13),view=new DataView(head.buffer);view.setUint32(0,width);view.setUint32(4,height);head[8]=8;head[9]=6;
+ const parts=[Uint8Array.of(137,80,78,71,13,10,26,10),chunk('IHDR',head),chunk('IDAT',z),chunk('IEND',new Uint8Array(0))];
+ const result=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let at=0;for(const x of parts){result.set(x,at);at+=x.length;}return result;
+}
+export function repairStickerBackground(bytes,outline){
+ try{
+  const image=stickerPngTransparency(bytes,true);if(!image?.rgba)return null;
+  const {width:w,height:h,rgba:p}=image,n=w*h;
+  const corners=[0,w-1,(h-1)*w,n-1].map(i=>Array.from(p.subarray(i*4,i*4+4)));
+  const [r,g,b,a]=corners[0],white=Math.min(r,g,b)>=245,green=g>=210&&r<=40&&b<=40,magenta=r>=210&&b>=210&&g<=40;
+  if(a<250||!(white||green||magenta)||corners.some(v=>v[3]<250||Math.max(Math.abs(v[0]-r),Math.abs(v[1]-g),Math.abs(v[2]-b))>10))return null;
+  const candidate=i=>{const k=i*4;return p[k+3]===0||(Math.max(Math.abs(p[k]-r),Math.abs(p[k+1]-g),Math.abs(p[k+2]-b))<=18&&(white?Math.min(p[k],p[k+1],p[k+2])>=235:true));};
+  const seen=new Uint8Array(n),queue=new Uint32Array(n);let head=0,tail=0;
+  const add=i=>{if(!seen[i]&&candidate(i)){seen[i]=1;queue[tail++]=i;}};
+  for(let x=0;x<w;x++){add(x);add((h-1)*w+x);}for(let y=0;y<h;y++){add(y*w);add(y*w+w-1);}
+  while(head<tail){const i=queue[head++],x=i%w;if(x>0)add(i-1);if(x<w-1)add(i+1);if(i>=w)add(i-w);if(i<n-w)add(i+w);}
+  if(tail<n*.05||tail>n*.90)return null;
+  let border=0,removed=0;for(let i=0;i<n;i++){const x=i%w,y=Math.floor(i/w);if(x===0||x===w-1||y===0||y===h-1){border++;if(seen[i])removed++;}}
+  if(removed<border*.98)return null;
+  // Retain a uniform thin band of white pixels next to the foreground.
+  // This is a conservative replacement for an otherwise invisible white outline.
+  let keep=null;
+  if(white&&outline==='white'){
+   keep=new Uint8Array(n);const radius=Math.max(1,Math.min(10,Math.round(w*.007)));
+   // Multi-source Manhattan distance from the intact design, only in the removed region.
+   let start=0,end=0;for(let i=0;i<n;i++)if(seen[i]){
+    const x=i%w;if(x>0&&!seen[i-1]||x<w-1&&!seen[i+1]||i>=w&&!seen[i-w]||i<n-w&&!seen[i+w]){keep[i]=1;queue[end++]=i;}
+   }
+   const addBand=(i,d)=>{if(seen[i]&&!keep[i]){keep[i]=d;queue[end++]=i;}};
+   while(start<end){const i=queue[start++],d=keep[i];if(d>=radius)continue;const x=i%w;if(x>0)addBand(i-1,d+1);if(x<w-1)addBand(i+1,d+1);if(i>=w)addBand(i-w,d+1);if(i<n-w)addBand(i+w,d+1);}
+  }
+  for(let i=0;i<n;i++)if(seen[i]&&!keep?.[i]){const k=i*4;p[k]=p[k+1]=p[k+2]=p[k+3]=0;}
+  const result=encodeStickerRgba(w,h,p);
+  return stickerPngTransparency(result)===''?result:null;
+ }catch{return null;}
 }

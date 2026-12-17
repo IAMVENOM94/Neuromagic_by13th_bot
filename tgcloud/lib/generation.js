@@ -13,7 +13,7 @@ import {compensateTechnicalFailure} from './wallet.js';
 import {queueArchive} from './archive.js';
 import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './pollRecovery.js';
 import { settleBudget } from './economy.js';
-import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng,stickerPngTransparency} from './generationDiagnostics.js';
+import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng,stickerPngTransparency,repairStickerBackground} from './generationDiagnostics.js';
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;
@@ -169,7 +169,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
   const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeatReady?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
   if(!receipt){
    if(!(bytes instanceof Uint8Array)||!bytes.length)return false;
-   if(recipe?.mode==='sticker'&&stickerPngTransparency(bytes))return false;
+   if(recipe?.mode==='sticker'&&stickerPngTransparency(bytes)){bytes=repairStickerBackground(bytes,recipe.sticker?.outline);if(!bytes||stickerPngTransparency(bytes))return false;}
    if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
    await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
    const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+' · Фото '+String(mid).split('-p').pop()+' из пакета\n'+(recipe?.mode==='sticker'?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
@@ -203,7 +203,11 @@ export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
   try{bytes=decodeBase64(image.result);if(bytes.length<8||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error('INVALID_PNG');}catch(e){return fail(id,mid,diagnosticCode(e,'PNG_DECODE'),{reason:confirmedInvalidPng(data,bytes),responseId:data.id});}
   if(recipe?.mode==='sticker'){
    const issue=stickerPngTransparency(bytes);
-   if(issue)return fail(id,mid,issue,{reason:issue,responseId:data.id});
+   if(issue){
+    const repaired=issue==='STICKER_BACKGROUND_NOT_TRANSPARENT'?repairStickerBackground(bytes,recipe.sticker?.outline):null;
+    if(!repaired||stickerPngTransparency(repaired))return fail(id,mid,issue,{reason:issue,responseId:data.id});
+    bytes=repaired;
+   }
   }
   const review=await qualityReviewGate(id,mid,recipe);
   if(review.wait){await mark(id,mid,'AI: проверка качества');return;}
