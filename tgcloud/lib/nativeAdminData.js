@@ -390,6 +390,8 @@ async function studioDraft(id,session){
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
 import {stickerSettings} from './photoFlow.js';
+import {stickerPngTransparency} from './generationDiagnostics.js';
+import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
  if(!['ready','custom','retouch','editor','personal','sticker'].includes(mode))throw studioError('Выбери инструмент.');
@@ -592,4 +594,92 @@ export async function memberPayment(input,ctx){
   try{return await nativeStarsInvoice(id,input);}catch(e){const code=['PAY_CONFIRM','PAY_PRICE','PAY_DISABLED','PAY_BUSY','PAY_ORDER','PAY_LINK'].includes(e?.message)?e.message:'PAY_UNKNOWN';throw memberError(code==='PAY_PRICE'?'Тариф изменился. Обнови цены.':code==='PAY_DISABLED'?'Покупки Stars сейчас недоступны.':'Счёт не подтверждён. Не повторяй оплату, если уже было списание.',code);}
  }
  throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+}
+
+
+// Each pack mutation belongs to the verified Telegram user. A prepared PNG is
+// supplied by their Mini App, revalidated on the server and never billed as AI.
+const packKey=id=>'member:packs:v1:'+id;
+const packDraftKey=id=>'member:pack:draft:'+id;
+const packOpKey=(id,session)=>'member:pack:op:'+id+':'+session;
+const packError=(message,code='PACK_INVALID')=>memberError(message,code);
+async function packLocked(id,fn){
+ const key='member:pack:lock:'+id,token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(key,token,{ttl:120}))throw packError('Операция с набором уже выполняется.','PACK_BUSY');
+ try{return await fn();}finally{try{if(await cache.get(key)===token)await cache.delete(key);}catch{}}
+}
+async function packDraft(id,session){
+ if(!studioSessionId(session))throw packError('Неверный сеанс.');
+ const draft=await cache.get(packDraftKey(id));
+ if(draft?.session!==session||draft.expires<=Date.now())throw packError('Сеанс истёк. Подготовь стикер заново.','PACK_EXPIRED');
+ return draft;
+}
+export async function memberStickerPack(input,ctx){
+ const {id}=await requireMember(ctx),action=input.action;
+ if(action==='member_pack_list')return {packs:stickerPackRows(await kv.get(packKey(id),{consistent:true}))};
+ return packLocked(id,async()=>{
+  let packs=stickerPackRows(await kv.get(packKey(id),{consistent:true}));
+  if(action==='member_pack_check'){
+   const p=packs.find(v=>v.name===input.name);if(!p)throw packError('Набор не найден.');
+   try{const x=await api.getStickerSet({name:p.name});if(x?.name!==p.name||!Array.isArray(x.stickers)||x.title!==p.title&&p.status==='pending')throw Error('PACK_UNCONFIRMED');
+    packs=packs.map(v=>v.name===p.name?{...v,title:typeof x.title==='string'?x.title.slice(0,64):v.title,status:'ready'}:v);
+    await kv.set(packKey(id),packs);return {packs,count:x.stickers.length};
+   }catch{throw packError('Telegram пока не подтвердил набор. Проверь позже.','PACK_UNKNOWN');}
+  }
+  if(action==='member_pack_prepare'){
+   if(!studioSessionId(input.session)||!Number.isSafeInteger(input.bytes)||input.bytes<45||input.bytes>STICKER_PACK_BYTES||!STICKER_PACK_EMOJI.includes(input.emoji))throw packError('Неверный формат или эмодзи.');
+   const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+   if(work?.kind!=='sticker')throw packError('Выбери стикер из своей галереи.');
+   let title='',name='';
+   if(input.name){const p=packs.find(v=>v.name===input.name&&v.status==='ready');if(!p)throw packError('Набор не найден.');name=p.name;title=p.title;}
+   else{if(packs.length>=STICKER_PACK_LIMIT)throw packError('Доступно до 10 наборов в студии.');try{title=stickerPackTitle(input.title);}catch{throw packError('Название — от 1 до 64 символов.');}}
+   if(await kv.get(packOpKey(id,input.session),{consistent:true}))throw packError('Этот сеанс уже использован.','PACK_UNKNOWN');
+   const old=await cache.get(packDraftKey(id));if(old?.session)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':'pack_'+old.session});
+   await db.run(STUDIO_CHUNK_PRUNE,{':before':Date.now()-STUDIO_SESSION_TTL*1000});
+   await cache.set(packDraftKey(id),{session:input.session,mid:work.mid,kind:'upload',mime:'image/png',bytes:input.bytes,emoji:input.emoji,title,name,expires:Date.now()+STUDIO_SESSION_TTL*1000},{ttl:STUDIO_SESSION_TTL});
+   return {ready:true};
+  }
+  if(!studioSessionId(input.session))throw packError('Неверный сеанс.');
+  if(action==='member_pack_commit'){
+   const known=await kv.get(packOpKey(id,input.session),{consistent:true});if(known)return known;
+  }
+  const draft=await packDraft(id,input.session),params={':uid':id,':session':'pack_'+draft.session,':slot':0};
+  if(action==='member_pack_chunk'){
+   let n;try{n=studioChunkInfo(draft,input.offset,input.body);}catch{throw packError('Повреждён фрагмент PNG.');}
+   const p={...params,':offset':input.offset};const x=await db.run(STUDIO_CHUNK_WRITE,{...p,':body':input.body,':now':Date.now()});
+   if(x.rowsAffected!==1){const old=await db.get(STUDIO_CHUNK_ONE,p);if(old?.body!==input.body)throw packError('Фрагмент изменился.');}
+   return {received:input.offset+n};
+  }
+  if(action!=='member_pack_commit'||input.confirmed!==true)throw packError('Подтверди публикацию.');
+  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.mid);
+  if(work?.kind!=='sticker')throw packError('Работа больше недоступна.');
+  const bytes=new Uint8Array(draft.bytes);let offset=0;
+  while(offset<bytes.length){
+   const rows=await db.all(STUDIO_CHUNK_READ,{...params,':offset':offset});if(!rows.length)throw packError('PNG загружен не полностью.');
+   for(const row of rows){if(row.offset!==offset)throw packError('PNG загружен не полностью.');studioChunkInfo(draft,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;}
+  }
+  if(bytes.length<45||new DataView(bytes.buffer).getUint32(16)!==512||new DataView(bytes.buffer).getUint32(20)!==512||stickerPngTransparency(bytes))throw packError('Нужен проверенный прозрачный PNG 512 × 512.','PACK_PNG_INVALID');
+  let name=draft.name;
+  if(name){if(!packs.some(p=>p.name===name&&p.status==='ready'))throw packError('Набор недоступен.');}
+  else{
+   if(packs.length>=STICKER_PACK_LIMIT)throw packError('Лимит наборов.');
+   const me=await api.getMe();name=stickerPackName(draft.session,me?.username);
+   if(packs.some(p=>p.name===name))throw packError('Этот набор уже зарегистрирован.');
+  }
+  const uploaded=await api.uploadStickerFile({user_id:id,sticker:new InputFile(bytes,'sticker.png',{type:'image/png'}),sticker_format:'static'});
+  if(typeof uploaded?.file_id!=='string'||!uploaded.file_id)throw packError('Telegram не подтвердил загрузку PNG.');
+  const sticker={sticker:uploaded.file_id,format:'static',emoji_list:[draft.emoji]};
+  // Persist the uncertain state BEFORE issuing the one external mutation.
+  const pending={unknown:true,name,title:draft.title};
+  await kv.set(packOpKey(id,draft.session),pending,{ttl:86400});
+  if(!draft.name){packs=[{name,title:draft.title,status:'pending'},...packs];await kv.set(packKey(id),packs);}
+  try{
+   const ok=draft.name?await api.addStickerToSet({user_id:id,name,sticker}):await api.createNewStickerSet({user_id:id,name,title:draft.title,stickers:[sticker],sticker_type:'regular'});
+   if(ok!==true)throw Error('PACK_UNKNOWN');
+   if(!draft.name){packs=packs.map(p=>p.name===name?{...p,status:'ready'}:p);await kv.set(packKey(id),packs);}
+   const result={ok:true,name,title:draft.title};await kv.set(packOpKey(id,draft.session),result,{ttl:86400});
+   return result;
+  }catch{return pending;}
+  finally{try{await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':params[':session']});await cache.delete(packDraftKey(id));}catch{}}
+ });
 }

@@ -194,3 +194,5 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #member-works .sticker-preview{aspect-ratio:1/1;background:repeating-conic-gradient(#292633 0% 25%,#393543 0% 50%) 0 0/18px 18px}
 
 .sticker-export{font-size:12px!important;min-height:40px!important;padding:6px!important;margin:0!important;line-height:1.2;overflow-wrap:anywhere}
+
+#sticker-pack-panel{scroll-margin:12px}#sticker-pack-panel h2{margin-top:0}.pack-list-item{padding:10px}.pack-list-item strong{display:block;overflow-wrap:anywhere}#sticker-pack-form{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}#sticker-pack-form label{display:block;margin:7px 0 3px;color:var(--muted);font-size:13px}

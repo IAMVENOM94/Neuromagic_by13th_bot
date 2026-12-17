@@ -434,3 +434,18 @@ test('custom sticker styles preserve mandatory alpha and cannot be empty',()=>{
  assert.ok(code.includes("recipe?.mode==='sticker'&&stickerPngTransparency(bytes)"));
  assert.ok(code.includes("if(recipe?.mode!=='sticker')try{const sent=await api.sendPhoto"));
 });
+
+
+import {stickerPackName,stickerPackTitle,stickerPackRows} from './tgcloud/lib/nativeAdminModel.js';
+test('sticker pack names and titles are bounded and server-owned',()=>{
+ const session='a'.repeat(32),name=stickerPackName(session,'Neuromagic_by13th_bot');
+ assert.match(name,/^nm[a-f0-9]+_by_neuromagic_by13th_bot$/);assert.ok(name.length<=64);
+ assert.ok(stickerPackName(session,'a'.repeat(32)).length<=64);
+ assert.throws(()=>stickerPackName('../bad','bot123'));assert.throws(()=>stickerPackTitle(' '));assert.throws(()=>stickerPackTitle('x'.repeat(65)));
+ assert.equal(stickerPackTitle('  Реакции  '),'Реакции');assert.equal(stickerPackRows([{name,title:'test',status:'ready'},{name:'https://evil',title:'bad',status:'ready'}]).length,1);
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=data.slice(data.indexOf('export async function memberStickerPack'));
+ assert.ok(code.includes('const {id}=await requireMember(ctx)'));assert.ok(code.includes("work?.kind!=='sticker'"));
+ assert.ok(code.includes('stickerPngTransparency(bytes)'));assert.ok(code.includes('api.uploadStickerFile'));assert.ok(code.includes('api.createNewStickerSet'));assert.ok(code.includes('api.addStickerToSet'));
+ assert.ok(code.indexOf('await kv.set(packOpKey(id,draft.session),pending')<code.indexOf('await api.createNewStickerSet'));
+ assert.doesNotMatch(code,/reserveGeneration|submitBackground|debitPaid/);
+});

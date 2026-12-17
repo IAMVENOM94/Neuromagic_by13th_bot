@@ -137,3 +137,20 @@ export function updateMemberFavorites(raw,stored,mid,enabled){
  if(typeof enabled!=='boolean'||!memberWork(raw,mid))throw Error('MEMBER_FAVORITE_INVALID');
  const ids=new Set(memberFavoriteIds(raw,stored));if(enabled)ids.add(mid);else ids.delete(mid);return [...ids];
 }
+
+
+// Pack IDs are generated from the verified bot username and a random session;
+// no client-supplied Telegram set name is used for creating new sets.
+export const STICKER_PACK_LIMIT=10,STICKER_PACK_BYTES=512*1024;
+export const STICKER_PACK_EMOJI=Object.freeze(['😊','😂','❤️','🔥','👍','😎','😡','😢','🎉','✨']);
+export function stickerPackTitle(value){
+ if(typeof value!=='string')throw Error('PACK_TITLE');
+ const title=value.trim();if(!title||title.length>64||/[\x00-\x1f\x7f]/.test(title))throw Error('PACK_TITLE');return title;
+}
+export function stickerPackName(session,bot){
+ if(!studioSessionId(session)||typeof bot!=='string'||!/^[A-Za-z0-9_]{5,32}$/.test(bot)||bot.includes('__'))throw Error('PACK_NAME');
+ const suffix='_by_'+bot.toLowerCase();return 'nm'+session.slice(0,Math.min(32,62-suffix.length))+suffix;
+}
+export function stickerPackRows(raw){
+ return (Array.isArray(raw)?raw:[]).filter(p=>p&&typeof p.name==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(p.name)&&typeof p.title==='string'&&p.title.length<=64&&['pending','ready'].includes(p.status)).slice(0,STICKER_PACK_LIMIT);
+}
