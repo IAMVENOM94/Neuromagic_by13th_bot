@@ -87,6 +87,10 @@ test('automatic and manual compensation share one credit; preflight restore and 
  const noDebit=init('noDebit','failed',0,false);assert.equal(auto.run({...noDebit,kind:'paid'}).changes,0);
  const ambiguous=init('ambiguous','failed');assert.equal(auto.run({...ambiguous,reason:'SUBMIT_TIMEOUT'}).changes,0);
  const broken=init('broken','completed');assert.equal(auto.run({...broken,reason:'PNG_INVALID_SIGNATURE'}).changes,1);
+ const sticker=init('sticker','completed');assert.equal(auto.run({...sticker,reason:'STICKER_BACKGROUND_NOT_TRANSPARENT'}).changes,1);assert.equal(auto.run({...sticker,reason:'STICKER_BACKGROUND_NOT_TRANSPARENT'}).changes,0);
+ const unchecked=init('unchecked','completed');assert.equal(auto.run({...unchecked,reason:'STICKER_PNG_UNVERIFIED'}).changes,1);
+ const sentSticker=init('sentSticker','completed',1);assert.equal(auto.run({...sentSticker,reason:'STICKER_BACKGROUND_NOT_TRANSPARENT'}).changes,0);
+ const pendingSticker=init('pendingSticker','in_progress');assert.equal(auto.run({...pendingSticker,reason:'STICKER_BACKGROUND_NOT_TRANSPARENT'}).changes,0);
  const prior=init('manual');
  d.prepare(QUALITY_REPORT_SQL).run({id:prior.job,uid:42,mid:'manual',style:'magic',reason:'technical',comment:'',now:1});
  assert.equal(manual.run({id:prior.job,kind:'paid',now:2}).changes,1);

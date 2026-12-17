@@ -49,7 +49,7 @@ SELECT 'quality:comp:'||:job,:uid,'quality_compensation',1,'automatic_technical'
 WHERE :kind IN ('paid','free')
 AND EXISTS(SELECT 1 FROM generation_metrics m WHERE m.id=:job AND m.delivered=0
  AND ((:reason='OPENAI_CONFIRMED_TECHNICAL_FAILURE' AND m.status IN ('failed','completed'))
- OR (:reason IN ('PNG_INVALID_ENCODING','PNG_INVALID_SIGNATURE') AND m.status='completed')))
+ OR (:reason IN ('PNG_INVALID_ENCODING','PNG_INVALID_SIGNATURE','STICKER_BACKGROUND_NOT_TRANSPARENT','STICKER_PNG_UNVERIFIED') AND m.status='completed')))
 AND NOT EXISTS(SELECT 1 FROM wallet_events w WHERE w.id='restore:'||:job)
 AND (:kind='free' OR EXISTS(SELECT 1 FROM wallet_events d WHERE d.id='debit:'||:job AND d.user_id=:uid AND d.kind='generation' AND d.delta=-1))
 AND NOT EXISTS(SELECT 1 FROM quality_cases q WHERE q.id=:job AND q.status='closed')
