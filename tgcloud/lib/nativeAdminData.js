@@ -85,7 +85,7 @@ export async function readMemberCabinet(input,ctx){
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
- favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер'+(w.phrase?' · '+w.phrase:''):w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
+ favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер'+(w.phrase?' · '+w.phrase:''):w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:'')+(w.mid.startsWith('batch_')?' · Концепция '+w.mid.split('-p').pop():''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
@@ -396,7 +396,7 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
-import {stickerSettings,logoSettings,stickerPhraseBatch} from './photoFlow.js';
+import {stickerSettings,logoSettings,stickerPhraseBatch,logoConceptBatch} from './photoFlow.js';
 import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
@@ -486,6 +486,13 @@ export async function memberStudio(input,ctx){
    if(input.mode!=='sticker'||input.stickerPhrases!==undefined||input.sticker?.composition==='text'||sources.length<2||!sources.every(v=>v.kind==='upload')||!Array.isArray(input.stickerPhotoPhrases)||input.stickerPhotoPhrases.length!==sources.length)throw studioError('Нужно 2–5 фотографий с отдельными фразами.');
    try{const rows=stickerPhraseBatch(input.sticker,input.stickerPhotoPhrases);sources=sources.map((v,i)=>({...v,phrase:rows[i].phrase}));input={...input,sticker:rows[0]};}catch{throw studioError('Для каждого фото введи отдельную непустую фразу до 80 символов.');}
   }
+  if(input.logoCount!==undefined){
+   if(input.mode!=='logo'||!Number.isInteger(input.logoCount)||input.logoCount<1||input.logoCount>5)throw studioError('Выбери от 1 до 5 концепций.');
+   if(input.logoCount>1){
+    if(!Array.isArray(input.sources)||input.sources.length!==0)throw studioError('Несколько концепций доступны без референса.');
+    try{sources=logoConceptBatch(input.logo,input.logoCount).map(v=>({kind:'text',concept:v.concept}));}catch{throw studioError('Проверь параметры логотипа.');}
+   }
+  }
   const settings=await studioSettingsFromInput(id,input,definitions);
   if(settings.mode==='sticker'){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
@@ -553,11 +560,13 @@ export async function memberStudio(input,ctx){
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
   if(await cache.get('busy:'+id))throw studioError('Обработка уже выполняется.','STUDIO_BUSY');
   if(await kv.get('state:'+id,{consistent:true}))throw studioError('Отмени незавершённый выбор в чате.','STUDIO_CHAT_DRAFT');
+  const logoBatch=draft.settings.mode==='logo'&&draft.sources.length>1;
+  if(logoBatch){try{const concepts=logoConceptBatch(draft.settings.logo,draft.sources.length);if(!draft.sources.every((v,i)=>v.kind==='text'&&v.concept===concepts[i].concept))throw Error('LOGO_BATCH_INVALID');}catch{throw studioError('Пакет концепций повреждён. Подготовь заново.');}}
   const phraseBatch=draft.settings.mode==='sticker'&&draft.sources.length>1&&draft.sources.every(v=>v.kind==='text');
   const paired=draft.settings.mode==='sticker'&&draft.sources.some(v=>v.kind==='upload'&&v.phrase!==undefined);
   if(paired&&(!draft.sources.every(v=>v.kind==='upload')||draft.settings.sticker.composition==='text'))throw studioError('Пакет фото повреждён. Подготовь заново.');
   if(phraseBatch||paired){try{stickerPhraseBatch(draft.settings.sticker,draft.sources.map(v=>v.phrase));}catch{throw studioError('Пакет фраз повреждён. Подготовь заново.');}}
-  if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&(draft.sources.length===1||phraseBatch))))throw studioError('Загрузка не завершена.');
+  if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&(draft.sources.length===1||phraseBatch||logoBatch))))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
    const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
    if(!work||work.fileId!==draft.sources[0].fileId||work.kind==='sticker_animation')throw studioError('Работа больше недоступна.');
@@ -569,6 +578,7 @@ export async function memberStudio(input,ctx){
   const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
   const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
   if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase);
+  else if(logoBatch)s.logoCount=draft.sources.length;
   else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase);}
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.

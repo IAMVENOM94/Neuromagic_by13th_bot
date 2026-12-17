@@ -1,4 +1,4 @@
-import {batchItems,validBatchId,stickerPhraseBatch,stickerPhotoBatch} from './photoFlow.js';
+import {batchItems,validBatchId,stickerPhraseBatch,stickerPhotoBatch,logoConceptBatch} from './photoFlow.js';
 import { cache, kv, api, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
 import {qualityReviewGate} from './generationMetrics.js';
@@ -40,7 +40,7 @@ export async function batchOverview(id,parent){
  }));
  const finished=rows.filter(x=>x.done).length,success=rows.filter(x=>x.done&&x.stage==='Готово').length;
  const text='📚 Пакетная обработка · '+finished+'/'+rows.length+' завершено\nГотово PNG: '+success+'\n\n'+rows.map((row,i)=>(i+1)+'. '+row.stage+(row.code?' · '+row.code:'')).join('\n');
- return {rows,finished,success,total:rows.length,text,...(group.kind==='sticker'?{kind:'sticker'}:{})};
+ return {rows,finished,success,total:rows.length,text,...(['sticker','logo'].includes(group.kind)?{kind:group.kind}:{})};
 }
 async function finishBatchChild(id,mid,parent){
  if(!await activeJob({cache,kv},id,mid))return;
@@ -77,7 +77,10 @@ export async function unlock(id,mid){
 }
 export async function startBatch(id,s,panelId){
  const parent=String(s.messageId);let items;
- if(s.stickerPhrases!==undefined){
+ if(s.logoCount!==undefined){
+  if(s.mode!=='logo'||s.textOnly!==true||s.fileId||s.batchItems||s.studioUploads||s.stickerPhrases!==undefined||s.stickerPhotoPhrases!==undefined)return {ok:false,reason:'invalid_batch'};
+  try{items=logoConceptBatch(s.logo,s.logoCount).map(logo=>({textOnly:true,logo}));}catch{return {ok:false,reason:'invalid_batch'};}
+ }else if(s.stickerPhrases!==undefined){
   if(s.mode!=='sticker'||s.textOnly!==true||s.fileId||s.batchItems||s.studioUploads||s.stickerPhotoPhrases!==undefined)return {ok:false,reason:'invalid_batch'};
   try{items=stickerPhraseBatch(s.sticker,s.stickerPhrases).map(sticker=>({textOnly:true,sticker}));}catch{return {ok:false,reason:'invalid_batch'};}
  }else if(s.stickerPhotoPhrases!==undefined){
@@ -90,7 +93,7 @@ export async function startBatch(id,s,panelId){
  let ready=false,created=false;
  try{
   if(await kv.get(batchRunKey(id,parent),{consistent:true}))return {ok:false,reason:'duplicate'};
-  await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now(),...(s.mode==='sticker'?{kind:'sticker'}:{})},{ttl:86400});created=true;
+  await kv.set(batchRunKey(id,parent),{children,ready:false,createdAt:Date.now(),...(['sticker','logo'].includes(s.mode)?{kind:s.mode}:{})},{ttl:86400});created=true;
   const pricing=stylePrice(s.style,withStyleSnapshot(styles,s.style,s.styleSpec));
   const reservation=await reserveBatchGeneration(id,children,pricing.price,pricing.exclusive,s.priceQuote?.charged);
   if(!reservation.ok){await kv.delete(batchRunKey(id,parent));created=false;return reservation;}
@@ -99,7 +102,7 @@ export async function startBatch(id,s,panelId){
   for(const mid of children)await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
   if(panelId)await cache.set(progressKey(id,parent),panelId,{ttl:86400});
   if(String(await cache.get(lock))!==parent||await kv.get(resetKey(id,parent),{consistent:true}))throw Error('BATCH_CANCELLED');
-  await kv.set(batchRunKey(id,parent),{children,ready:true,createdAt:Date.now(),...(s.mode==='sticker'?{kind:'sticker'}:{})},{ttl:86400});
+  await kv.set(batchRunKey(id,parent),{children,ready:true,createdAt:Date.now(),...(['sticker','logo'].includes(s.mode)?{kind:s.mode}:{})},{ttl:86400});
   ready=true;
  }catch{
   // No enqueue has occurred yet. Only still-reserved jobs can be restored.
@@ -121,7 +124,7 @@ export async function startBatch(id,s,panelId){
   const item=items[i];
   try{
    if(!await activeJob({cache,kv},id,mid))return false;
-   const child={id,messageId:mid,...(item.textOnly?{textOnly:true}:{fileId:item.fileId,mime:item.mime}),...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:item.sticker||s.sticker}:{})};
+   const child={id,messageId:mid,...(item.textOnly?{textOnly:true}:{fileId:item.fileId,mime:item.mime}),...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:item.sticker||s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:item.logo}:{})};
    if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});
    return true;
   }catch{try{await mark(id,mid,'Запуск не подтверждён','BATCH_ENQUEUE_UNKNOWN');}catch{}return false;}
@@ -170,7 +173,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
   const done=await kv.get(batchDoneKey(id,mid),{consistent:true});
   if(done?.stage==='Готово'&&done.code!=='PNG_HISTORY_UNCONFIRMED')return true;
   let receipt=batchDeliveryReceipt(await kv.get(deliveryKey(id,mid),{consistent:true}));
-  const styleName=recipe?.mode==='sticker'?'Стикер':withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
+  const styleName=recipe?.mode==='sticker'?'Стикер':recipe?.mode==='logo'?'Логотип':withStyleSnapshot(styles,style,recipe?.styleSpec)[style]?.name||'Портрет';
   let repeatReady=false;
   if(recipe?.fileId)try{await kv.set('recipe:'+id+':'+mid,recipe,{ttl:86400});repeatReady=true;}catch{}
   const rows=[[{text:'✏️ Доработать результат',callback_data:'edit:'+mid}],...(repeatReady?[[{text:'🔁 Повторить обработку',callback_data:'r:'+mid}]]:[]),...qualityRows(String(mid))];
@@ -178,7 +181,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
    if(!(bytes instanceof Uint8Array)||!bytes.length)return false;
    if(!recovery&&!await activeJob({cache,kv},id,mid))return false;
    await cache.set(jobKey(id,mid),{stage:'Отправка оригинального PNG в Telegram',updated:Date.now()},{ttl:86400});
-   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(recipe?.mode==='sticker'?' · Стикер ':' · Фото ')+String(mid).split('-p').pop()+' из пакета\n'+(['sticker','logo','sticker_animation'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'neuromagic.png',{type:'image/png'}),caption:'✨ Готово! '+styleName+(recipe?.mode==='sticker'?' · Стикер ':recipe?.mode==='logo'?' · Концепция ':' · Фото ')+String(mid).split('-p').pop()+' из пакета\n'+(['sticker','logo','sticker_animation'].includes(recipe?.mode)?'1:1 • PNG':'9:16 • PNG')+(reviewCaption?'\n\n'+reviewCaption:''),reply_markup:{inline_keyboard:rows}});
    const msg=sent?.result||sent;
    receipt=batchDeliveryReceipt({fileId:msg?.document?.file_id,messageId:msg?.message_id,previewFileId:msg?.document?.thumbnail?.file_id||msg?.document?.thumb?.file_id||''});
    if(!receipt)throw Error('PNG_DELIVERY_UNCONFIRMED');

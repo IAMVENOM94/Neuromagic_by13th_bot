@@ -632,3 +632,16 @@ test('photo sticker batches keep each photo paired with its own phrase',()=>{
  assert.ok(gen.includes('stickerPhotoBatch(s.sticker,s.batchItems,s.stickerPhotoPhrases)'));assert.ok(gen.includes('sticker:item.sticker||s.sticker'));
  assert.ok(data.includes('if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase)'));assert.ok(js.includes('studioPhotoPhraseMap.delete(file)'));assert.ok(js.includes('stickerPhotoPhrases:photoPhrases'));
 });
+
+
+import {logoConceptBatch} from './tgcloud/lib/photoFlow.js';
+test('logo concept batch preserves brand constraints with independent design directions',()=>{
+ const base={name:'Мой бренд',look:'minimal',layout:'combined',background:'transparent',palette:'Gold',tagline:'Привет'};
+ const rows=logoConceptBatch(base,5);assert.deepEqual(rows.map(v=>v.concept),[1,2,3,4,5]);
+ assert.ok(rows.every(v=>v.name===base.name&&v.palette===base.palette&&v.background===base.background&&v.layout===base.layout));
+ const prompts=rows.map(v=>logoPrompt(v,[],false));assert.equal(new Set(prompts).size,5);assert.match(prompts[4],/Concept direction 5/);assert.doesNotMatch(prompts[4],/Concept direction 1:/);
+ for(const n of [0,1,6,2.5,'3'])assert.throws(()=>logoConceptBatch(base,n));
+ assert.throws(()=>logoSettings({...base,concept:6}));
+ const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
+ assert.ok(gen.includes('logoConceptBatch(s.logo,s.logoCount).map(logo=>({textOnly:true,logo}))'));assert.ok(gen.includes("mode:'logo',logo:item.logo"));assert.ok(data.includes('else if(logoBatch)s.logoCount=draft.sources.length'));assert.ok(js.includes('logoCount:count'));
+});
