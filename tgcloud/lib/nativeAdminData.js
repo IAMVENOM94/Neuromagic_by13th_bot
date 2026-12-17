@@ -390,7 +390,7 @@ async function studioDraft(id,session){
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
 import {stickerSettings} from './photoFlow.js';
-import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic} from './nativeAdminModel.js';
+import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
  if(!['ready','custom','retouch','editor','personal','sticker'].includes(mode))throw studioError('Выбери инструмент.');
@@ -621,7 +621,7 @@ export async function memberStickerPack(input,ctx){
   // Bounded concurrent reads. A failed read is unknown, never an old number.
   for(let i=0;i<own.length;i+=3) packs.push(...await Promise.all(own.slice(i,i+3).map(async p=>{
    try{const set=await api.getStickerSet({name:p.name});if(p.status==='pending'&&stickerApiResult(set)?.title!==p.title)throw Error('PACK_UNCONFIRMED');return {...stickerPackPublic(p,set),status:p.status};}
-   catch{return stickerPackPublic(p,null);}
+   catch(e){const kind=stickerPackErrorKind(e);return {...stickerPackPublic(p,null),readCode:kind};}
   })));
   return {packs};
  }
@@ -646,18 +646,25 @@ export async function memberStickerPack(input,ctx){
   if(action==='member_pack_delete'){
    const p=packs.find(v=>v.name===input.name);
    if(!p||input.confirmed!==true)throw packError('Подтверди удаление своего набора.');
-   // Never remove the local record on an ambiguous Telegram response.
+   // Confirm absence through getStickerSet after a failed or uncertain delete.
+   // Telegram may already have removed the set while our local registry still has it.
+   let alreadyAbsent=false;
    try{const deleted=stickerApiResult(await api.deleteStickerSet({name:p.name}));if(deleted!==true)throw Error('PACK_DELETE_UNKNOWN');}
-   catch{throw packError('Telegram не подтвердил удаление. Проверь набор перед повтором.','PACK_DELETE_UNKNOWN');}
+   catch(e){
+    const reason=stickerPackErrorKind(e);
+    try{const set=await api.getStickerSet({name:p.name});stickerSetCount(set,p.name);}
+    catch(check){if(stickerPackErrorKind(check)==='PACK_NOT_FOUND')alreadyAbsent=true;}
+    if(!alreadyAbsent)throw packError(stickerPackErrorText(reason==='PACK_NOT_FOUND'?'PACK_UNKNOWN':reason),reason==='PACK_NOT_FOUND'?'PACK_DELETE_UNKNOWN':reason);
+   }
    packs=packs.filter(v=>v.name!==p.name);await kv.set(packKey(id),packs);
-   return {deleted:true,packs:packs.map(v=>stickerPackPublic(v,null))};
+   return {deleted:true,alreadyAbsent,packs:packs.map(v=>stickerPackPublic(v,null))};
   }
   if(action==='member_pack_check'){
    const p=packs.find(v=>v.name===input.name);if(!p)throw packError('Набор не найден.');
    try{const x=stickerApiResult(await api.getStickerSet({name:p.name}));const count=stickerSetCount(x,p.name);if(x.title!==p.title&&p.status==='pending')throw Error('PACK_UNCONFIRMED');
     packs=packs.map(v=>v.name===p.name?{...v,title:typeof x.title==='string'?x.title.slice(0,64):v.title,status:'ready',count}:v);
     await kv.set(packKey(id),packs);return {packs:packs.map(v=>v.name===p.name?stickerPackPublic(v,x):stickerPackPublic(v,null)),count};
-   }catch{throw packError('Telegram пока не подтвердил набор. Проверь позже.','PACK_UNKNOWN');}
+   }catch(e){const kind=stickerPackErrorKind(e);throw packError(stickerPackErrorText(kind),kind);}
   }
   if(action==='member_pack_prepare'){
    if(!studioSessionId(input.session)||!Number.isSafeInteger(input.bytes)||input.bytes<45||input.bytes>STICKER_PACK_BYTES||!STICKER_PACK_EMOJI.includes(input.emoji))throw packError('Неверный формат или эмодзи.');

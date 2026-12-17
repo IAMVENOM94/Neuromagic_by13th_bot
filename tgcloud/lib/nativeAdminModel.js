@@ -196,3 +196,23 @@ export function stickerPackPublic(pack,set){
  const count=stickerSetCount(set,pack.name),ids=new Set(stickerSetIds(set));
  return {...base,status:'ready',title:typeof stickerApiResult(set).title==='string'?stickerApiResult(set).title.slice(0,64):pack.title,count,live:true,missing:stickerTrackedMembers(pack).filter(v=>!ids.has(v.id)).map(v=>v.mid)};
 }
+
+
+// Only explicit Bot API evidence of a nonexistent set can clear a stale record.
+// A timeout, permissions error or arbitrary HTTP 400 is NOT proof of deletion.
+export function stickerPackErrorKind(error){
+ const code=Number(error?.code??error?.error_code??error?.status??error?.statusCode);
+ const description=typeof error?.description==='string'?error.description:'';
+ if(code===400&&/^(?:Bad Request:\s*)?(?:STICKERSET_INVALID|STICKER_SET_INVALID|sticker set not found|sticker set is invalid|sticker set doesn't exist|sticker set does not exist|stickerset not found)$/i.test(description.trim()))return 'PACK_NOT_FOUND';
+ if(code===429)return 'PACK_RATE_LIMIT';
+ if(code===401||code===403||code===400&&/owner|creator|not created by|not enough rights|forbidden|STICKERSET_NOT_MODIFIED/i.test(description))return 'PACK_PERMISSION';
+ if(Number.isInteger(code)&&code>=400&&code<500)return 'PACK_TELEGRAM_'+code;
+ return 'PACK_UNKNOWN';
+}
+export function stickerPackErrorText(kind){
+ if(kind==='PACK_NOT_FOUND')return 'Набор не найден в Telegram.';
+ if(kind==='PACK_RATE_LIMIT')return 'Telegram ограничил частоту запросов. Попробуй позже.';
+ if(kind==='PACK_PERMISSION')return 'Telegram отказал в доступе. Бот может удалять только созданные им наборы.';
+ if(/^PACK_TELEGRAM_4\d\d$/.test(kind))return 'Telegram отклонил запрос (код '+kind.slice(-3)+'). Набор не удалён из списка.';
+ return 'Нет подтверждения от Telegram. Проверь набор перед повтором.';
+}

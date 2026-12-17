@@ -515,3 +515,19 @@ test('pack counts use live Telegram data and confirm the actual added sticker id
  assert.deepEqual(stickerSetIds(old),['u:a','u:b','u:c','u:d']);
  assert.deepEqual(stickerPackPublic({name:'test',title:'Test',status:'ready',members:[{mid:'work1',id:'u:a'},{mid:'work2',id:'u:f'}]},old).missing,['work2']);
 });
+
+
+import {stickerPackErrorKind,stickerPackErrorText} from './tgcloud/lib/nativeAdminModel.js';
+test('stale pack deletion distinguishes explicit absence from permission, rate limits and transport failures',()=>{
+ for(const description of ['Bad Request: STICKERSET_INVALID','Bad Request: sticker set not found','sticker set is invalid'])assert.equal(stickerPackErrorKind({code:400,description}),'PACK_NOT_FOUND');
+ assert.equal(stickerPackErrorKind({code:400,description:'Bad Request: invalid request'}),'PACK_TELEGRAM_400');
+ assert.equal(stickerPackErrorKind({code:400,description:'sticker set was not created by the bot'}),'PACK_PERMISSION');
+ assert.equal(stickerPackErrorKind({code:403,description:'Forbidden'}),'PACK_PERMISSION');
+ assert.equal(stickerPackErrorKind({code:429,description:'Too Many Requests'}),'PACK_RATE_LIMIT');
+ assert.equal(stickerPackErrorKind({code:500,description:'STICKERSET_INVALID'}),'PACK_UNKNOWN');
+ assert.equal(stickerPackErrorKind(Error('STICKERSET_INVALID')),'PACK_UNKNOWN');
+ assert.match(stickerPackErrorText('PACK_PERMISSION'),/только созданные им наборы/);
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),del=data.slice(data.indexOf("if(action==='member_pack_delete')"),data.indexOf("if(action==='member_pack_check')"));
+ assert.ok(del.includes('input.confirmed!==true'));assert.ok(del.includes('await api.getStickerSet({name:p.name})'));
+ assert.ok(del.includes("stickerPackErrorKind(check)==='PACK_NOT_FOUND'"));assert.ok(del.indexOf('if(!alreadyAbsent)throw')<del.indexOf('packs=packs.filter'));
+});
