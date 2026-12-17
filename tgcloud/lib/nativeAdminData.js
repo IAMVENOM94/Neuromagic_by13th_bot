@@ -5,7 +5,7 @@ import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_ANIMATION_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -254,12 +254,15 @@ async function telegramThumbnail(file){
  }catch{return null;}
 }
 async function telegramOriginalChunk(file,offset,allowGif=false){
+ const limit=allowGif?MEMBER_ANIMATION_LIMIT:MEMBER_ORIGINAL_LIMIT;
  // Old originals may be larger than an endpoint response. Read a bounded
  // window and send it separately; do not persist image bytes in the KV.
  try{
   const result=await api.getFileStream(file),total=result.file?.file_size;
   if(Number.isSafeInteger(total)){
-   if(total<12||total>MEMBER_ORIGINAL_LIMIT||offset>=total||!result.body)return null;
+   if(total>limit)return {available:false,reason:'PREVIEW_TOO_LARGE'};
+   if(total<12||offset>=total)return null;
+   if(!result.body)throw Error('PREVIEW_STREAM');
    const bytes=new Uint8Array(Math.min(MEMBER_PREVIEW_CHUNK,total-offset));
    let pos=0,written=0;
    for await(const part of result.body){
@@ -276,13 +279,14 @@ async function telegramOriginalChunk(file,offset,allowGif=false){
  // Some SDK versions do not provide the size on the streamed result.
  try{
   const bytes=await api.getFileContent(file);
-  if(!(bytes instanceof Uint8Array)||bytes.length>MEMBER_ORIGINAL_LIMIT)return null;
+  if(!(bytes instanceof Uint8Array))return null;
+  if(bytes.length>limit)return {available:false,reason:'PREVIEW_TOO_LARGE'};
   const part=bytes.subarray(offset,offset+MEMBER_PREVIEW_CHUNK),info=previewChunk(part,offset,bytes.length,null,allowGif);
   return info?{available:true,...info,base64:encodeBase64(part)}:null;
  }catch{return null;}
 }
 async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
- if(!validPreviewOffset(offset))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
+ if(!validPreviewOffset(offset,category==='animation'))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
  const lock='member:web:preview:'+category+':'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(lock,token,{ttl:25}))throw memberError('Предпросмотр уже загружается.','MEMBER_PREVIEW_BUSY');
  try{
@@ -293,7 +297,9 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
    if(archive)return {available:true,source:'archive_preview',mime:memberPreviewMime(archive),base64:encodeBase64(archive)};
   }
   const part=category==='animation'?await telegramOriginalChunk(work.fileId,offset,true):await telegramOriginalChunk(work.fileId,offset);
-  return part&&(category==='animation'?(offset!==0||part.mime==='image/gif'):(category!=='original'||offset!==0||part.mime==='image/png'))?{...part,source:'telegram_original'}:{available:false};
+  if(part?.available===false)return part;
+  if(!part)return {available:false,reason:'PREVIEW_READ_FAILED'};
+  return (category==='animation'?(offset!==0||part.mime==='image/gif'):(category!=='original'||offset!==0||part.mime==='image/png'))?{...part,source:'telegram_original'}:{available:false,reason:'PREVIEW_FORMAT'};
  }catch{return {available:false};}
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }

@@ -590,3 +590,23 @@ test('native GIF request sends reference, prompt and selected duration without s
  const done=completeAccount(a,'animated_a',{fileId:'gif',sourceFileId:'original',kind:'sticker_animation',style:'custom',at:11});
  assert.equal(done.history[0].rootMid,'animated_a');assert.equal(memberHistory(done)[0].kind,'sticker_animation');
 });
+
+
+import {MEMBER_ANIMATION_LIMIT} from './tgcloud/lib/nativeAdminModel.js';
+test('GIF previews allow the delivered animation size and keep animated bytes intact',()=>{
+ const first=new Uint8Array(MEMBER_PREVIEW_CHUNK);first.set(Buffer.from('GIF89a'));
+ const total=MEMBER_ORIGINAL_LIMIT+MEMBER_PREVIEW_CHUNK;
+ assert.equal(previewChunk(first,0,total),null);
+ assert.equal(previewChunk(first,0,total,null,true).mime,'image/gif');
+ assert.equal(previewChunk(first,0,MEMBER_ANIMATION_LIMIT+1,null,true),null);
+ const offset=Math.ceil(MEMBER_ORIGINAL_LIMIT/MEMBER_PREVIEW_CHUNK)*MEMBER_PREVIEW_CHUNK;
+ assert.equal(validPreviewOffset(offset),false);assert.equal(validPreviewOffset(offset,true),true);
+ assert.equal(previewChunk(new Uint8Array(MEMBER_PREVIEW_CHUNK),offset,offset+MEMBER_PREVIEW_CHUNK,null,true).nextOffset,null);
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),loader=js.slice(js.indexOf('function loadPrivatePreview'),js.indexOf('function pumpMemberPreviews'));
+ assert.ok(loader.includes('reader.readAsDataURL(blob)'));
+ assert.ok(loader.includes("mime!=='image/gif'"));assert.doesNotMatch(loader,/revokeObjectURL/);
+ assert.ok(loader.includes('input.animation===true?PREVIEW_ANIMATION_BYTES:PREVIEW_MAX_BYTES'));
+ const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
+ assert.ok(data.includes("validPreviewOffset(offset,category==='animation')"));
+ assert.ok(data.includes("allowGif?MEMBER_ANIMATION_LIMIT:MEMBER_ORIGINAL_LIMIT"));
+});
