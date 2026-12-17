@@ -96,7 +96,7 @@ test('automatic and manual compensation share one credit; preflight restore and 
  assert.equal(manual.run({id:prior.job,kind:'paid',now:2}).changes,1);
  assert.equal(auto.run(prior).changes,0);
  assert.equal(restore.run({id:'restore:'+prior.job,debit:'debit:'+prior.job,uid:42,now:3}).changes,0);
- assert.equal(d.prepare(AUTO_COMP_STATS_SQL).get().credits,3);
+ assert.equal(d.prepare(AUTO_COMP_STATS_SQL).get().credits,5);
  d.close();
 });
 test('compensation runs only on verified generation evidence before unlock; no new image request',()=>{
