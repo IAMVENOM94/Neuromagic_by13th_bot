@@ -389,7 +389,7 @@ test('sticker mode validates controls and isolates square transparent PNG from p
  const a=completeAccount(null,'sticker_1',{fileId:'result',kind:'sticker',style:'custom',at:10});
  assert.equal(memberHistory(a)[0].kind,'sticker');
  const worker=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
- assert.ok(worker.includes("mode:'sticker',sticker:s.sticker"));
+ assert.ok(worker.includes("mode:'sticker',sticker:item.sticker||s.sticker"));
 });
 
 

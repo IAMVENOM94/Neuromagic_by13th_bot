@@ -221,7 +221,7 @@ test('batch start explicitly reserves all credits before scheduling separate pro
  const gen=readSource(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8');
  const start=gen.slice(gen.indexOf('export async function startBatch'),gen.indexOf('export async function fail'));
  assert.ok(start.indexOf('await reserveBatchGeneration')<start.indexOf("await tasks.enqueue('generate'"));
- assert.match(start,/messageId:mid,fileId:item\.fileId/);
+ assert.match(start,/messageId:mid,\.\.\.\(item\.textOnly\?\{textOnly:true\}:\{fileId:item\.fileId,mime:item\.mime\}\)/);
  assert.match(start,/delay:i\*5/);
  assert.match(start,/BATCH_ENQUEUE_UNKNOWN/);
  assert.match(gen,/batchDoneKey\(id,mid\)/);
