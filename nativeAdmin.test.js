@@ -336,3 +336,14 @@ test('original gallery download is authenticated, excludes previews and retains 
  assert.match(fn,/action:'member_preview',mid:w.mid,original:true,offset/);assert.match(fn,/x.nextOffset!==/);assert.match(fn,/URL.createObjectURL/);assert.match(fn,/URL.revokeObjectURL/);assert.doesNotMatch(fn,/member_studio_start|member_payment_/);
  assert.ok(js.includes("Получить в чате"));assert.ok(js.includes("action:'member_work',mid:w.mid"));
 });
+
+
+test('private fullscreen gallery uses current filtered items and invalidates stale requests',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),css=readFileSync(new URL('./admin-web/admin.css',import.meta.url),'utf8');
+ assert.ok(html.includes('<dialog id="gallery-viewer"'));assert.ok(html.includes('aria-labelledby="gallery-viewer-title"'));
+ assert.ok(js.includes('openGalleryViewer(items,w.mid,seq)'));assert.ok(js.includes('galleryViewer={items:items.slice(),index,seq}'));
+ assert.ok(js.includes('index<0||index>=galleryViewer.items.length'));assert.ok(js.includes('galleryViewerSeq===token&&seq===memberGallerySeq'));
+ assert.ok(js.includes("loadPrivatePreview({action:'member_preview',mid:w.mid},image,current)"));assert.ok(js.includes('downloadGalleryOriginal(w,download,seq,status,current)'));
+ assert.ok(js.includes('closeGalleryViewer();memberGallerySeq++'));assert.ok(js.includes("dialog.addEventListener('close'"));
+ assert.ok(css.includes('#gallery-viewer-image img'));assert.ok(css.includes('object-fit:contain'));
+});
