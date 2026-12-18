@@ -141,3 +141,16 @@ test('quality status, timeout and a complaint stay scoped to the work owner',asy
  assert.equal((await db.get('SELECT count(*) AS n FROM quality_cases')).n,1);
  assert.equal(jobs.length,0);
 });
+
+test('recommendations use an explicit published preference and remove it on opt-out',async t=>{
+ const app=await serverless();
+ t.after(app.close);
+ const {call,kv,jobs}=app;
+ assert.deepEqual((await call(31,{action:'member_preferences'})).recommendations,{enabled:false});
+ await assert.rejects(call(31,{action:'member_recommendation_set',enabled:true,style:'custom'}));
+ assert.deepEqual((await call(31,{action:'member_recommendation_set',enabled:true,style:'magic'})).recommendations,{enabled:true,style:'magic'});
+ assert.deepEqual((await call(32,{action:'member_preferences'})).recommendations,{enabled:false});
+ await call(31,{action:'member_recommendation_set',enabled:false,style:'magic'});
+ assert.equal(await kv.get('member:recommend:v1:31'),undefined);
+ assert.equal(jobs.length,0);
+});

@@ -89,9 +89,10 @@ export async function readMemberCabinet(input,ctx){
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
- const [consent,stored,news,cfg]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true})]);
+ const [consent,stored,news,cfg,recommendations]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true}),kv.get('member:recommend:v1:'+id,{consistent:true})]);
  const name=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?cfg.supportUsername.replace(/^@/,''):null;
- return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:!!adminIds(cfg)[0],supportUsername:name};
+ return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:!!adminIds(cfg)[0],supportUsername:name,
+  recommendations:recommendations?.enabled===true?{enabled:true,style:recommendations.style}:{enabled:false}};
 }
 export async function memberGallery(input,ctx){
  const {id}=await requireMember(ctx);
@@ -179,6 +180,15 @@ export async function memberCabinetAction(input,ctx){
  const {id,admin}=await requireMember(ctx);
  const action=input?.action;
  if(action==='member_preferences')return memberPreferences(id);
+ if(action==='member_recommendation_set'){
+  if(typeof input.enabled!=='boolean')throw memberError('Проверь настройку рекомендаций.','MEMBER_RECOMMENDATION');
+  if(input.enabled){
+   const definitions=await publishedStyles();
+   if(typeof input.style!=='string'||input.style==='custom'||!visibleStyle(input.style,definitions))throw memberError('Выбери опубликованный стиль.','MEMBER_RECOMMENDATION');
+   await kv.set('member:recommend:v1:'+id,{enabled:true,style:input.style});
+  }else await kv.delete('member:recommend:v1:'+id);
+  return memberPreferences(id);
+ }
  if(action==='member_archive_set'||action==='member_news_set'){
   if(input.confirmed!==true||typeof input.enabled!=='boolean')throw memberError('Подтверди изменение настройки.','MEMBER_PREF_INVALID');
   if(action==='member_archive_set')await setArchivePreference(id,input.enabled);
