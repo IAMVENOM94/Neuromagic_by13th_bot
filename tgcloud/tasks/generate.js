@@ -1,4 +1,5 @@
-import {scopedEditorPrompt,stickerPrompt,logoPrompt} from '../lib/photoFlow.js';
+import {scopedEditorPrompt,stickerPrompt,logoPrompt,PHOTO_SIZES,photoFormats,REFERENCE_ROLES,imageDimensions} from '../lib/photoFlow.js';
+import {memberPreviewMime,STUDIO_UPLOAD_MAX} from '../lib/nativeAdminModel.js';
 import {generationCost} from '../lib/accountModel.js';
 import { api, fetch, kv, cache, db, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
@@ -42,6 +43,18 @@ export default async function(s){
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);
   if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details,!textOnly);
   if(s.mode==='logo')prompt=logoPrompt(s.logo,s.details,!textOnly);
+  const references=[];
+  if(s.mode==='editor'&&s.references?.length){
+   let total=0;
+   for(const ref of s.references){
+    if(!Object.hasOwn(REFERENCE_ROLES,ref.role))return preflightFail('STUDIO_REFERENCES');
+    let data;try{data=await downloadSource(api,ref.fileId);}catch{return preflightFail('REFERENCE_READ');}
+    total+=data.length;
+    const mime=memberPreviewMime(data,STUDIO_UPLOAD_MAX);
+    if(total>6*1024*1024||!mime||!imageDimensions(data,mime))return preflightFail('REFERENCE_FORMAT_OR_SIZE');
+    references.push({label:'Use the following image only as a '+REFERENCE_ROLES[ref.role]+'. The first image remains the photo to edit.',mime,base64:encodeBase64(data)});
+   }
+  }
   providerKey=cfg.openaiKey;
   if(!textOnly&&useVisionFile(bytes.length)){
    if(!await activeJob({cache,kv},id,mid))return;
@@ -49,7 +62,9 @@ export default async function(s){
    providerFileId=await uploadVisionFile({fetch,FormData,InputFile},providerKey,bytes,s.mime);
   }
   stage='PROMPT';
-  const prepared=prepareBackground(makePayload({imageModel,size:['sticker','logo'].includes(s.mode)?'1024x1024':size,...(s.mode==='sticker'||s.mode==='logo'&&s.logo.background==='transparent'?{background:'transparent'}:{}),prompt,mime:s.mime,...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
+  const square=['sticker','logo'].includes(s.mode);
+  if(!square&&s.ratio&&!photoFormats(imageModel).includes(s.ratio))return preflightFail('STUDIO_RATIO');
+  const prepared=prepareBackground(makePayload({imageModel,size:square?'1024x1024':PHOTO_SIZES[s.ratio]||size,...(s.mode==='sticker'||s.mode==='logo'&&s.logo.background==='transparent'||s.editorTool==='cutout'?{background:'transparent'}:{}),prompt,mime:s.mime,references,...(textOnly?{textOnly:true}:providerFileId?{fileId:providerFileId}:{base64:encodeBase64(bytes)})}));
   const transportMeta={inputBytes:bytes.length,bodyBytes:prepared.bodyBytes,transport:providerFileId?'vision_file':prepared.transport,imageModel};
   if(!await activeJob({cache,kv},id,mid))return;
   stage='BUDGET';await mark(id,mid,'Проверка допуска');
@@ -82,7 +97,8 @@ export default async function(s){
   const traceKey='trace:'+id+':'+mid;
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
-  const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
+  const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.sourceMid?{sourceMid:s.sourceMid}:{}),
+   ...(s.projectId?{projectId:s.projectId}:{}),ratio:square?'1:1':s.ratio??'9:16',...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
   await mark(id,mid,'Отправка запроса OpenAI');

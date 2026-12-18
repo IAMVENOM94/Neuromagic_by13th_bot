@@ -267,11 +267,12 @@ test('price reservations respect exclusive wallet-only styles and atomic batch t
 });
 
 import {EDITOR_TOOLS,editorTool,editorKeyboard,selectEditorTool,scopedEditorPrompt} from './tgcloud/lib/photoFlow.js';
-test('editor has seven explicit tools, same photo from either entry, and no generation before user text',()=>{
+test('editor opens the same photo from either entry and requires a description for each tool',()=>{
  const raw=newPhotoDraft(file),first=selectPhotoMode(raw,'editor');assert.equal(first.step,'editor_tool');assert.equal(first.style,undefined);
  assert.deepEqual(newPhotoDraft(file,waitingDraft('editor','123')),first);
- assert.equal(Object.keys(EDITOR_TOOLS).length,7);assert.equal(editorTool('__proto__'),null);assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_editor'));
- assert.equal(editorKeyboard('123').inline_keyboard.flat().filter(b=>b.callback_data.startsWith('et:123:')&&!b.callback_data.endsWith(':back')).length,7);
+ assert.deepEqual(Object.keys(EDITOR_TOOLS),['free','bg','cutout','restore','clothes','hair','makeup','remove','add','light']);
+ assert.equal(editorTool('__proto__'),null);assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_editor'));
+ assert.equal(editorKeyboard('123').inline_keyboard.flat().filter(b=>b.callback_data.startsWith('et:123:')&&!b.callback_data.endsWith(':back')).length,10);
  for(const tool of Object.keys(EDITOR_TOOLS)){
   const draft=selectEditorTool(first,tool);assert.equal(draft.style,'custom');assert.equal(draft.step,'details');assert.equal(draft.fileId,file.fileId);assert.deepEqual(draft.details,[]);assert.throws(()=>scopedEditorPrompt(draft,'base'));
   const details=['Сохрани лицо.','Мои точные уточнения.'];const base=buildPrompt('custom',details);const prompt=scopedEditorPrompt({...draft,details},base);

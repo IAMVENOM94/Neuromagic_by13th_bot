@@ -102,7 +102,10 @@ export const BATCH_INPUT_PRUNE="DELETE FROM batch_inputs WHERE created_at<:befor
 
 // Explicit tool selection only. Ordinary free-form requests remain untouched.
 export const EDITOR_TOOLS=Object.freeze({
+ free:{title:'Свой вариант правки',ask:'Опиши конкретную правку и детали, которые нужно сохранить.',brief:'Apply only the changes explicitly requested. Preserve all unaffected photographic details and the subject’s identity.'},
  bg:{title:'🏞 Замена фона',ask:'Опиши новый фон, окружение и настроение. Например: уютная кофейня, вечерний свет.',brief:'Replace the specified background only. Keep the subjects, face, body, outfit and pose unchanged; integrate natural lighting, contact shadows and edges.'},
+ cutout:{title:'Удаление фона',ask:'Какие объекты оставить на прозрачном фоне?',brief:'Remove the background and make the surrounding area transparent. Preserve the subject and natural edges, including hair. Keep all explicitly requested objects.'},
+ restore:{title:'Реставрация фото',ask:'Какие повреждения убрать? Укажи, нужна ли раскраска.',brief:'Restore only specified physical damage, fading and noise. Preserve identity, age, body geometry and authentic period details. Keep original color treatment unless the user requests colorization.'},
  clothes:{title:'👗 Замена одежды',ask:'Какую одежду, цвет и фасон нужно добавить? Например: тёмно-синий деловой костюм.',brief:'Change only the requested clothing and its specified accessories. Respect the original body proportions, pose and age; fit the garment naturally, without reshaping the body. Preserve face, hair and background.'},
  hair:{title:'💇 Причёска и волосы',ask:'Опиши причёску, длину, цвет или укладку. Например: мягкие локоны, сохранить исходный цвет.',brief:'Modify only the explicitly requested hair attributes. Keep facial geometry, expression, age, body, clothing and background. Respect the natural hairline unless the user specifically requests a hairline change.'},
  makeup:{title:'💄 Макияж',ask:'Опиши желаемый макияж. Например: лёгкий дневной макияж, натуральные губы.',brief:'Change only requested cosmetic appearance. Preserve recognizable facial geometry, expression, individual features and realistic skin texture. Use age-appropriate treatment; no facial reshaping or unsolicited beautification.'},
@@ -110,6 +113,52 @@ export const EDITOR_TOOLS=Object.freeze({
  add:{title:'✨ Добавление объектов',ask:'Что добавить и в какой части кадра? Например: букет белых роз на столе слева.',brief:'Add only the requested objects in the described location. Match perspective, scale, light, occlusion and contact shadows. Preserve unaffected people and composition.'},
  light:{title:'☀️ Свет и цвет',ask:'Как скорректировать свет и цвет? Например: убрать жёлтый оттенок, сделать мягкий дневной свет.',brief:'Perform only the requested photographic lighting and color corrections. Preserve identity, geometry, objects, outfit and background; avoid unrelated retouch or stylistic transformations.'}
 });
+export const PHOTO_SIZES=Object.freeze({'9:16':'1008x1792','1:1':'1024x1024','4:5':'1024x1280','16:9':'1792x1008'});
+export const REFERENCE_ROLES=Object.freeze({face:'reference for facial appearance',pose:'reference for pose and framing',
+ clothing:'reference for clothing only',background:'reference for setting and background only'});
+export function photoFormats(model){
+ return /^gpt-image-2\.[56]-(?:sunburst|flare)(?:-|$)/.test(model)?Object.keys(PHOTO_SIZES):['9:16','1:1'];
+}
+export function editorReferences(raw){
+ if(!Array.isArray(raw)||raw.length>4)throw Error('EDITOR_REFERENCES');
+ const seen=new Set(),roles=new Set();
+ return raw.map(r=>{
+  if(typeof r?.mid!=='string'||!/^[A-Za-z0-9_-]{1,48}$/.test(r.mid)||!Object.hasOwn(REFERENCE_ROLES,r.role)||
+     seen.has(r.mid)||roles.has(r.role))throw Error('EDITOR_REFERENCES');
+  seen.add(r.mid);roles.add(r.role);return {mid:r.mid,role:r.role};
+ });
+}
+export function imageDimensions(bytes,mime){
+ if(!(bytes instanceof Uint8Array)||bytes.length<12)return null;
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const tag=(i,s)=>i+s.length<=bytes.length&&[...s].every((c,j)=>c.charCodeAt(0)===bytes[i+j]);
+ let width,height;
+ if(mime==='image/png'&&bytes.length>=33&&tag(12,'IHDR')&&view.getUint32(8)===13){
+  width=view.getUint32(16);height=view.getUint32(20);
+ }else if(mime==='image/webp'&&bytes.length>=30&&tag(0,'RIFF')&&tag(8,'WEBP')){
+  if(tag(12,'VP8X')){
+   width=1+bytes[24]+(bytes[25]<<8)+(bytes[26]<<16);height=1+bytes[27]+(bytes[28]<<8)+(bytes[29]<<16);
+  }else if(tag(12,'VP8L')&&bytes[20]===47){
+   const bits=view.getUint32(21,true);width=1+(bits&16383);height=1+((bits>>>14)&16383);
+  }else if(tag(12,'VP8 ')&&bytes[23]===157&&bytes[24]===1&&bytes[25]===42){
+   width=view.getUint16(26,true)&16383;height=view.getUint16(28,true)&16383;
+  }
+ }else if(mime==='image/jpeg'&&bytes[0]===255&&bytes[1]===216){
+  let i=2;
+  while(i+9<=bytes.length&&bytes[i++]===255){
+   while(bytes[i]===255)i++;
+   const marker=bytes[i++];
+   if(marker===218||marker===217||i+1>=bytes.length)break;
+   const length=view.getUint16(i);
+   if(length<2||i+length>bytes.length)break;
+   if((marker>=192&&marker<=195||marker>=197&&marker<=199||marker>=201&&marker<=203||marker>=205&&marker<=207)&&length>=8){
+    height=view.getUint16(i+3);width=view.getUint16(i+5);break;
+   }
+   i+=length;
+  }
+ }
+ return width>0&&height>0&&width<=12000&&height<=12000&&width*height<=40000000?{width,height}:null;
+}
 export function editorTool(id){return typeof id==='string'&&Object.hasOwn(EDITOR_TOOLS,id)?EDITOR_TOOLS[id]:null;}
 export function editorKeyboard(mid){
  const rows=Object.entries(EDITOR_TOOLS).map(([id,t])=>[{text:t.title,callback_data:'et:'+mid+':'+id}]);

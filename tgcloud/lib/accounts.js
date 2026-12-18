@@ -132,12 +132,14 @@ export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
   }
   const entry=next.history.find(w=>w.mid===mid);
   if(!entry)throw Error('GALLERY_WORK_UNCONFIRMED');
+  const source=qualityMid(recipe?.sourceMid)?await db.get(
+   'SELECT * FROM gallery_works WHERE id=:id AND user_id=:uid AND hidden=0',{':id':galleryKey(id,recipe.sourceMid),':uid':id}):null;
   const parent=entry.kind!=='sticker_animation'&&entry.sourceFileId
-   ?await db.get(GALLERY_PARENT_SQL,{':uid':id,':file':entry.sourceFileId}):null;
+   ?source?.file_id===entry.sourceFileId?source:await db.get(GALLERY_PARENT_SQL,{':uid':id,':file':entry.sourceFileId}):null;
   const root=parent?.root_mid??mid;
   const prior=parent?await db.get(GALLERY_VERSION_SQL,{':uid':id,':root':root}):null;
   const work={...entry,rootMid:root,parentMid:parent?.mid??null,version:parent?Math.max(1,prior?.version??1)+1:1,
-   ...(recipe?.editTool?{editTool:recipe.editTool}:{}),...(recipe?.ratio?{ratio:recipe.ratio}:{})};
+   ...(recipe?.editorTool?{editTool:recipe.editorTool}:{}),...(recipe?.ratio?{ratio:recipe.ratio}:{}),...(recipe?.dimensions?{dimensions:recipe.dimensions}:{})};
   const project=recipe?.projectId&&qualityMid(recipe.projectId)?galleryKey(id,recipe.projectId):parent?.project_id??null;
   const saved=await db.run(GALLERY_INSERT_SQL,galleryInsert(id,work,galleryTitle(work,definitions),false,project));
   if(saved.rowsAffected===1)await db.run(GALLERY_SELECT_SQL,{':id':galleryKey(id,root),':uid':id,':mid':mid,':root':root});

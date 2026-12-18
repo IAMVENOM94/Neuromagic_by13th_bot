@@ -83,7 +83,7 @@ export async function readMemberCabinet(input,ctx){
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
+ catalog:await memberCatalog(definitions),catalogOwner:admin,photoFormats:await memberPhotoFormats(),personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
  favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер'+(w.phrase?' · '+w.phrase:''):w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:'')+(w.mid.startsWith('batch_')?' · Концепция '+w.mid.split('-p').pop():''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
@@ -449,7 +449,13 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
-import {stickerSettings,logoSettings,stickerPhraseBatch,logoConceptBatch} from './photoFlow.js';
+import {stickerSettings,logoSettings,stickerPhraseBatch,logoConceptBatch,photoFormats,editorReferences,imageDimensions} from './photoFlow.js';
+import {studioSettings} from './economy.js';
+import {effectiveImageModel} from './economyModel.js';
+async function memberPhotoFormats(){
+ const [settings,cfg]=await Promise.all([studioSettings(),kv.get('private:config',{consistent:true})]);
+ return photoFormats(effectiveImageModel(settings,cfg?.model));
+}
 import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
@@ -653,6 +659,23 @@ export async function memberStudio(input,ctx){
    }
   }
   const settings=await studioSettingsFromInput(id,input,definitions);
+  if(input.mask!==undefined)throw studioError('Обработка с маской недоступна на текущем подключении.','STUDIO_MASK_DISABLED');
+  if(!['logo','sticker'].includes(settings.mode)){
+   const ratio=input.ratio??'9:16';
+   if(!(await memberPhotoFormats()).includes(ratio))throw studioError('Этот формат недоступен для текущей модели.','STUDIO_RATIO');
+   settings.ratio=ratio;
+  }
+  if(input.references!==undefined){
+   if(settings.mode!=='editor'||sources.length!==1)throw studioError('Референсы доступны для редактирования одного фото.','STUDIO_REFERENCES');
+   let refs;
+   try{refs=editorReferences(input.references);}catch{throw studioError('Выбери до четырёх работ с разными ролями.','STUDIO_REFERENCES');}
+   if(refs.some(ref=>ref.mid===sources[0].mid))throw studioError('Выбери отдельную работу для референса.','STUDIO_REFERENCES');
+   await Promise.all(refs.map(async ref=>{
+    const w=await ownedGalleryWork(id,ref.mid);
+    if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс недоступен. Выбери своё фото.','STUDIO_REFERENCES');
+   }));
+   settings.references=refs;
+  }
   if(settings.mode==='logo'&&settings.logo.editScope&&(sources.length!==1||sources[0].kind==='text'||!settings.details.length))throw studioError('Для редактирования нужен один исходный логотип и описание правки.');
   if(settings.mode==='sticker'){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
@@ -693,7 +716,7 @@ export async function memberStudio(input,ctx){
     studioChunkInfo(source,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;
    }
   }
-  if(memberPreviewMime(bytes,STUDIO_UPLOAD_MAX)!==source.mime)throw studioError('Файл повреждён или формат не поддерживается.');
+  if(memberPreviewMime(bytes,STUDIO_UPLOAD_MAX)!==source.mime||!imageDimensions(bytes,source.mime))throw studioError('Файл повреждён, превышает 40 Мп или имеет неподдерживаемый формат.');
   const claim='web:seal:'+id+':'+draft.session+':'+slot;
   if(!await cache.add(claim,'1',{ttl:STUDIO_SESSION_TTL}))throw studioError('Загрузка уже начата или её результат неизвестен. Не повторяй отправку.','STUDIO_UPLOAD_UNKNOWN');
   // Telegram file IDs are minted by our bot, never accepted from the client.
@@ -733,11 +756,18 @@ export async function memberStudio(input,ctx){
    if(!work||work.fileId!==draft.sources[0].fileId||work.kind==='sticker_animation')throw studioError('Работа больше недоступна.');
   }
   const definitions=await publishedStyles(),settings=draft.settings;
+  if(settings.ratio&&!(await memberPhotoFormats()).includes(settings.ratio))throw studioError('Формат изменился. Подготовь заявку заново.','STUDIO_RATIO');
+  let references=[];
+  if(settings.references)references=await Promise.all(settings.references.map(async ref=>{
+   const w=await ownedGalleryWork(id,ref.mid);
+   if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс больше недоступен.','STUDIO_REFERENCES');
+   return {role:ref.role,fileId:w.fileId};
+  }));
   if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
   const quote=await studioCurrentQuote(id,admin,p,settings,draft.sources.length,definitions);
   if(!sameStudioPrice(draft.quote,quote)||!quote.affordable){draft.quote=quote;await saveStudioDraft(id,draft);return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};}
   const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
-  const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
+  const s={...settings,...(references.length?{references}:{}),...(draft.sources[0].kind==='history'?{sourceMid:draft.sources[0].mid}:{}),...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
   if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase);
   else if(logoBatch)s.logoCount=draft.sources.length;
   else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase);}

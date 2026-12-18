@@ -48,7 +48,7 @@ export function galleryQuery(id,input){
  const params={':uid':id,':root':root,':kind':kind,':project':project&&project!=='none'?galleryKey(id,project):project,':hidden':input.trash===true?1:0,
   ':style':style,':favorites':input.favorites===true?1:0,':search':search,':at':cursor?.at??null,':mid':cursor?.mid??null,':limit':GALLERY_PAGE_SIZE+1};
  const sql=`WITH matches AS (
-  SELECT w.mid,w.style,w.kind,w.title,w.created_at,w.root_mid,w.parent_mid,w.version,w.project_id,w.favorite,
+  SELECT w.mid,w.style,w.kind,w.title,w.created_at,w.root_mid,w.parent_mid,w.version,w.project_id,w.favorite,w.payload,
    (SELECT count(*) FROM gallery_works v WHERE v.user_id=w.user_id AND v.root_mid=w.root_mid AND v.hidden=0) AS versions,
    coalesce(w.mid=choice.active_mid,0) AS active,
    row_number() OVER (PARTITION BY w.root_mid ORDER BY (w.mid=choice.active_mid) DESC,w.created_at DESC,w.mid DESC) AS rank
@@ -58,16 +58,19 @@ export function galleryQuery(id,input){
    AND (:project='' OR (:project='none' AND w.project_id IS NULL) OR w.project_id=:project)
    AND (:favorites=0 OR w.favorite=1) AND (:search='' OR instr(w.search_title,:search)>0)
  )
- SELECT mid,style,kind,title,created_at,root_mid,parent_mid,version,project_id,favorite,versions,active FROM matches
+ SELECT mid,style,kind,title,created_at,root_mid,parent_mid,version,project_id,favorite,versions,active,payload FROM matches
  WHERE (:root IS NOT NULL OR :hidden=1 OR rank=1)
   AND (:at IS NULL OR created_at ${cmp} :at OR (created_at=:at AND mid ${cmp} :mid))
  ORDER BY created_at ${order},mid ${order} LIMIT :limit`;
  return {sql,params,limit:GALLERY_PAGE_SIZE};
 }
 export function galleryPage(rows,limit){
- const items=rows.slice(0,limit).map(w=>({mid:w.mid,style:w.style,kind:w.kind,title:w.title,at:w.created_at,rootMid:w.root_mid,
-  parentMid:w.parent_mid,version:w.version,favorite:w.favorite===1,activeVersion:w.active===1,versionCount:w.versions,
-  project:w.project_id?.split(':')[1]??null}));
+ const items=rows.slice(0,limit).map(w=>{
+  const {brand,phrase,editTool,dimensions}=JSON.parse(w.payload);
+  return {mid:w.mid,style:w.style,kind:w.kind,title:w.title,at:w.created_at,rootMid:w.root_mid,
+   parentMid:w.parent_mid,version:w.version,favorite:w.favorite===1,activeVersion:w.active===1,versionCount:w.versions,
+   project:w.project_id?.split(':')[1]??null,brand,phrase,editTool,dimensions};
+ });
  const last=items.at(-1);
  return {items,cursor:rows.length>limit?{at:last.at,mid:last.mid}:null};
 }
