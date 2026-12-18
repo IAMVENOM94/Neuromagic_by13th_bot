@@ -64,7 +64,7 @@ export async function serverless(){
  await kv.set('private:config',{openaiKey:'fixture',allowedIds:[31,32]});
  const route=(await import('../tgcloud/endpoints/adminDashboard.js')).default;
  const account=await import('../tgcloud/lib/accounts.js');
- return {database,db,kv,cache,docs,messages,jobs,account,call:(id,input)=>route(input,{initData:{user:{id}}}),
+ return {database,db,kv,cache,docs,messages,jobs,account,network(handler){fetch=handler;},call:(id,input)=>route(input,{initData:{user:{id}}}),
   close:()=>{database.close();hooks.deregister();}};
 }
 

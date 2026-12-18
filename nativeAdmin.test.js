@@ -227,8 +227,11 @@ test('studio routes through verified user context, confirms quote before reserva
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'),source.indexOf('import {nativeStarsShop'));
  assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
  assert.match(code,/ownedGalleryWork\(id,sources\[0\]\.mid\)/);
- assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.set(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
- assert.ok(code.indexOf('sameStudioPrice(draft.quote,quote)')<code.indexOf("await tasks.enqueue('generate'"));
+ assert.match(code,/if\(input.confirmed!==true\)/);
+ const start=code.slice(code.indexOf("if(action==='member_studio_start')"));
+ assert.ok(start.indexOf('sameStudioPrice(draft.quote,quote)')<start.indexOf('await writeStudioLaunch(id,draft.session'));
+ assert.ok(start.indexOf('await writeStudioLaunch(id,draft.session')<start.indexOf('await launchStudioSingle(id,s,quote,key)'));
+ assert.match(source,/const reservation=await reserveGeneration\(id,mid,[\s\S]*?await tasks.enqueue\('generate'/);
  assert.doesNotMatch(code,/input\.fileId|input\.userId|input\.chatId/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  for(const id of ['studio-file','studio-prepare','studio-start','studio-progress','studio-home'])assert.ok(html.includes('id="'+id+'"'));

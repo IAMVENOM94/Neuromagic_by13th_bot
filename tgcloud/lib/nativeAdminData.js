@@ -425,14 +425,16 @@ export async function managePersonalStyle(input,ctx){
  return {personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id})};
 }
 
-import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
+import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,studioSavedDraft,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
 import {reserveGeneration,releaseGeneration,tryWelcome,account,ownedGalleryWork,backfillGallery,favoriteKey} from './accounts.js';
-import {startBatch,batchOverview,jobKey,mark,batchDeliveryCandidate} from './generation.js';
+import {startBatch,batchOverview,jobKey,mark,noteStudioJob,batchDeliveryCandidate,batchRetryCandidate} from './generation.js';
 import {activeJob,isBatchParent} from './resetModel.js';
 import {markArchiveNotice,queueArchive} from './archive.js';
 import {state,clear,removePanel,clearBatchIntake} from './state.js';
 const studioKey=id=>'web:studio:'+id;
 const studioLaunchKey=(id,session)=>'web:launch:'+id+':'+session;
+const studioLatestLaunch=id=>'web:launch:latest:'+id;
+const savedDraftKey=id=>'web:draft:v1:'+id;
 const studioMutex=id=>'web:studio:mutex:'+id;
 const studioError=(message,code='STUDIO_INVALID')=>memberError(message,code);
 async function studioLocked(id,fn){
@@ -480,6 +482,46 @@ async function studioCurrentQuote(id,admin,p,s,count,definitions){
  if(!Number.isSafeInteger(wallet?.balance)||wallet.balance<0)throw studioError('Баланс недоступен.','MEMBER_BALANCE');
  return studioQuote(pricing.price,pricing.exclusive,count,admin,p.creditMode,a.testCredits,wallet.balance);
 }
+async function launchStudioSingle(id,s,quote,key){
+ const mid=s.messageId,lock='busy:'+id;
+ if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
+ let reserved=false,enqueueAttempted=false,started=false,unknown=false;
+ try{
+  const reservation=await reserveGeneration(id,mid,quote.price,quote.exclusive,quote.charged);
+  if(!reservation.ok){
+   if(String(await cache.get(lock))===mid)await cache.delete(lock);
+   await kv.delete(key);return {started:false,reason:reservation.reason};
+  }
+  reserved=true;
+  await cache.set('lastjob:'+id,mid,{ttl:86400});
+  await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
+  await noteStudioJob(id,mid,'Запуск обработки');
+  if(!await activeJob({cache,kv},id,mid))throw Error('STUDIO_CANCELLED');
+  enqueueAttempted=true;await tasks.enqueue('generate',{id,...s});started=true;
+ }catch{
+  if(!enqueueAttempted&&reserved){try{await releaseGeneration(id,mid);}catch{}}
+  if(!enqueueAttempted&&String(await cache.get(lock))===mid)await cache.delete(lock);
+  if(enqueueAttempted){try{await mark(id,mid,'Запуск не подтверждён','STUDIO_ENQUEUE_UNKNOWN');}catch{}}
+  unknown=true;
+ }
+ if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
+ return {started,unknown,mid};
+}
+async function writeStudioLaunch(id,session,mid,count){
+ const key=studioLaunchKey(id,session);
+ await kv.set(key,{mid,status:'pending',count},{ttl:604800});
+ await kv.set(studioLatestLaunch(id),session,{ttl:604800});
+}
+async function studioLaunchStatus(id,session){
+ if(!studioSessionId(session))return {known:false,started:false,unknown:false,mid:null,terminal:false};
+ const known=await kv.get(studioLaunchKey(id,session),{consistent:true});
+ const job=known?await cache.get(jobKey(id,known.mid)):null;
+ const unknown=known?.status==='pending'||known?.unknown===true;
+ const batch=unknown&&job?.stage==='Пакет завершён'?await batchOverview(id,known.mid):null;
+ const terminal=job?.stage==='Готово'||!!batch&&batch.success===batch.total||
+  job?.stage==='Ошибка'&&(await account(id)).jobs.some(j=>j.mid===known.mid&&j.status==='preflight_failed');
+ return {known:!!known,started:known?.status==='started',unknown,mid:known?.mid??null,terminal:!!terminal};
+}
 export async function memberStudio(input,ctx){
  const action=input?.action;
  // The chunk path is authenticated by Telegram and a short-lived session previously
@@ -501,6 +543,61 @@ export async function memberStudio(input,ctx){
   return {received:input.offset+count};
  }
  const {id,admin,p}=await requireMember(ctx);
+ if(action==='member_studio_draft_get'){
+  const stored=await kv.get(savedDraftKey(id),{consistent:true});
+  const pending=await kv.get(studioLatestLaunch(id),{consistent:true});
+  const launch=await studioLaunchStatus(id,pending);
+  const pendingSession=launch.unknown&&!launch.terminal?pending:null;
+  if(!stored)return {draft:null,pendingSession};
+  const {mid,...draft}=studioSavedDraft(stored);
+  const work=mid?await ownedGalleryWork(id,mid):null;
+  return {draft,pendingSession,work:work?{mid,title:work.kind==='logo'?'Логотип · '+(work.brand||''):'Работа из галереи',kind:work.kind,brand:work.brand}:null,missing:!!mid&&!work};
+ }
+ if(action==='member_studio_draft_save'||action==='member_studio_draft_delete')return studioLocked(id,async()=>{
+  if(action==='member_studio_draft_delete'){
+   await kv.delete(savedDraftKey(id));return {saved:true};
+  }
+  let draft;
+  try{draft=studioSavedDraft(input.draft);}catch{throw studioError('Проверь поля черновика.','DRAFT_INVALID');}
+  if(draft.mid&&!await ownedGalleryWork(id,draft.mid))throw studioError('Работа для черновика больше недоступна.','MEMBER_WORK_NOT_FOUND');
+  const {mid,...fields}=draft;
+  await kv.set(savedDraftKey(id),{...fields,...(mid?{mid}:{})},{ttl:604800});
+  return {saved:true};
+ });
+ if(action==='member_studio_launch_status'){
+  if(!studioSessionId(input.session))throw studioError('Неверный сеанс.');
+  return studioLaunchStatus(id,input.session);
+ }
+ if(action==='member_studio_retry_prepare'||action==='member_studio_retry_start')return studioLocked(id,async()=>{
+  if(!studioSessionId(input.session)||!qualityMid(input.mid))throw studioError('Проверь задачу и сеанс.');
+  const key=studioLaunchKey(id,input.session),retryKey='web:retry-of:'+id+':'+input.mid;
+  const known=await kv.get(key,{consistent:true});
+  if(known)return {started:known.status==='started',unknown:known.status==='pending',mid:known.mid,count:1};
+  if(p.paused||await cache.get('busy:'+id)||await kv.get('state:'+id,{consistent:true}))throw studioError('Освободи текущую студию перед новым запуском.','STUDIO_BUSY');
+  if(await kv.get(retryKey,{consistent:true}))throw studioError('Повтор этой задачи уже зарегистрирован.','STUDIO_DUPLICATE');
+  const recipe=await batchRetryCandidate(id,input.mid);
+  if(!recipe)throw studioError('Допустим повтор только подтверждённого сбоя.','STUDIO_RETRY_UNAVAILABLE');
+  const definitions=await publishedStyles();
+  if(recipe.style!=='custom'&&!catalogChoice(recipe.style,recipe.preset,definitions))throw studioError('Стиль больше недоступен.');
+  const quote=await studioCurrentQuote(id,admin,p,recipe,1,definitions);
+  const priceKey='web:retry-price:'+id+':'+input.session;
+  if(action==='member_studio_retry_prepare'){
+   await cache.set(priceKey,{mid:input.mid,quote},{ttl:STUDIO_SESSION_TTL});
+   return {quote};
+  }
+  if(input.confirmed!==true)throw studioError('Подтверди запуск и стоимость.');
+  const prior=await cache.get(priceKey);
+  if(prior?.mid!==input.mid)throw studioError('Рассчитай стоимость повторно.','STUDIO_EXPIRED');
+  if(!sameStudioPrice(prior.quote,quote)||!quote.affordable)return {quote,started:false};
+  const mid='web_'+input.session;
+  await kv.set(retryKey,mid,{ttl:604800});
+  await writeStudioLaunch(id,input.session,mid,1);
+  const {styleSpec,...settings}=recipe;
+  const result=await launchStudioSingle(id,{...settings,messageId:mid,priceQuote:quote,...(styleSpec?{styleSpec:definitions[recipe.style]}:{})},quote,key);
+  if(result.started)await kv.set(key,{mid,status:'started',count:1},{ttl:604800});
+  else if(result.reason)await kv.delete(retryKey);
+  return {...result,count:1};
+ });
  if(action==='member_studio_cancel_chat')return studioLocked(id,async()=>{
   if(input.confirmed!==true)throw studioError('Подтверди отмену черновика.');
   if(await cache.get('busy:'+id))throw studioError('Активная обработка не отменяется этой кнопкой.','STUDIO_BUSY');
@@ -514,10 +611,21 @@ export async function memberStudio(input,ctx){
   return {requested:true};
  }
  if(action==='member_studio_status'){
-  const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
-  const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
+  const active=await cache.get('busy:'+id);
+  const activity=await db.all('SELECT mid,stage,code,updated_at FROM studio_activity WHERE user_id=:uid AND parent IS NULL ORDER BY updated_at DESC LIMIT 12',{':uid':id});
+  let last=active||await cache.get('lastjob:'+id);
+  if(input.mid!==undefined){
+   if(!qualityMid(input.mid)||!activity.some(row=>row.mid===input.mid))throw studioError('Задача не найдена.','STUDIO_JOB_NOT_FOUND');
+   last=input.mid;
+  }
+  const saved=activity.find(row=>row.mid===String(last));
+  const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))??(saved?{stage:saved.stage,code:saved.code,updated:saved.updated_at}:null)):null;
   const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
-  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows:await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid)})))}:null};
+  const rows=batch?await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,
+   recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid),
+   retryable:!active&&!!await batchRetryCandidate(id,v.mid)&&!await kv.get('web:retry-of:'+id+':'+v.mid,{consistent:true})}))):null;
+  const single=!batch&&qualityMid(String(last))?{mid:String(last),recoverable:!!await batchDeliveryCandidate(id,String(last))}:null;
+  return {active:active!=null,job,single,activity,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows}:null};
  }
  if(action==='member_studio_prepare')return studioLocked(id,async()=>{
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
@@ -635,33 +743,19 @@ export async function memberStudio(input,ctx){
   else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase);}
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
-  await kv.set(key,{mid,status:'pending',count:draft.sources.length},{ttl:86400});
+  await writeStudioLaunch(id,draft.session,mid,draft.sources.length);
   let started=false,unknown=false;
   if(multi){
    const result=await startBatch(id,s,null);
    if(!result.ok){if(['no_credits','price_changed','busy','invalid_batch'].includes(result.reason)){await kv.delete(key);return {started:false,reason:result.reason};}return {started:false,unknown:true,mid};}
    started=true;unknown=!!result.unknown||result.count!==draft.sources.length;
   }else{
-   const lock='busy:'+id;
-   if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
-   let reserved=false,enqueueAttempted=false;
-   try{
-    const reservation=await reserveGeneration(id,mid,quote.price,quote.exclusive,quote.charged);
-    if(!reservation.ok){if(String(await cache.get(lock))===mid)await cache.delete(lock);await kv.delete(key);return {started:false,reason:reservation.reason};}
-    reserved=true;
-    await cache.set('lastjob:'+id,mid,{ttl:86400});await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
-    if(!await activeJob({cache,kv},id,mid))throw Error('STUDIO_CANCELLED');
-    enqueueAttempted=true;await tasks.enqueue('generate',{id,...s});started=true;
-   }catch{
-    if(!enqueueAttempted&&reserved){try{await releaseGeneration(id,mid);}catch{}}
-    if(!enqueueAttempted&&String(await cache.get(lock))===mid)await cache.delete(lock);
-    if(enqueueAttempted){try{await mark(id,mid,'Запуск не подтверждён','STUDIO_ENQUEUE_UNKNOWN');}catch{}}
-    unknown=true;
-   }
-   if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
+   const result=await launchStudioSingle(id,s,quote,key);
+   if(result.reason)return result;
+   ({started,unknown}=result);
    if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,mid,'original',s.mime,s.fileId);}catch{}
   }
-  if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:86400});
+  if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:604800});
   if(started||unknown){try{if(!multi)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
   return {started,unknown,mid,count:draft.sources.length};
  });

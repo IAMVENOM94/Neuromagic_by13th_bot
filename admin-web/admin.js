@@ -1461,8 +1461,59 @@ function studioRpc(input,timeout=45000){
  });
 }
 function studioStatus(text){$('studio-status').textContent=text;}
+const studioDraftFields=[
+ 'studio-prompt','studio-style','studio-preset','studio-intensity','studio-tool','studio-personal-select','studio-logo-action',
+ 'studio-logo-edit-scope','studio-logo-edit-name','studio-logo-edit-bg','studio-logo-name','studio-logo-tagline','studio-logo-palette',
+ 'studio-logo-custom','studio-logo-layout','studio-logo-background','studio-logo-count','studio-logo-look','studio-sticker-composition',
+ 'studio-sticker-phrase','studio-sticker-phrases','studio-sticker-custom-style','studio-sticker-look','studio-sticker-outline',
+ 'studio-sticker-batch','studio-ratio','studio-shoot-plan'
+];
+let studioDraftTimer,studioDraftReady=false,studioDraftQueue=Promise.resolve(),studioPending=null;
+function setStudioPending(session){
+ studioPending=session;
+}
+function saveStudioFields(){
+ clearTimeout(studioDraftTimer);
+ if(!studioDraftReady||!memberData||studioBusy)return;
+ const fields={};
+ for(const name of studioDraftFields){
+  const field=$(name);if(field)fields[name]=field.type==='checkbox'?field.checked:field.value;
+ }
+ const draft={mode:studioMode,fields,extra:Array.from($('studio-extras').querySelectorAll('textarea'),t=>t.value),
+  mid:studioWork?.mid??null,localCount:studioFiles.length};
+ studioDraftQueue=studioDraftQueue.catch(()=>{}).then(()=>studioRpc({action:'member_studio_draft_save',draft}));
+ studioDraftQueue.then(()=>{$('studio-draft-status').textContent='Черновик сохранён.';},()=>{$('studio-draft-status').textContent='Черновик пока не сохранён.';});
+}
+function deleteStudioFields(){
+ clearTimeout(studioDraftTimer);
+ studioDraftQueue=studioDraftQueue.catch(()=>{}).then(()=>studioRpc({action:'member_studio_draft_delete'}));
+ studioDraftQueue.then(()=>{$('studio-draft-status').textContent='Черновик удалён.';},()=>{$('studio-draft-status').textContent='Удаление черновика не подтверждено.';});
+}
+async function restoreStudioFields(id){
+ if(studioDraftReady)return;
+ try{
+  const {draft,work,missing,pendingSession}=await studioRpc({action:'member_studio_draft_get'});
+  if(pendingSession){setStudioPending(pendingSession);studioUncertain=true;studioStatus('Проверяем предыдущий запуск.');studioSyncAvailability();studioPoll(true);}
+  if(draft&&memberData?.profile.id===id&&!studioBusy){
+   studioWork=work;studioModeSet(draft.mode);
+   for(const [name,value] of Object.entries(draft.fields)){
+    const field=$(name);if(!studioDraftFields.includes(name)||!field)continue;
+    if(field.type==='checkbox')field.checked=value;else field.value=value;
+   }
+   studioPreset(draft.fields['studio-preset']);
+   for(const text of draft.extra){$('studio-extra-add').click();$('studio-extras').lastElementChild?.querySelector('textarea')?.setRangeText(text);}
+   $('studio-prompt-count').textContent=$('studio-prompt').value.length+' / 500';
+   studioLogoEditRender();studioRenderSources();
+   $('studio-draft-status').textContent=missing?'Работа черновика недоступна. Выбери новый исходник.':draft.localCount?'Черновик восстановлен. Выбери локальные фото заново.':'Черновик восстановлен.';
+  }
+  studioDraftReady=true;
+ }catch{$('studio-draft-status').textContent='Не удалось загрузить черновик.';}
+}
 function studioInvalidate(){
  studioSession=null;studioQuoteData=null;studioSealed=new Set();$('studio-quote').hidden=true;
+ if(studioDraftReady&&!studioBusy){
+  clearTimeout(studioDraftTimer);studioDraftTimer=setTimeout(saveStudioFields,600);
+ }
 }
 function studioSelectOptions(select,items,preferred){
  select.replaceChildren();for(const item of items){const option=el('option',item.name);option.value=item.id;select.append(option);}
@@ -1626,28 +1677,89 @@ async function studioStart(){
     studioSealed.add(slot);
    }
   }
-  studioStatus('Запускаем фоновую обработку…');launchAttempted=true;
+  studioStatus('Запускаем фоновую обработку…');launchAttempted=true;setStudioPending(session);
   const x=await studioRpc({action:'member_studio_start',session,confirmed:true},90000);
   if(x.started){
+   if(!x.unknown)setStudioPending(null);
    studioClearSource();$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';
+   deleteStudioFields();
    memberData.active=true;studioLastActive=true;studioStatus(x.unknown||x.count!==expectedCount?'Запуск принят, число задач требует проверки. Не повторяй обработку.':expectedCount>1?(studioMode==='logo'?'Запущено '+expectedCount+' концепций логотипа.':phraseBatch||paired?'Пакет из '+expectedCount+' стикеров запущен. Каждый стикер обрабатывается отдельно.':'Пакет из '+expectedCount+' фото запущен. Каждое фото обрабатывается отдельно.'):'Обработка запущена. Можно закрыть приложение.');
    $('studio-progress').hidden=false;$('studio-progress-title').textContent='Обработка запущена';studioPoll(true);return;
   }
-  if(x.quote){studioQuoteRender(x.quote);studioStatus(x.reason==='no_credits'?'Недостаточно кредитов. Пополни баланс.':'Цена изменилась. Подтверди обновлённую стоимость.');return;}
+  if(x.quote){setStudioPending(null);studioQuoteRender(x.quote);studioStatus(x.reason==='no_credits'?'Недостаточно кредитов. Пополни баланс.':'Цена изменилась. Подтверди обновлённую стоимость.');return;}
   if(x.unknown){studioUncertain=true;studioStatus('Запуск не подтверждён. Не повторяй обработку до проверки статуса и баланса.');$('studio-progress').hidden=false;studioPoll(true);return;}
-  studioStatus('Запуск отклонён: '+(x.reason==='busy'?'есть активная обработка':x.reason==='no_credits'?'недостаточно кредитов':'проверь настройки')+'.');
+  setStudioPending(null);studioStatus('Запуск отклонён: '+(x.reason==='busy'?'есть активная обработка':x.reason==='no_credits'?'недостаточно кредитов':'проверь настройки')+'.');
  }catch(e){
   if(launchAttempted){studioUncertain=true;studioStatus('Результат запуска неизвестен. Не повторяй платный запрос. Проверь статус и баланс.');$('studio-progress').hidden=false;studioPoll(true);}
   else{studioInvalidate();studioStatus((e?.message||'Загрузка не подтверждена.')+' Обработка не запускалась. Подготовь фото заново.');}
  }finally{studioSetBusy(false);if(memberData?.active||studioUncertain)studioPoll(true);}
 }
-let studioRecoverMid=null,studioRecoverChecks=0;
+let studioRecoverMid=null,studioRecoverChecks=0,studioSelectedJob=null;
+function studioRecoveryButton(mid){
+ const button=el('button','Восстановить готовый PNG','secondary');button.type='button';
+ button.onclick=()=>catalogConfirm('Проверить готовый результат и доставить PNG? Если предыдущая отправка прошла, файл может прийти ещё раз.',async()=>{
+  if(button.disabled)return;button.disabled=true;
+  try{
+   await studioRpc({action:'member_studio_recover_png',mid,confirmed:true});
+   studioRecoverMid=mid;studioRecoverChecks=12;studioStatus('Запрошена доставка готового результата.');studioPoll(true);
+  }catch(e){studioStatus(e?.message||'Восстановление не подтверждено.');}
+  finally{button.disabled=false;}
+ });
+ return button;
+}
+function studioRetryButton(mid){
+ const button=el('button','Повторить эту задачу','secondary');button.type='button';
+ button.onclick=async()=>{
+  if(studioBusy||memberBusy||studioUncertain)return;
+  button.disabled=true;
+  const session=personalId();
+  try{
+   const {quote}=await studioRpc({action:'member_studio_retry_prepare',mid,session});
+   if(!quote?.affordable){studioStatus('Для новой задачи не хватает кредитов.');return;}
+   const price=quote.charged?quote.total+' кр. · бесплатные '+quote.free+' · кошелёк '+quote.paid:'Без списания личных кредитов';
+   catalogConfirm('Запустить заново только эту задачу? '+price+'.',async()=>{
+    if(studioBusy||studioUncertain)return;
+    studioSetBusy(true);setStudioPending(session);
+    try{
+     const result=await studioRpc({action:'member_studio_retry_start',mid,session,confirmed:true});
+     if(!result.unknown)setStudioPending(null);
+     studioUncertain=!!result.unknown;
+     if(result.started){studioSelectedJob=null;memberData.active=true;studioStatus('Новая задача запущена.');}
+     else studioStatus(result.unknown?'Запуск не подтверждён. Проверь статус.':'Запуск отклонён. Проверь цену и состояние студии.');
+    }catch{studioUncertain=true;studioStatus('Запуск требует проверки.');}
+    finally{studioSetBusy(false);studioPoll(true);}
+   });
+  }catch(e){studioStatus(e?.message||'Стоимость не подтверждена.');}
+  finally{button.disabled=false;}
+ };
+ return button;
+}
 function studioRenderProgress(x){
  const panel=$('studio-progress');panel.hidden=!x.active&&!x.job&&!x.batch&&!studioUncertain;
  $('studio-progress-title').textContent=x.batch?'Пакет · получено '+x.batch.success+' из '+x.batch.total+' PNG':x.job?.stage||'Статус пока неизвестен';
  const root=$('studio-progress-list');root.replaceChildren();
- if(x.batch){root.append(el('p','Завершено задач: '+x.batch.finished+'/'+x.batch.total+' · Не получено: '+(x.batch.total-x.batch.success),'detail'));for(const row of x.batch.rows||[]){const item=logLine((x.batch.kind==='sticker'?'Стикер ':x.batch.kind==='logo'?'Концепция ':'Фото ')+row.index,row.stage+(row.code?' · '+row.code:''));if(row.mid&&row.recoverable){const b=el('button','Восстановить готовый PNG','secondary');b.type='button';b.onclick=()=>catalogConfirm('Проверить существующий результат и доставить PNG без новой генерации? Если предыдущая отправка всё-таки прошла, файл может прийти повторно.',async()=>{if(b.disabled)return;b.disabled=true;try{await studioRpc({action:'member_studio_recover_png',mid:row.mid,confirmed:true});studioRecoverMid=row.mid;studioRecoverChecks=12;studioStatus('Проверка готового результата запрошена. Новая генерация не запускается.');studioPoll(true);}catch(e){studioStatus(e?.message||'Восстановление не подтверждено.');}finally{b.disabled=false;}});item.append(b);}else if(row.mid&&row.done&&row.stage==='Готово'){const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:row.mid},false);item.append(b);}root.append(item);}}
- else if(x.job?.code)root.append(el('p','Код: '+x.job.code,'detail'));
+ if(x.activity?.length){
+  const label=el('label','Недавние задачи');label.htmlFor='studio-task-list';
+  const select=el('select','');select.id='studio-task-list';
+  studioSelectOptions(select,[{id:'',name:'Текущая или последняя'},...x.activity.map(row=>({id:row.mid,
+   name:row.stage+' · '+new Date(row.updated_at).toLocaleString('ru-RU')}))],studioSelectedJob);
+  select.onchange=()=>{studioSelectedJob=select.value||null;studioPoll(true);};root.append(label,select);
+ }
+ if(x.batch){
+  root.append(el('p','Завершено задач: '+x.batch.finished+'/'+x.batch.total,'detail'));
+  for(const row of x.batch.rows||[]){
+   const item=logLine((x.batch.kind==='sticker'?'Стикер ':x.batch.kind==='logo'?'Концепция ':'Фото ')+row.index,row.stage+(row.code?' · '+row.code:''));
+   if(row.recoverable)item.append(studioRecoveryButton(row.mid));
+   else if(row.retryable)item.append(studioRetryButton(row.mid));
+   else if(row.mid&&row.done&&row.stage==='Готово'){
+    const b=el('button','Получить PNG','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:row.mid},false);item.append(b);
+   }
+   root.append(item);
+  }
+ }else{
+  if(x.job?.code)root.append(el('p','Код: '+x.job.code,'detail'));
+  if(x.single?.recoverable)root.append(studioRecoveryButton(x.single.mid));
+ }
  $('member-job').textContent=x.active?'Обработка: '+(x.job?.stage||'выполняется'):'Готов к новой обработке';
 }
 function studioPoll(immediate=false){
@@ -1656,12 +1768,16 @@ function studioPoll(immediate=false){
   if(studioBusy||memberBusy||studioPolling){studioPoll();return;}
   studioPolling=true;
   try{
-   const x=await studioRpc({action:'member_studio_status'});
+   const x=await studioRpc({action:'member_studio_status',...(studioSelectedJob?{mid:studioSelectedJob}:{})});
+   if(studioPending){
+    const launch=await studioRpc({action:'member_studio_launch_status',session:studioPending});
+    if(launch.terminal||launch.started&&!launch.unknown){setStudioPending(null);studioUncertain=false;}
+   }
    const wasActive=studioLastActive||memberData?.active;studioLastActive=x.active;studioRenderProgress(x);
    if(memberData)memberData.active=x.active;
-   if(wasActive&&!x.active){studioUncertain=false;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' PNG готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' PNG. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):x.job?.stage==='Готово'?'Готово! Проверь галерею.':x.job?.stage==='Ошибка'?'Обработка завершилась ошибкой. Проверь код и сообщение в чате.':'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
+   if(wasActive&&!x.active){studioUncertain=!!studioPending;studioStatus(x.batch?(x.batch.success===x.batch.total?'Все '+x.batch.total+' PNG готовы.':'Получено '+x.batch.success+' из '+x.batch.total+' PNG. Проверь коды незавершённых задач и баланс. Не повторяй весь пакет.'):x.job?.stage==='Готово'?'Готово! Проверь галерею.':x.job?.stage==='Ошибка'?'Обработка завершилась ошибкой. Проверь код и сообщение в чате.':'Обработка завершила ожидание. Проверь результат в галерее.');loadMember();}
    if(studioRecoverMid){
-    const recovered=x.batch?.rows?.find(r=>r.mid===studioRecoverMid);
+    const recovered=x.batch?.rows?.find(r=>r.mid===studioRecoverMid)||(x.single?.mid===studioRecoverMid?{done:!x.single.recoverable,stage:x.job?.stage,code:x.job?.code}:null);
     if(recovered?.done&&recovered.stage==='Готово'&&recovered.code!=='PNG_HISTORY_UNCONFIRMED'){
      studioRecoverMid=null;studioRecoverChecks=0;studioStatus('PNG восстановлен. Проверь чат и галерею.');if(!memberBusy)loadMember();
     }else if(--studioRecoverChecks<=0){
@@ -1669,12 +1785,18 @@ function studioPoll(immediate=false){
     }
    }
    studioSyncAvailability();
-   if(x.active||studioUncertain||studioRecoverMid)studioPoll();
+   if(x.active||studioPending||studioUncertain||studioRecoverMid)studioPoll();
   }catch{if(studioRecoverMid&&--studioRecoverChecks<=0){studioRecoverMid=null;studioRecoverChecks=0;studioStatus('Не удалось подтвердить восстановление. Проверь статус позднее.');}if(memberData?.active||studioUncertain||studioRecoverMid)studioPoll();}
   finally{studioPolling=false;}
  },immediate?100:10000);
 }
 function initStudio(){
+ $('studio-draft-save').onclick=saveStudioFields;
+ $('studio-draft-delete').onclick=()=>{
+  if(!studioDraftReady||studioBusy)return;
+  studioClearSource();$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';
+  deleteStudioFields();
+ };
  $('studio-create-portrait').onclick=()=>{if(studioBusy||memberBusy)return;memberTab('home');studioModeSet('ready');if(!studioFiles.length&&!studioWork)$('studio-file').click();else $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});};
  for(const b of document.querySelectorAll('[data-studio-mode]'))b.onclick=()=>studioModeSet(b.dataset.studioMode);
  $('member-batch').onclick=()=>{if(studioBusy)return;studioBatch=studioFiles.length>1||!studioBatch;studioInvalidate();studioRenderSources();studioStatus(studioBatch?'Добавь 2–5 фото по одному или сразу несколько.':'Можно выбрать одно фото.');if(studioBatch&&!studioFiles.length&&!studioWork)$('studio-file').click();};
@@ -1719,6 +1841,7 @@ function initStudio(){
 function renderMember(x){
  memberData=x;
  studioPopulate();
+ restoreStudioFields(x.profile.id);
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
  $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);

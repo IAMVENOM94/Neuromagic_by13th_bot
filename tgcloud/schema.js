@@ -19,6 +19,10 @@ export const galleryProjects = table('gallery_projects', {
 export const galleryVersions = table('gallery_versions', {
  id:text('id').primaryKey(), userId:integer('user_id').notNull(), rootMid:text('root_mid').notNull(), activeMid:text('active_mid').notNull()
 },t=>({root:index('gallery_versions_root').on(t.userId,t.rootMid)}));
+export const studioActivity = table('studio_activity', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), mid:text('mid').notNull(), parent:text('parent'),
+ stage:text('stage').notNull(), code:text('code').notNull(), updatedAt:integer('updated_at').notNull()
+},t=>({timeline:index('studio_activity_timeline').on(t.userId,t.parent,t.updatedAt)}));
 export const paymentOrders=table('payment_orders',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),
  packageId:text('package_id').notNull(),credits:integer('credits').notNull(),
