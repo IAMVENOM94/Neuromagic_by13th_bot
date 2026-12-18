@@ -70,9 +70,16 @@ export const SERVICE_USAGE_SQL=`SELECT coalesce(s.mode,'unknown') AS mode,m.styl
 export const COMMERCIAL_WALLET_SQL=`SELECT kind,source,count(*) AS events,sum(delta) AS credits FROM wallet_events
  WHERE created_at BETWEEN :since AND :until AND kind IN ('purchase','generation','preflight_restore','quality_compensation','payment_refund')
  GROUP BY kind,source ORDER BY kind,source`;
-export const PAYMENT_RECONCILIATION_SQL=`SELECT 'stars' AS channel,status,count(*) AS count FROM payment_orders
- WHERE created_at BETWEEN :since AND :until GROUP BY status UNION ALL
- SELECT 'rub' AS channel,status,count(*) AS count FROM external_orders WHERE created_at BETWEEN :since AND :until GROUP BY status`;
+export const PAYMENT_RECONCILIATION_SQL=`WITH verified AS (${VERIFIED_PURCHASES}), orders AS (
+ SELECT 'stars' AS channel,id,status,created_at FROM payment_orders UNION ALL
+ SELECT 'rub' AS channel,id,status,created_at FROM external_orders
+ ) SELECT o.channel,CASE
+  WHEN v.event_id IS NOT NULL THEN 'credited'
+  WHEN o.status='paid' OR o.status LIKE 'approved:%' THEN 'unconfirmed'
+  WHEN o.status IN ('issued','pending','cancelled','expired','failed') THEN o.status
+  ELSE 'other' END AS state,count(*) AS count
+ FROM orders o LEFT JOIN verified v ON v.event_id='purchase:'||o.channel||':'||o.id
+ WHERE o.created_at BETWEEN :since AND :until GROUP BY o.channel,state`;
 export const API_COST_SQL=`SELECT count(*) AS measured_calls,count(c.id) AS priced_calls,sum(c.rub_minor) AS known_rub_minor
  FROM generation_metrics m LEFT JOIN generation_costs c ON c.id=m.id
  WHERE m.created_at BETWEEN :since AND :until`;

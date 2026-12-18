@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "test:miniapp": "node scripts/smoke-miniapp.mjs",
     "deploy": "tgcloud push"
   },
   "devDependencies": {
-    "@tgcloud/cli": "0.3.0"
+    "@tgcloud/cli": "0.3.0",
+    "playwright": "1.66.1"
   }
 }

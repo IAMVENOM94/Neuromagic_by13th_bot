@@ -25,6 +25,18 @@ export function safePurchases(rows){return rows.map(r=>({source:r.source,delta:r
 export function safeLastJob(raw){
  if(!raw||typeof raw.stage!=='string'||!Number.isSafeInteger(raw.updated))return null;
  // Only application-defined stage labels and sanitized error codes.
- const stages=['Запуск обработки','Загрузка исходной фотографии','Резервная загрузка файла Telegram','Подготовка изображения в OpenAI','Проверка допуска','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI','Отправка PNG в Telegram','Готово','Ошибка','Ошибка запуска','Запуск не подтверждён','Пакет завершён','Проверка приостановлена','Генерация сброшена'];
+ const stages=['Запуск обработки','Запуск пакета','Загрузка исходной фотографии','Чтение загруженного исходника Mini App','Подготовка текстового запроса','Резервная загрузка файла Telegram','Подготовка изображения в OpenAI','Проверка допуска','Отправка запроса OpenAI','OpenAI: в очереди','OpenAI: генерация выполняется','Повторная проверка OpenAI','AI: проверка качества','Отправка PNG в Telegram','Отправка оригинального PNG в Telegram','Готово','Ошибка','Ошибка запуска','Запуск не подтверждён','Пакет завершён','Проверка приостановлена','Генерация сброшена'];
  return {stage:stages.includes(raw.stage)||/^Пакет: [0-5]\/[2-5]$/.test(raw.stage)?raw.stage:'Другой этап',updated:raw.updated,code:typeof raw.code==='string'&&/^[A-Z0-9_]{1,120}$/.test(raw.code)?raw.code:null};
+}
+export function studioJobState(row){
+ if(!row)return 'unknown';
+ const {stage,code=''}=row;
+ if(stage==='Генерация сброшена'||/^OPENAI_CANCELLED$/.test(code??''))return 'cancelled';
+ if(/^PNG_(?:DELIVERY|HISTORY)/.test(code??''))return 'delivery';
+ if(stage==='Запуск не подтверждён'||stage==='Проверка приостановлена'||/UNKNOWN|UNCONFIRMED|MISSING_RESPONSE_ID|^SUBMIT_(?!HTTP_4)|^SAVE_RESPONSE|^POLL_/.test(code??''))return 'unknown';
+ if(/DOWNLOAD|SOURCE|REFERENCE|INVALID_INPUT/.test(code??''))return 'source';
+ if(/OPENAI|^SUBMIT_HTTP_4/.test(code??''))return 'provider';
+ if(stage==='Готово'||stage==='Пакет завершён')return 'ready';
+ if(stage==='Ошибка'||stage==='Ошибка запуска')return 'failed';
+ return 'processing';
 }

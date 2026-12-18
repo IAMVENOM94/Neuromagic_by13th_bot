@@ -48,8 +48,7 @@ export function galleryQuery(id,input){
  const params={':uid':id,':root':root,':kind':kind,':project':project&&project!=='none'?galleryKey(id,project):project,':hidden':input.trash===true?1:0,
   ':style':style,':favorites':input.favorites===true?1:0,':search':search,':at':cursor?.at??null,':mid':cursor?.mid??null,':limit':GALLERY_PAGE_SIZE+1};
  const sql=`WITH matches AS (
-  SELECT w.mid,w.style,w.kind,w.title,w.created_at,w.root_mid,w.parent_mid,w.version,w.project_id,w.favorite,w.payload,
-   (SELECT count(*) FROM gallery_works v WHERE v.user_id=w.user_id AND v.root_mid=w.root_mid AND v.hidden=0) AS versions,
+  SELECT w.id,w.mid,w.created_at,w.root_mid,
    coalesce(w.mid=choice.active_mid,0) AS active,
    row_number() OVER (PARTITION BY w.root_mid ORDER BY (w.mid=choice.active_mid) DESC,w.created_at DESC,w.mid DESC) AS rank
   FROM gallery_works w LEFT JOIN gallery_versions choice ON choice.user_id=w.user_id AND choice.root_mid=w.root_mid
@@ -57,11 +56,16 @@ export function galleryQuery(id,input){
    AND (:kind='' OR w.kind=:kind) AND (:style='' OR w.style=:style)
    AND (:project='' OR (:project='none' AND w.project_id IS NULL) OR w.project_id=:project)
    AND (:favorites=0 OR w.favorite=1) AND (:search='' OR instr(w.search_title,:search)>0)
+ ), page AS (
+  SELECT id,mid,created_at,active FROM matches
+  WHERE (:root IS NOT NULL OR :hidden=1 OR rank=1)
+   AND (:at IS NULL OR created_at ${cmp} :at OR (created_at=:at AND mid ${cmp} :mid))
+  ORDER BY created_at ${order},mid ${order} LIMIT :limit
  )
- SELECT mid,style,kind,title,created_at,root_mid,parent_mid,version,project_id,favorite,versions,active,payload FROM matches
- WHERE (:root IS NOT NULL OR :hidden=1 OR rank=1)
-  AND (:at IS NULL OR created_at ${cmp} :at OR (created_at=:at AND mid ${cmp} :mid))
- ORDER BY created_at ${order},mid ${order} LIMIT :limit`;
+ SELECT w.mid,w.style,w.kind,w.title,w.created_at,w.root_mid,w.parent_mid,w.version,w.project_id,w.favorite,
+  (SELECT count(*) FROM gallery_works v WHERE v.user_id=w.user_id AND v.root_mid=w.root_mid AND v.hidden=0) AS versions,
+  p.active,w.payload FROM page p JOIN gallery_works w ON w.id=p.id AND w.user_id=:uid
+ ORDER BY p.created_at ${order},p.mid ${order}`;
  return {sql,params,limit:GALLERY_PAGE_SIZE};
 }
 export function galleryPage(rows,limit){

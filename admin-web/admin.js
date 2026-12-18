@@ -213,7 +213,8 @@ function renderAdvanced(x){
   for(const s of e.services.slice(0,12))root.append(logLine(service[s.mode]+' · '+s.style,s.delivered+' доставлено · '+s.terminal+' завершено'));
   const operation={purchase:'Покупка',generation:'Расход',preflight_restore:'Возврат кредита',quality_compensation:'Компенсация',payment_refund:'Возврат платежа'};
   for(const w of e.wallet)root.append(logLine(operation[w.kind]+' · '+w.source,w.events+' операций · '+w.credits+' кр.'));
-  for(const p of e.payments)root.append(logLine((p.channel==='rub'?'Рубли':'Stars')+' · '+p.status,p.count+' заказов'));
+  const payment={credited:'Сверено с кошельком',unconfirmed:'Ожидает сверки',issued:'Счёт выпущен',pending:'Ожидает оплаты',cancelled:'Отменён',expired:'Истёк',failed:'Ошибка',other:'Другой статус'};
+  for(const p of e.payments)root.append(logLine((p.channel==='rub'?'Рубли':'Stars')+' · '+payment[p.state],p.count+' заказов'));
  }
 }
 function loadAdvancedAnalytics(seq){
@@ -1695,7 +1696,7 @@ const studioDraftFields=[
  'studio-sticker-phrase','studio-sticker-phrases','studio-sticker-custom-style','studio-sticker-look','studio-sticker-outline',
  'studio-sticker-batch','studio-ratio','studio-shoot-plan','studio-shoot-name'
 ];
-let studioDraftTimer,studioDraftReady=false,studioDraftQueue=Promise.resolve(),studioPending=null;
+let studioDraftTimer,studioDraftReady=false,studioDraftLoading=false,studioDraftEdited=false,studioDraftQueue=Promise.resolve(),studioPending=null;
 function setStudioPending(session){
  studioPending=session;
 }
@@ -1707,7 +1708,7 @@ function saveStudioFields(){
   const field=$(name);if(field)fields[name]=field.type==='checkbox'?field.checked:field.value;
  }
  const draft={mode:studioMode,fields,extra:Array.from($('studio-extras').querySelectorAll('textarea'),t=>t.value),
-  mid:studioWork?.mid??null,localCount:studioFiles.length};
+  mid:studioWork?.mid??null,localCount:studioFiles.length,references:studioRefs.map(({mid,role})=>({mid,role}))};
  studioDraftQueue=studioDraftQueue.catch(()=>{}).then(()=>studioRpc({action:'member_studio_draft_save',draft}));
  studioDraftQueue.then(()=>{$('studio-draft-status').textContent='Черновик сохранён.';},()=>{$('studio-draft-status').textContent='Черновик пока не сохранён.';});
 }
@@ -1717,12 +1718,14 @@ function deleteStudioFields(){
  studioDraftQueue.then(()=>{$('studio-draft-status').textContent='Черновик удалён.';},()=>{$('studio-draft-status').textContent='Удаление черновика не подтверждено.';});
 }
 async function restoreStudioFields(id){
- if(studioDraftReady)return;
+ if(studioDraftReady||studioDraftLoading)return;
+ studioDraftLoading=true;
  try{
   const {draft,work,missing,pendingSession}=await studioRpc({action:'member_studio_draft_get'});
   if(pendingSession){setStudioPending(pendingSession);studioUncertain=true;studioStatus('Проверяем предыдущий запуск.');studioSyncAvailability();studioPoll(true);}
-  if(draft&&memberData?.profile.id===id&&!studioBusy){
+  if(draft&&memberData?.profile.id===id&&!studioBusy&&!studioDraftEdited){
    studioWork=work;studioModeSet(draft.mode);
+   studioRefs.splice(0,studioRefs.length,...(draft.references??[]));studioRenderReferences();
    for(const [name,value] of Object.entries(draft.fields)){
     const field=$(name);if(!studioDraftFields.includes(name)||!field)continue;
     if(field.type==='checkbox')field.checked=value;else field.value=value;
@@ -1730,14 +1733,17 @@ async function restoreStudioFields(id){
    studioPreset(draft.fields['studio-preset']);
    for(const text of draft.extra){$('studio-extra-add').click();$('studio-extras').lastElementChild?.querySelector('textarea')?.setRangeText(text);}
    $('studio-prompt-count').textContent=$('studio-prompt').value.length+' / 500';
+   $('studio-shoot-preview').replaceChildren(...studioShots().slice(0,5).map(shot=>el('li',shot)));
    studioLogoEditRender();studioRenderSources();
    $('studio-draft-status').textContent=missing?'Работа черновика недоступна. Выбери новый исходник.':draft.localCount?'Черновик восстановлен. Выбери локальные фото заново.':'Черновик восстановлен.';
   }
   studioDraftReady=true;
  }catch{$('studio-draft-status').textContent='Не удалось загрузить черновик.';}
+ finally{studioDraftLoading=false;}
 }
 function studioInvalidate(){
  studioSession=null;studioQuoteData=null;studioSealed=new Set();$('studio-quote').hidden=true;
+ if(studioDraftLoading)studioDraftEdited=true;
  if(studioDraftReady&&!studioBusy){
   clearTimeout(studioDraftTimer);studioDraftTimer=setTimeout(saveStudioFields,600);
  }
@@ -1984,7 +1990,8 @@ function studioRetryButton(mid){
 }
 function studioRenderProgress(x){
  const panel=$('studio-progress');panel.hidden=!x.active&&!x.job&&!x.batch&&!studioUncertain;
- $('studio-progress-title').textContent=x.batch?'Пакет · получено '+x.batch.success+' из '+x.batch.total+' PNG':x.job?.stage||'Статус пока неизвестен';
+ const stateNames={delivery:'Сбой доставки',unknown:'Результат не подтверждён',cancelled:'Отменено в студии',provider:'Сбой обработки OpenAI',source:'Сбой чтения исходника'};
+ $('studio-progress-title').textContent=x.batch?'Пакет · получено '+x.batch.success+' из '+x.batch.total+' PNG':stateNames[x.job?.state]||x.job?.stage||'Статус пока неизвестен';
  const root=$('studio-progress-list');root.replaceChildren();
  if(x.activity?.length){
   const label=el('label','Недавние задачи');label.htmlFor='studio-task-list';
@@ -1996,7 +2003,7 @@ function studioRenderProgress(x){
  if(x.batch){
   root.append(el('p','Завершено задач: '+x.batch.finished+'/'+x.batch.total,'detail'));
   for(const row of x.batch.rows||[]){
-   const item=logLine((x.batch.kind==='sticker'?'Стикер ':x.batch.kind==='logo'?'Концепция ':'Фото ')+row.index,row.stage+(row.code?' · '+row.code:''));
+   const item=logLine((x.batch.kind==='sticker'?'Стикер ':x.batch.kind==='logo'?'Концепция ':'Фото ')+row.index,(stateNames[row.state]||row.stage)+(row.code?' · '+row.code:''));
    if(row.recoverable)item.append(studioRecoveryButton(row.mid));
    else if(row.retryable)item.append(studioRetryButton(row.mid));
    else if(row.mid&&row.done&&row.stage==='Готово'){
@@ -2049,6 +2056,7 @@ function initStudio(){
  $('studio-draft-delete').onclick=()=>{
   if(!studioDraftReady||studioBusy)return;
   studioClearSource();$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';
+  studioRefs.length=0;studioRenderReferences();
   deleteStudioFields();
  };
  $('studio-create-portrait').onclick=()=>{if(studioBusy||memberBusy)return;memberTab('home');studioModeSet('ready');if(!studioFiles.length&&!studioWork)$('studio-file').click();else $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});};

@@ -9,7 +9,7 @@ import {screen} from './ui.js';
 import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess,publishedStyles} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
-import {qualityRows,normalizeAccount,reserveAccount,reserveBatchAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
+import {qualityRows,normalizeAccount,reserveAccount,reserveBatchAccount,completeAccount,claimAccount,releaseAccount,adminIds,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
 import {galleryKey,galleryInsert,galleryRow,qualityMid,GALLERY_INSERT_SQL,GALLERY_PARENT_SQL,GALLERY_VERSION_SQL,GALLERY_SELECT_SQL} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id),{consistent:true}));}
@@ -139,7 +139,9 @@ export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
    ?source?.file_id===entry.sourceFileId?source:await db.get(GALLERY_PARENT_SQL,{':uid':id,':file':entry.sourceFileId}):null;
   const root=parent?.root_mid??mid;
   const prior=parent?await db.get(GALLERY_VERSION_SQL,{':uid':id,':root':root}):null;
-  const work={...entry,rootMid:root,parentMid:parent?.mid??null,version:parent?Math.max(1,prior?.version??1)+1:1,
+  const entryFields={...entry};
+  delete entryFields.parentMid;
+  const work={...entryFields,rootMid:root,...(parent?{parentMid:parent.mid}:{}),version:parent?Math.max(1,prior?.version??1)+1:1,
    ...(recipe?.editorTool?{editTool:recipe.editorTool}:{}),...(recipe?.ratio?{ratio:recipe.ratio}:{}),...(recipe?.dimensions?{dimensions:recipe.dimensions}:{}),
    ...(recipe?.shootIndex?{shootIndex:recipe.shootIndex}:{})};
   const project=recipe?.projectId&&qualityMid(recipe.projectId)?galleryKey(id,recipe.projectId):parent?.project_id??null;
@@ -172,8 +174,8 @@ export async function showHistory(id,mid){
  const definitions=await publishedStyles();
  const rows=a.history.map((w,i)=>[btn((i+1)+'. '+(definitions[w.style]?.name||'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:'')+' · '+new Date(w.at).toISOString().slice(0,10),'work:'+w.mid)]);
  if(rows.length)rows.push([btn('🗑 Очистить историю','history_clear')]);
- rows.push([btn('👤 Профиль','profile')],homeRow());
- return screen(id,'🖼 Мои работы\n\n'+(a.history.length?'Последние '+a.history.length+' работ. Нажми, чтобы получить оригинальный PNG без новой генерации.':'История пока пуста. Новые работы появятся после успешной обработки.')+'\nХраним до '+HISTORY_LIMIT+' ссылок на файлы Telegram, не сами изображения.',rows,mid);
+ rows.push([{text:'Открыть всю галерею',web_app:{url:MEMBER_WEB_URL+'&tab=works'}}],[btn('👤 Профиль','profile')],homeRow());
+ return screen(id,'🖼 Мои работы\n\n'+(a.history.length?'В чате показано '+a.history.length+' последних работ. Остальные доступны в галерее.':'Здесь пока нет работ. Сохранённые ссылки доступны в галерее.'),rows,mid);
 }
 export async function resendWork(id,mid){
  const w=await ownedGalleryWork(id,String(mid));
@@ -191,7 +193,7 @@ export async function clearHistory(id){
  });
  return send(id,'История в боте очищена. Сообщения в Telegram сохранены.',[[btn('👤 Профиль','profile')]]);
 }
-export function confirmClearHistory(id){return send(id,'Удалить ссылки на все работы из личного кабинета? Уже отправленные файлы в чате сохранятся.',[[btn('Да, очистить','history_clear_yes')],[btn('Отмена','history')]]);}
+export function confirmClearHistory(id){return send(id,'Переместить работы в корзину? Восстановить их можно через галерею.',[[btn('В корзину','history_clear_yes')],[btn('Отмена','history')]]);}
 export async function showAdmin(id,mid){
  const cfg=await kv.get('private:config');
  if(!adminIds(cfg).includes(id))return send(id,'Нет доступа.');

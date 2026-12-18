@@ -154,3 +154,40 @@ test('recommendations use an explicit published preference and remove it on opt-
  assert.equal(await kv.get('member:recommend:v1:31'),undefined);
  assert.equal(jobs.length,0);
 });
+
+test('editor signs only owned references and keeps role order in a single Responses payload',async t=>{
+ const app=await serverless();
+ t.after(app.close);
+ const {call,account,jobs}=app;
+ for(const [mid,file] of [['original','png-main'],['pose','png-pose'],['dress','png-dress']]){
+  await account.recordDelivered(31,mid,{document:{file_id:file}},'magic',{mode:'ready'});
+ }
+ await account.recordDelivered(32,'someone_else',{document:{file_id:'foreign-png'}},'magic',{mode:'ready'});
+ const session='f'.repeat(32);
+ const refs=[{mid:'pose',role:'pose'},{mid:'dress',role:'clothing'}];
+ const input={action:'member_studio_prepare',session,mode:'editor',sources:[{kind:'history',mid:'original'}],
+  tool:'restore',details:['Убрать царапину'],ratio:'16:9',references:refs};
+ await assert.rejects(call(31,{...input,references:[{mid:'someone_else',role:'face'}]}));
+ await assert.rejects(call(31,{...input,references:[{mid:'dress',role:'pose'},{mid:'pose',role:'pose'}]}));
+ await assert.rejects(call(31,{...input,mask:{url:'ignored'}}));
+ await assert.rejects(call(31,{...input,ratio:'5:7'}));
+ const draft={mode:'editor',fields:{},extra:[],mid:'original',localCount:0,references:refs};
+ await call(31,{action:'member_studio_draft_save',draft});
+ assert.deepEqual((await call(31,{action:'member_studio_draft_get'})).draft.references.map(({mid,role})=>({mid,role})),refs);
+ assert.equal((await call(31,input)).quote.count,1);
+ await call(31,{action:'member_studio_start',session,confirmed:true});
+ const [job]=jobs.filter(j=>j.name==='generate');
+ assert.deepEqual(job.input.references,[{role:'pose',fileId:'png-pose'},{role:'clothing',fileId:'png-dress'}]);
+ assert.equal(job.input.sourceMid,'original');
+ const {makePayload}=await import('./tgcloud/lib/backgroundTransport.js');
+ const {PHOTO_SIZES,imageDimensions}=await import('./tgcloud/lib/photoFlow.js');
+ assert.deepEqual(imageDimensions(png,'image/png'),{width:1,height:1});
+ assert.equal(imageDimensions(png,'image/webp'),null);
+ const payload=makePayload({imageModel:'gpt-image-2.6-sunburst',size:PHOTO_SIZES[job.input.ratio],prompt:'Восстанови фото',
+  mime:'image/png',base64:'original',references:job.input.references.map(r=>({label:r.role,mime:'image/png',base64:r.fileId}))});
+ assert.equal(payload.tools[0].size,'1792x1008');
+ assert.equal(payload.input[0].content[1].image_url,'data:image/png;base64,original');
+ assert.deepEqual(payload.input[0].content.slice(2).map(i=>i.text??i.image_url),[
+  'pose','data:image/png;base64,png-pose','clothing','data:image/png;base64,png-dress'
+ ]);
+});

@@ -49,7 +49,7 @@ export async function auditAction(actor,action,target=''){
 
 import {hasStudioAccess} from './launchModel.js';
 import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
-import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
+import {USER_WALLET_SQL,safePurchases,safeLastJob,studioJobState} from './adminDirectoryModel.js';
 import {balanceSummary} from './balanceModel.js';
 import {styles,getPreset,presetList,visiblePresetList,visibleStyle,stylePrice,normalizeDetails,intensities,MAX_DETAILS} from './styles.js';
 import {styleInfo} from './uiModel.js';
@@ -675,7 +675,11 @@ export async function memberStudio(input,ctx){
   if(!stored)return {draft:null,pendingSession};
   const {mid,...draft}=studioSavedDraft(stored);
   const work=mid?await ownedGalleryWork(id,mid):null;
-  return {draft,pendingSession,work:work?{mid,title:work.kind==='logo'?'Логотип · '+(work.brand||''):'Работа из галереи',kind:work.kind,brand:work.brand}:null,missing:!!mid&&!work};
+  const refs=await Promise.all(draft.references.map(async ref=>{
+   const w=await ownedGalleryWork(id,ref.mid);
+   return w?{...ref,title:'Референс · '+ref.mid}:null;
+  }));
+  return {draft:{...draft,references:refs.filter(Boolean)},pendingSession,work:work?{mid,title:work.kind==='logo'?'Логотип · '+(work.brand||''):'Работа из галереи',kind:work.kind,brand:work.brand}:null,missing:!!mid&&!work||refs.some(ref=>!ref)};
  }
  if(action==='member_studio_draft_save'||action==='member_studio_draft_delete')return studioLocked(id,async()=>{
   if(action==='member_studio_draft_delete'){
@@ -684,6 +688,10 @@ export async function memberStudio(input,ctx){
   let draft;
   try{draft=studioSavedDraft(input.draft);}catch{throw studioError('Проверь поля черновика.','DRAFT_INVALID');}
   if(draft.mid&&!await ownedGalleryWork(id,draft.mid))throw studioError('Работа для черновика больше недоступна.','MEMBER_WORK_NOT_FOUND');
+  for(const ref of draft.references){
+   const w=await ownedGalleryWork(id,ref.mid);
+   if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс для черновика недоступен.','MEMBER_WORK_NOT_FOUND');
+  }
   const {mid,...fields}=draft;
   await kv.set(savedDraftKey(id),{...fields,...(mid?{mid}:{})},{ttl:604800});
   return {saved:true};
@@ -745,11 +753,11 @@ export async function memberStudio(input,ctx){
   const saved=activity.find(row=>row.mid===String(last));
   const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))??(saved?{stage:saved.stage,code:saved.code,updated:saved.updated_at}:null)):null;
   const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
-  const rows=batch?await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,
+  const rows=batch?await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,state:studioJobState(v),
    recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid),
    retryable:!active&&!!await batchRetryCandidate(id,v.mid)&&!await kv.get('web:retry-of:'+id+':'+v.mid,{consistent:true})}))):null;
   const single=!batch&&qualityMid(String(last))?{mid:String(last),recoverable:!!await batchDeliveryCandidate(id,String(last))}:null;
-  return {active:active!=null,job,single,activity,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows}:null};
+  return {active:active!=null,job:job?{...job,state:studioJobState(job)}:null,single,activity,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows}:null};
  }
  if(action==='member_studio_prepare')return studioLocked(id,async()=>{
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');

@@ -2,6 +2,7 @@ import {api,cache,kv} from 'sdk';
 import {allowed,state,clear,removePanel,say,clearBatchIntake} from './state.js';
 import {resetLocal,isBatchParent,batchRunKey,batchParent} from './resetModel.js';
 import {releaseGeneration} from './accounts.js';
+import {noteStudioJob} from './generation.js';
 export async function resetPrompt(id){
  if(!await allowed(id))return say(id,'Нет доступа.');
  const lock=await cache.get('busy:'+id);
@@ -23,6 +24,7 @@ export async function resetGeneration(id,expected){
  if(result==='reset'){
   const mids=group?.children?.filter(mid=>batchParent(mid)===String(expected))||[String(expected)];
   for(const mid of mids)try{restored=(await releaseGeneration(id,mid))||restored;}catch{}
+  await noteStudioJob(id,expected,'Генерация сброшена');
  }
  // Do not clear a newly arrived draft.
  const latest=await state(id);

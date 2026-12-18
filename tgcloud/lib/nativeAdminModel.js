@@ -1,4 +1,5 @@
 import {adminIds,normalizeAccount,qualityMid} from './accountModel.js';
+import {editorReferences} from './photoFlow.js';
 export const ADMIN_WEB_URL='https://app9066784995.tgcloud.ai/';
 export const ADMIN_PAGE_SIZE=20;
 export function authorizedAdmin(cfg,ctx){
@@ -88,7 +89,7 @@ export function studioSavedDraft(input){
   if(max===true?typeof value!=='boolean':typeof value!=='string'||value.length>max)throw Error('DRAFT_INVALID');
   clean[name]=value;
  }
- return {mode,fields:clean,extra,mid,localCount};
+ return {mode,fields:clean,extra,mid,localCount,references:mode==='editor'?editorReferences(input.references??[]):[]};
 }
 export const MEMBER_ORIGINAL_LIMIT=10*1024*1024;
 export const MEMBER_ANIMATION_LIMIT=20*1024*1024;

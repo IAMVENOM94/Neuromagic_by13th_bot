@@ -16,7 +16,7 @@ export function waitingDraft(mode,callbackId){
 export const RETOUCH_BRIEF='Журнальная ретушь лиц: заметно и естественно выровняй тон кожи каждого лица, деликатно уменьши временные покраснения, следы усталости, мелкие дефекты и резкие светотеневые переходы. Сохрани поры, индивидуальные отметины, возраст, геометрию лица, мимику, макияж, волосы, фигуру, одежду, фон и композицию. Без пластиковой кожи и навязанного макияжа. Для детей только минимальная возрастная коррекция.';
 export function refinementDraft(work,callbackId){
  if(!work?.fileId||typeof callbackId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(callbackId))throw Error('INVALID_REFINEMENT');
- return selectPhotoMode({messageId:'edit'+callbackId,fileId:work.fileId,mime:'image/png',refinement:true},'custom');
+ return selectPhotoMode({messageId:'edit'+callbackId,fileId:work.fileId,mime:'image/png',refinement:true,...(work.mid?{sourceMid:work.mid}:{})},'custom');
 }
 export function selectPhotoMode(source,mode){
  if(!validPhotoMode(mode)||!source?.fileId)throw Error('INVALID_PHOTO_MODE');

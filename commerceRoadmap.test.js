@@ -96,7 +96,8 @@ test('finance metrics distinguish periods, sources, credits restored and unknown
  assert.equal(week.trend.reduce((sum,row)=>sum+row.stars,0),100);
  assert.equal(week.economics.services[0].mode,'shoot');
  assert.equal(week.economics.wallet.find(row=>row.kind==='preflight_restore').credits,2);
- assert.equal(week.economics.payments.find(row=>row.status==='issued').count,1);
+ assert.equal(week.economics.payments.find(row=>row.state==='issued').count,1);
+ assert.equal(week.economics.payments.find(row=>row.state==='credited').count,1);
  assert.equal(week.economics.cost.knownRubMinor,null);
  assert.equal(week.economics.cost.rubBeforeFees,null);
  await db.run("INSERT INTO generation_costs VALUES ('31:new',75,'synthetic invoice')");
