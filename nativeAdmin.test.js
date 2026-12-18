@@ -614,7 +614,7 @@ test('phrase batches independently validate 2–5 stickers and dispatch text-onl
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.ok(gen.includes("stickerPhraseBatch(s.sticker,s.stickerPhrases).map(sticker=>({textOnly:true,sticker}))"));
  assert.ok(gen.includes("item.textOnly?{textOnly:true}"));assert.ok(gen.includes("sticker:item.sticker||s.sticker"));
- assert.ok(data.includes("if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase)"));assert.ok(data.includes('settings,sources.length,definitions'));
+ assert.ok(data.includes("if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase)"));assert.ok(data.includes('settings,count,definitions'));
  assert.ok(js.includes("studioPhraseBatch()?studioPhraseLines().length"));assert.ok(js.includes("stickerPhrases:phrases"));
  const done=completeAccount(null,'text_a',{fileId:'result',kind:'sticker',phrase:'Мяу мяу',style:'custom',at:10});
  assert.equal(memberHistory(done)[0].phrase,'Мяу мяу');

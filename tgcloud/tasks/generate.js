@@ -98,7 +98,7 @@ export default async function(s){
   const clientRequestId='nm-'+Date.now()+'-'+Math.floor(Math.random()*1e12).toString(36);
   const started=Date.now();
   const recipe={...(textOnly?{}:{fileId:s.fileId,mime:s.mime}),style:s.style,preset:s.preset||'',details:normalizeDetails(s.details),intensity:normalizeIntensity(s.intensity),customConcept:!!s.customConcept,refinement,...(s.sourceMid?{sourceMid:s.sourceMid}:{}),
-   ...(s.projectId?{projectId:s.projectId}:{}),ratio:square?'1:1':s.ratio??'9:16',...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
+   ...(s.projectId?{projectId:s.projectId}:{}),...(s.shootIndex?{shootIndex:s.shootIndex}:{}),ratio:square?'1:1':s.ratio??'9:16',...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:s.logo}:{}),...(s.style!=='custom'&&Object.hasOwn(definitions,s.style)?{styleSpec:{...definitions[s.style],description:definitions[s.style].description||''}}:{})};
   stage='SUBMIT_PREPARE';
   await kv.set(traceKey,{clientRequestId,started,phase:'awaiting_headers',...transportMeta},{ttl:86400});
   await mark(id,mid,'Отправка запроса OpenAI');

@@ -69,10 +69,10 @@ export const STUDIO_DRAFT_FIELDS=Object.freeze({
  'studio-prompt':500,'studio-style':64,'studio-preset':64,'studio-intensity':20,
  'studio-tool':30,'studio-personal-select':48,'studio-logo-action':12,'studio-logo-edit-scope':30,
  'studio-logo-edit-name':80,'studio-logo-edit-bg':24,'studio-logo-name':80,'studio-logo-tagline':100,
- 'studio-logo-palette':80,'studio-logo-custom':500,'studio-logo-layout':24,'studio-logo-background':24,
+ 'studio-logo-palette':120,'studio-logo-custom':500,'studio-logo-layout':24,'studio-logo-background':24,
  'studio-logo-count':1,'studio-logo-look':24,'studio-sticker-composition':24,'studio-sticker-phrase':80,
  'studio-sticker-phrases':410,'studio-sticker-custom-style':500,'studio-sticker-look':24,
- 'studio-sticker-outline':24,'studio-sticker-batch':true,'studio-ratio':8,'studio-shoot-plan':1500
+ 'studio-sticker-outline':24,'studio-sticker-batch':true,'studio-ratio':8,'studio-shoot-plan':1500,'studio-shoot-name':80
 });
 export function studioSavedDraft(input){
  const {mode,fields,extra,localCount}=input??{};

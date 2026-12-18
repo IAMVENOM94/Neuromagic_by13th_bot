@@ -1,4 +1,4 @@
-import {batchItems,validBatchId,stickerPhraseBatch,stickerPhotoBatch,logoConceptBatch,imageDimensions} from './photoFlow.js';
+import {batchItems,validBatchId,stickerPhraseBatch,stickerPhotoBatch,logoConceptBatch,imageDimensions,photoShoot} from './photoFlow.js';
 import { cache, kv, api, db, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
 import {qualityReviewGate} from './generationMetrics.js';
@@ -87,7 +87,16 @@ export async function unlock(id,mid){
 }
 export async function startBatch(id,s,panelId){
  const parent=String(s.messageId);let items;
- if(s.logoCount!==undefined){
+ if(s.shoot){
+  try{
+   const shoot=photoShoot(s.shoot.brief,s.shoot.plan);
+   if(s.mode!=='shoot'||!s.fileId||s.textOnly||!s.projectId)return {ok:false,reason:'invalid_batch'};
+   items=shoot.plan.map((shot,i)=>({fileId:s.fileId,mime:s.mime,details:[
+    'Единая одежда, свет и художественный стиль для всей серии. Сохрани человека с исходного фото.',
+    shoot.brief,'Кадр '+(i+1)+' из '+shoot.plan.length+'. '+shot
+   ]}));
+  }catch{return {ok:false,reason:'invalid_batch'};}
+ }else if(s.logoCount!==undefined){
   if(s.mode!=='logo'||s.textOnly!==true||s.fileId||s.batchItems||s.studioUploads||s.stickerPhrases!==undefined||s.stickerPhotoPhrases!==undefined)return {ok:false,reason:'invalid_batch'};
   try{items=logoConceptBatch(s.logo,s.logoCount).map(logo=>({textOnly:true,logo}));}catch{return {ok:false,reason:'invalid_batch'};}
  }else if(s.stickerPhrases!==undefined){
@@ -138,6 +147,7 @@ export async function startBatch(id,s,panelId){
    const child={id,messageId:mid,...(item.textOnly?{textOnly:true}:{fileId:item.fileId,mime:item.mime}),...(s.studioUploads?.[i]?{studioUpload:s.studioUploads[i]}:{}),style:s.style,preset:s.preset||'',details:s.details||[],intensity:s.intensity||'medium',customConcept:!!s.customConcept,refinement:false,...(s.styleSpec?{styleSpec:s.styleSpec}:{}),...(s.mode==='editor'?{mode:'editor',editorTool:s.editorTool}:{}),...(s.mode==='sticker'?{mode:'sticker',sticker:item.sticker||s.sticker}:{}),...(s.mode==='logo'?{mode:'logo',logo:item.logo}:{})};
    if(s.ratio)child.ratio=s.ratio;
    if(s.projectId)child.projectId=s.projectId;
+   if(item.details){child.details=item.details;child.customConcept=true;child.shootIndex=i+1;}
    const {studioUpload,...retry}=child;
    await kv.set(batchRetryKey(id,mid),retry,{ttl:86400});
    if(i===0)await tasks.enqueue('generate',child);else await tasks.enqueue('generate',child,{delay:i*5});

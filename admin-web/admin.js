@@ -1140,7 +1140,31 @@ function renderGalleryViewer(){
  const chat=el('button','Получить в чате','secondary');chat.type='button';chat.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();memberSend({action:'member_work',mid:w.mid},false);};
  const edit=el('button','Доработать','secondary');edit.type='button';edit.onclick=()=>{if(!current()||memberBusy)return;closeGalleryViewer();studioUseWork(w);};
  if(w.kind==='sticker_animation')actions.append(chat);else actions.append(download,...(w.kind==='sticker'?galleryStickerButtons(w,seq,status,current):[]),chat,edit);
+ if(w.kind!=='sticker_animation')actions.append(galleryReview(w,current));
  const compare=$('gallery-compare-toggle');compare.hidden=w.kind==='sticker_animation';compare.onclick=()=>{if(current())toggleGalleryCompare(w,current);};
+}
+function galleryReview(work,current){
+ const details=el('details',''),summary=el('summary','Оценка и жалоба'),status=el('p','','detail');
+ status.setAttribute('role','status');
+ const reason=el('select','');reason.setAttribute('aria-label','Причина жалобы');
+ studioSelectOptions(reason,[['face','Черты лица'],['anatomy','Анатомия'],['makeup','Макияж'],
+  ['style','Не соответствует запросу'],['technical','Технический сбой'],['other','Другое']].map(([id,name])=>({id,name})));
+ const comment=el('textarea','');comment.maxLength=500;comment.placeholder='Подробности';comment.setAttribute('aria-label','Подробности жалобы');
+ const send=el('button','Отправить жалобу','secondary');send.type='button';
+ const labels={passed:'Заметных недочётов не выявлено.',issues:'Проверка отметила возможные недочёты.',uncertain:'Часть деталей оценить не удалось.',
+  failed:'Проверка не завершена.',timeout:'Время проверки истекло.',absent:'Оценки пока нет.'};
+ const update=async(input)=>{
+  try{
+   const x=await studioRpc({mid:work.mid,...input});if(!current())return;
+   const issues=x.criteria.filter(c=>c.value==='issue').map(c=>c.name);
+   status.textContent=(labels[x.status]||'Проверка продолжается.')+(issues.length?' '+issues.join(', ')+'.':'')+
+    (x.complaint?' Жалоба зарегистрирована.':'');
+   send.disabled=!!x.complaint;
+  }catch{if(current())status.textContent='Не удалось подтвердить запрос.';}
+ };
+ details.ontoggle=()=>{if(details.open)update({action:'member_gallery_review'});};
+ send.onclick=()=>catalogConfirm('Отправить жалобу по этой работе?',()=>update({action:'member_gallery_complaint',reason:reason.value,comment:comment.value,confirmed:true}));
+ details.append(summary,status,reason,comment,send);return details;
 }
 let galleryCompareSeq=0,galleryCompareActive=false,galleryCompareImages=null;
 function resetGalleryCompare(){
@@ -1250,6 +1274,51 @@ function initGalleryFilters(){
   if(action==='trash')catalogConfirm('Переместить выбранные работы в корзину? Их можно восстановить.',save);else save();
  };
  for(const action of ['move','trash','restore'])$('member-gallery-'+action).onclick=()=>bulk(action);
+ initGalleryCollage();
+}
+function initGalleryCollage(){
+ const dialog=$('gallery-collage'),canvas=$('gallery-collage-canvas'),select=$('gallery-collage-layout');
+ const status=$('gallery-collage-status'),save=$('gallery-collage-save');
+ let request=0,images=[],urls=[];
+ const release=()=>{images=[];for(const url of urls)URL.revokeObjectURL(url);urls=[];};
+ const draw=()=>{
+  const cols=Math.min(images.length,Number(select.value)),rows=Math.ceil(images.length/cols);
+  if(!cols)return;
+  const cell=640,gap=18,ctx=canvas.getContext('2d');
+  canvas.width=cols*cell+(cols+1)*gap;canvas.height=rows*cell+(rows+1)*gap;
+  ctx.fillStyle='#171428';ctx.fillRect(0,0,canvas.width,canvas.height);
+  images.forEach((img,i)=>{
+   const scale=Math.min(cell/img.naturalWidth,cell/img.naturalHeight);
+   const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+   ctx.drawImage(img,gap+(i%cols)*(cell+gap)+(cell-w)/2,gap+Math.floor(i/cols)*(cell+gap)+(cell-h)/2,w,h);
+  });
+  canvas.hidden=false;save.disabled=false;status.textContent=canvas.width+' × '+canvas.height+' px';
+ };
+ select.onchange=draw;
+ $('gallery-collage-close').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{request++;release();});
+ save.onclick=()=>canvas.toBlob(blob=>{
+  if(!blob||!dialog.open)return;
+  const url=URL.createObjectURL(blob),link=el('a','');link.href=url;link.download='neuromagic-collage.png';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ },'image/png');
+ $('member-gallery-collage').onclick=async()=>{
+  const works=galleryItems.filter(w=>gallerySelection.has(w.mid));
+  if(works.length<2||works.length>6||works.some(w=>w.kind==='sticker_animation')){
+   $('member-gallery-status').textContent='Для коллажа выбери от 2 до 6 работ PNG.';return;
+  }
+  if(typeof dialog.showModal!=='function')return;
+  canvas.hidden=true;save.disabled=true;release();dialog.showModal();
+  const seq=++request,current=()=>dialog.open&&request===seq;
+  try{
+   for(const work of works){
+    const blob=await readPackOriginal(work,current,status);if(!current())return;
+    const url=URL.createObjectURL(blob);urls.push(url);
+    const img=el('img','');img.src=url;await img.decode();if(!current())return;images.push(img);
+   }
+   draw();
+  }catch{if(current()){release();status.textContent='Не удалось открыть оригинал. Проверь выбранные работы.';}}
+ };
 }
 async function renderMemberGallery(append=false){
  if(!memberData||$('member-works').closest('[data-member-panel]').hidden||append&&!galleryCursor)return;
@@ -1279,7 +1348,7 @@ function paintMemberGallery(){
  $('member-gallery-back').hidden=!memberVersionFilter;
  $('member-gallery-title').textContent=memberVersionFilter?'История версий':galleryTrash?'Корзина':'Галерея';
  $('member-gallery-filters').hidden=!!memberVersionFilter;
- $('member-gallery-move').hidden=$('member-gallery-trash').hidden=galleryTrash;
+ $('member-gallery-move').hidden=$('member-gallery-trash').hidden=$('member-gallery-collage').hidden=galleryTrash;
  $('member-gallery-restore').hidden=!galleryTrash;
  $('member-gallery-next').hidden=!galleryCursor;
  $('member-works').replaceChildren();
@@ -1455,8 +1524,9 @@ function initPersonal(){
 const studioPhotoPhraseMap=new Map();
 let studioMode='ready',studioFiles=[],studioWork=null,studioObjectUrls=[],studioSession=null,studioQuoteData=null,studioSealed=new Set(),studioBusy=false,studioBatch=false,studioTimer=null,studioPolling=false,studioLastActive=false,studioUncertain=false;
 const STUDIO_CHUNK=192*1024,STUDIO_FILE_MAX=10*1024*1024,STUDIO_TOTAL=20*1024*1024;
-const studioLabels={ready:'Авторские стили',editor:'Умный фоторедактор',retouch:'Профессиональная ретушь',custom:'Свой запрос',personal:'Мои стили',sticker:'Стикеры',logo:'Логотипы'};
+const studioLabels={ready:'Авторские стили',editor:'Умный фоторедактор',retouch:'Профессиональная ретушь',custom:'Свой запрос',personal:'Мои стили',sticker:'Стикеры',logo:'Логотипы',shoot:'Фотосессия'};
 const studioHints={ready:'Выбери коллекцию, образ и интенсивность. Пожелания необязательны.',editor:'Опиши конкретное изменение. Остальные детали сохраняем по возможности.',retouch:'Журнальная ретушь с сохранением черт лица. Можно добавить свои пожелания.',custom:'Опиши своими словами, что необходимо изменить.',personal:'Используй сохранённое описание. Дополнительные пожелания необязательны.',sticker:'Создай стикер по описанию, из текста или фотографии. Для пакета — один стикер на фото. Прозрачный PNG запрашивается у модели.',logo:'Создай логотип с нуля по описанию или приложи один референс. Один квадратный PNG за запуск.'};
+studioHints.shoot='Выбери одно исходное фото. В пожеланиях укажи общие одежду, свет и стиль. Серия сохранится в проекте.';
 const studioToolHints={bg:'Например: фон — уютная кофейня с вечерним светом.',clothes:'Например: тёмно-синий деловой костюм.',hair:'Например: мягкие локоны, сохранить цвет волос.',makeup:'Например: лёгкий дневной макияж.',remove:'Например: удалить стакан справа на столе.',add:'Например: добавить букет белых роз на столе слева.',light:'Например: убрать жёлтый оттенок, сделать мягкий дневной свет.'};
 Object.assign(studioToolHints,{free:'Опиши правку и детали, которые нужно сохранить.',cutout:'Перечисли людей и предметы, которые нужно оставить.',restore:'Укажи дефекты, например царапины или выцветание.'});
 const studioRefs=[],referenceNames={face:'Лицо',pose:'Поза',clothing:'Одежда',background:'Фон'};
@@ -1552,7 +1622,7 @@ const studioDraftFields=[
  'studio-logo-edit-scope','studio-logo-edit-name','studio-logo-edit-bg','studio-logo-name','studio-logo-tagline','studio-logo-palette',
  'studio-logo-custom','studio-logo-layout','studio-logo-background','studio-logo-count','studio-logo-look','studio-sticker-composition',
  'studio-sticker-phrase','studio-sticker-phrases','studio-sticker-custom-style','studio-sticker-look','studio-sticker-outline',
- 'studio-sticker-batch','studio-ratio','studio-shoot-plan'
+ 'studio-sticker-batch','studio-ratio','studio-shoot-plan','studio-shoot-name'
 ];
 let studioDraftTimer,studioDraftReady=false,studioDraftQueue=Promise.resolve(),studioPending=null;
 function setStudioPending(session){
@@ -1640,7 +1710,8 @@ function studioModeSet(mode){
  if(studioBusy||!Object.hasOwn(studioLabels,mode))return;
  studioMode=mode;studioInvalidate();if(mode==='logo')studioBatch=false;studioRenderSources();studioStickerBatchRender();
  for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
- for(const name of ['ready','editor','personal','sticker','logo'])$('studio-'+name).hidden=name!==mode;
+ for(const name of ['ready','editor','personal','sticker','logo','shoot'])$('studio-'+name).hidden=name!==mode;
+ $('studio-extra-add').hidden=mode==='shoot';
  $('studio-photo-format').hidden=['logo','sticker'].includes(mode);
  $('studio-editor-assets').hidden=mode!=='editor';
  if(mode==='editor')studioRenderReferences();
@@ -1708,7 +1779,8 @@ function studioPhraseBatch(){return studioMode==='sticker'&&$('studio-sticker-ba
 function studioPhotoPhraseBatch(){return studioMode==='sticker'&&$('studio-sticker-batch').checked&&studioFiles.length>0&&!studioWork;}
 function studioPhotoPhrases(){return studioFiles.map(f=>(studioPhotoPhraseMap.get(f)||'').trim());}
 function studioPhraseLines(){return $('studio-sticker-phrases').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
-function studioResultCount(){return studioPhraseBatch()?studioPhraseLines().length:studioMode==='logo'?(studioLogoEditing()?1:Number($('studio-logo-count').value)):studioWork?1:studioFiles.length||(studioMode==='sticker'?1:0);}
+function studioShots(){return $('studio-shoot-plan').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);}
+function studioResultCount(){return studioMode==='shoot'?studioShots().length:studioPhraseBatch()?studioPhraseLines().length:studioMode==='logo'?(studioLogoEditing()?1:Number($('studio-logo-count').value)):studioWork?1:studioFiles.length||(studioMode==='sticker'?1:0);}
 function studioStickerBatchRender(){
  const batch=studioPhraseBatch(),paired=studioPhotoPhraseBatch();$('studio-sticker-phrases-wrap').hidden=!batch;$('studio-sticker-phrase').hidden=batch||paired;$('studio-sticker-phrase-label').hidden=batch||paired;$('studio-sticker-photo-phrases-hint').hidden=!paired;
  const n=studioPhraseLines().length;$('studio-sticker-phrases-count').textContent=n+' / 5 фраз';
@@ -1733,6 +1805,9 @@ async function studioPrepare(){
  if(!count){studioStatus('Сначала выбери фотографию.');return;}
  if(studioMode!=='logo'&&studioBatch&&count<2&&!(studioMode==='sticker'&&!studioFiles.length&&!studioWork)){studioStatus('Для пакета выбери минимум два фото.');return;}
  const details=studioDetails();
+ if(studioMode==='shoot'&&(!studioWork&&studioFiles.length!==1||count<2||count>5||!$('studio-shoot-name').value.trim()||!$('studio-prompt').value.trim())){
+  studioStatus('Выбери одно фото, дай проекту название и добавь общий бриф и 2–5 кадров.');return;
+ }
  if(studioLogoEditing()&&!details.length){studioStatus('Опиши, что изменить в исходном логотипе.');return;}
  if(studioMode==='sticker'){
   const phrase=phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),text=$('studio-sticker-composition').value==='text',custom=$('studio-sticker-look').value==='custom'&&$('studio-sticker-custom-style').value.trim(),hasPhoto=!!studioWork||studioFiles.length>0;
@@ -1748,7 +1823,7 @@ async function studioPrepare(){
  studioInvalidate();studioSetBusy(true);studioStatus('Проверяем актуальную стоимость…');
  try{
   const session=personalId(),sources=studioWork?[{kind:'history',mid:studioWork.mid}]:studioFiles.map(f=>({kind:'upload',mime:f.type,bytes:f.size}));
-  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details,ratio:$('studio-ratio').value,...(studioMode==='editor'&&studioRefs.length?{references:studioRefs.map(({mid,role})=>({mid,role}))}:{}),style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{composition:$('studio-sticker-composition').value,look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),customStylePrompt:$('studio-sticker-custom-style').value.trim()},...(phraseBatch?{stickerPhrases:phrases}:paired?{stickerPhotoPhrases:photoPhrases}:{})}:{}),...(studioMode==='logo'?{logoCount:count,logo:studioLogoEditing()?{editScope:$('studio-logo-edit-scope').value,newName:['text','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-name').value.trim():'',background:['background','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-bg').value:'preserve'}:{name:$('studio-logo-name').value.trim(),tagline:$('studio-logo-tagline').value.trim(),palette:$('studio-logo-palette').value.trim(),look:$('studio-logo-look').value,layout:$('studio-logo-layout').value,background:$('studio-logo-background').value,custom:$('studio-logo-custom').value.trim()}}:{})});
+  const x=await studioRpc({action:'member_studio_prepare',session,sources,mode:studioMode,details:studioMode==='shoot'?[$('studio-prompt').value.trim()]:details,...(studioMode==='shoot'?{shots:studioShots(),projectName:$('studio-shoot-name').value}:{}),ratio:$('studio-ratio').value,...(studioMode==='editor'&&studioRefs.length?{references:studioRefs.map(({mid,role})=>({mid,role}))}:{}),style:$('studio-style').value,preset:$('studio-preset').value,intensity:$('studio-intensity').value,tool:$('studio-tool').value,personalId:$('studio-personal-select').value,...(studioMode==='sticker'?{sticker:{composition:$('studio-sticker-composition').value,look:$('studio-sticker-look').value,outline:$('studio-sticker-outline').value,phrase:phraseBatch?phrases[0]:paired?photoPhrases[0]:$('studio-sticker-phrase').value.trim(),customStylePrompt:$('studio-sticker-custom-style').value.trim()},...(phraseBatch?{stickerPhrases:phrases}:paired?{stickerPhotoPhrases:photoPhrases}:{})}:{}),...(studioMode==='logo'?{logoCount:count,logo:studioLogoEditing()?{editScope:$('studio-logo-edit-scope').value,newName:['text','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-name').value.trim():'',background:['background','free'].includes($('studio-logo-edit-scope').value)?$('studio-logo-edit-bg').value:'preserve'}:{name:$('studio-logo-name').value.trim(),tagline:$('studio-logo-tagline').value.trim(),palette:$('studio-logo-palette').value.trim(),look:$('studio-logo-look').value,layout:$('studio-logo-layout').value,background:$('studio-logo-background').value,custom:$('studio-logo-custom').value.trim()}}:{})});
   if(x.session!==session||!x.quote||x.quote.count!==count)throw Error('Количество работ не подтверждено. Рассчитай стоимость заново.');
   studioSession=session;studioQuoteRender(x.quote);studioStatus(x.quote.affordable?'Проверь стоимость. Загрузка и обработка начнутся после подтверждения.':'Недостаточно кредитов. Пополни баланс и рассчитай стоимость заново.');
  }catch(e){studioStatus(e?.message||'Стоимость не подтверждена. Обнови данные и попробуй снова.');$('studio-cancel-chat').hidden=e?.parameters?.code!=='STUDIO_CHAT_DRAFT';}
@@ -1894,6 +1969,8 @@ function studioPoll(immediate=false){
 }
 function initStudio(){
  initStudioMask();
+ $('studio-shoot-name').oninput=studioInvalidate;
+ $('studio-shoot-plan').oninput=()=>{$('studio-shoot-preview').replaceChildren(...studioShots().slice(0,5).map(shot=>el('li',shot)));studioInvalidate();};
  $('studio-draft-save').onclick=saveStudioFields;
  $('studio-ratio').onchange=studioInvalidate;
  $('studio-reference-pick').onclick=()=>memberTab('works');

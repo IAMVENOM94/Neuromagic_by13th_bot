@@ -210,3 +210,6 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 .gallery-selection{display:flex;align-items:center;gap:.45rem;min-height:44px}
 .gallery-selection input{width:auto;margin:0}
 #member-gallery-cover img{display:block;max-height:180px;width:100%;object-fit:contain}
+#gallery-collage{width:min(94vw,640px);max-height:90vh;overflow:auto}
+#gallery-collage-canvas{display:block;width:100%;height:auto}
+#gallery-collage-canvas[hidden]{display:none}

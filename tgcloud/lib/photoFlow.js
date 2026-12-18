@@ -76,6 +76,13 @@ export function personalWaitingDraft(row,callbackId){
 }
 
 export const BATCH_MAX=5;
+export function photoShoot(brief,shots){
+ if(typeof brief!=='string'||!brief.trim()||brief.length>480||!Array.isArray(shots)||shots.length<2||shots.length>5||
+    shots.some(s=>typeof s!=='string'||!s.trim()||s.length>240))throw Error('SHOOT_PLAN');
+ const plan=shots.map(s=>s.trim());
+ if(new Set(plan.map(s=>s.toLocaleLowerCase('ru-RU'))).size!==plan.length)throw Error('SHOOT_PLAN');
+ return {brief:brief.trim(),plan};
+}
 export function validBatchId(id){return typeof id==='string'&&/^batch_[A-Za-z0-9]{1,32}$/.test(id);}
 export function batchPhoto(row){
  if(!row||!/^\d{1,16}$/.test(String(row.mid))||typeof row.fileId!=='string'||!row.fileId||row.fileId.length>1024||!['image/jpeg','image/png','image/webp'].includes(row.mime))return null;
