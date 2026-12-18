@@ -46,6 +46,6 @@ test('model and aesthetic overrides are versioned, reversible, and never replace
  assert.doesNotMatch(buildPrompt('custom','','','medium','Emerald moonlight'),/Emerald moonlight/);
  s=patchStudioSettings(s,{section:'model',model:'',expectedVersion:2,confirmed:true},42);
  assert.equal(effectiveImageModel(s,'configured'),'configured');
- const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
+ const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
  assert.match(ops,/const admin=await requireAdmin\(ctx\);\n try\{const result=await saveStudioSettings/);
 });

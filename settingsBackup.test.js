@@ -42,6 +42,6 @@ test('all normal settings writes and restore archive before KV mutation and requ
   assert.ok(part.indexOf('await ensureSettingsBackup(current')>=0);
   assert.ok(part.indexOf('await ensureSettingsBackup(current')<part.indexOf('await kv.set(STUDIO_SETTINGS_KEY,updated)'));
  }
- const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
+ const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
  assert.match(ops,/export async function adminBackups\(input,ctx\)\{\n const admin=await requireAdmin\(ctx\)/);
 });
