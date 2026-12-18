@@ -14,10 +14,10 @@ export function adminPage(requested,total){
 
 export const STAFF_ROLES=Object.freeze(['administrator','moderator','support','none']);
 export const ROLE_RIGHTS=Object.freeze({
- owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export']),
- administrator:Object.freeze(['overview','members','finance','marketing','technical','quality','quality_close','quality_compensate']),
+ owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework']),
+ administrator:Object.freeze(['overview','members','finance','marketing','technical','quality','quality_close','quality_compensate','casework']),
  moderator:Object.freeze(['quality','quality_close']),
- support:Object.freeze(['quality','technical'])
+ support:Object.freeze(['quality','technical','casework'])
 });
 export function staffRole(cfg,ctx,record){
  const u=ctx?.initData?.user;

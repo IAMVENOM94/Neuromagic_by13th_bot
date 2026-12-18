@@ -23,6 +23,26 @@ export const studioActivity = table('studio_activity', {
  id:text('id').primaryKey(), userId:integer('user_id').notNull(), mid:text('mid').notNull(), parent:text('parent'),
  stage:text('stage').notNull(), code:text('code').notNull(), updatedAt:integer('updated_at').notNull()
 },t=>({timeline:index('studio_activity_timeline').on(t.userId,t.parent,t.updatedAt)}));
+export const supportTickets = table('support_tickets', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), mid:text('mid'), body:text('body').notNull(),
+ reply:text('reply').notNull(), status:text('status').notNull(), createdAt:integer('created_at').notNull(),
+ updatedAt:integer('updated_at').notNull(), agent:integer('agent')
+},t=>({owner:index('support_tickets_owner').on(t.userId,t.updatedAt),queue:index('support_tickets_queue').on(t.status,t.updatedAt)}));
+export const erasureRequests = table('erasure_requests', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), scope:text('scope').notNull(), estimate:integer('estimate').notNull(),
+ status:text('status').notNull(), createdAt:integer('created_at').notNull(), updatedAt:integer('updated_at').notNull()
+},t=>({owner:index('erasure_requests_owner').on(t.userId,t.scope,t.createdAt)}));
+export const studioOffers = table('studio_offers', {
+ code:text('code').primaryKey(), kind:text('kind').notNull(), credits:integer('credits').notNull(), amount:integer('amount'),
+ currency:text('currency'), maxUses:integer('max_uses').notNull(), expiresAt:integer('expires_at').notNull(),
+ enabled:integer('enabled').notNull(), createdAt:integer('created_at').notNull()
+});
+export const generationCosts = table('generation_costs', {
+ id:text('id').primaryKey(), rubMinor:integer('rub_minor').notNull(), source:text('source').notNull()
+});
+export const generationServices = table('generation_services', {
+ id:text('id').primaryKey(), mode:text('mode').notNull()
+});
 export const paymentOrders=table('payment_orders',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),
  packageId:text('package_id').notNull(),credits:integer('credits').notNull(),
@@ -87,7 +107,7 @@ export const broadcastCampaigns=table('broadcast_campaigns',{
 });
 export const broadcastDeliveries=table('broadcast_deliveries',{
  id:text('id').primaryKey(),campaignId:text('campaign_id').notNull(),userId:integer('user_id').notNull(),status:text('status').notNull(),createdAt:integer('created_at').notNull()
-},t=>({campaignIdx:index('broadcast_delivery_campaign_idx').on(t.campaignId)}));
+},t=>({campaignIdx:index('broadcast_delivery_campaign_idx').on(t.campaignId),frequency:index('broadcast_delivery_frequency').on(t.userId,t.createdAt)}));
 export const broadcastBatches=table('broadcast_batches',{
  id:text('id').primaryKey(),campaignId:text('campaign_id').notNull(),createdAt:integer('created_at').notNull()
 });

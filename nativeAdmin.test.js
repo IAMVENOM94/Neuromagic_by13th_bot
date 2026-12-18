@@ -274,7 +274,7 @@ test('native wallet opens invoice inside Mini App without client credit grants',
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const endpoint=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
- const actions=data.slice(data.indexOf('export async function memberCabinetAction'),data.indexOf('import {encodeBase64,decodeBase64}'));
+ const actions=data.slice(data.indexOf('export async function memberCabinetAction'),data.indexOf('const memberCaseStatus'));
  assert.match(actions,/const \{id,admin\}=await requireMember\(ctx\)/);
  assert.match(actions,/registerReferral\(id\)/);assert.match(actions,/reconcileReferralBonuses\(id\)/);
  assert.match(actions,/db.run\(REDEEM_SQL/);assert.match(actions,/user_id=:uid/);assert.match(actions,/if\(admin\)throw memberError/);
@@ -298,8 +298,8 @@ test('native RUB invoice uses existing provider receipt spec and verified owner 
 
 test('native profile keeps settings and support owner-scoped with explicit confirmation',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),entry=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
- for(const a of ['member_preferences','member_archive_set','member_news_set','member_archive_delete','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
- assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/submitArchiveDeletion\(id\)/);assert.match(data,/cache.add\('payhelp:'\+id/);assert.match(data,/input.confirmed!==true/);assert.match(html,/<section\b[^>]*\bid="member-pref-confirm"[^>]*\bhidden(?=\s|>)[^>]*>/);assert.match(html,/id="member-support-text" maxlength="1500"/);
+ for(const a of ['member_preferences','member_archive_set','member_news_set','member_retention_request','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
+ assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/INSERT INTO erasure_requests/);assert.match(data,/FROM support_tickets WHERE user_id=:uid/);assert.match(data,/input.confirmed!==true/);assert.match(html,/<section\b[^>]*\bid="member-pref-confirm"[^>]*\bhidden(?=\s|>)[^>]*>/);assert.match(html,/id="member-support-text" maxlength="1500"/);
 });
 
 import {memberFavoriteIds,updateMemberFavorites} from './tgcloud/lib/nativeAdminModel.js';

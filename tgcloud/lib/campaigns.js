@@ -2,7 +2,7 @@ import {api,db,kv,cache,EndpointError} from 'sdk';
 import {requireStaff,auditAction} from './nativeAdminData.js';
 import {adminIds} from './accountModel.js';
 import {studioAccess} from './economy.js';
-import {promoCode,promoSpec,REDEEM_SQL,PROMOS_SQL,campaignId,campaignText,CAMPAIGN_LIST_SQL,AUDIENCE_SQL,CLAIM_SEND_SQL} from './campaignModel.js';
+import {promoCode,promoSpec,REDEEM_SQL,PROMOS_SQL,campaignId,campaignText,CAMPAIGN_LIST_SQL,CAMPAIGN_ELIGIBLE_SQL,CAMPAIGN_PREVIEW_SQL,CLAIM_SEND_SQL} from './campaignModel.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const err=(code)=>new EndpointError('Операция не подтверждена. Обнови данные.',{code});
 async function requireAdmin(ctx){
@@ -27,6 +27,16 @@ export async function newsPreference(id,enabled){
 }
 export async function readCampaigns(input,ctx){
  await requireAdmin(ctx);
+ if(input?.action==='preview'){
+  const campaign=campaignId(input.id);
+  if(!campaign)throw err('CAMPAIGN_INVALID');
+  const [row,n]=await Promise.all([
+   db.get('SELECT body FROM broadcast_campaigns WHERE id=:campaign',{':campaign':campaign}),
+   db.get(CAMPAIGN_PREVIEW_SQL,{':campaign':campaign,':now':Date.now()})
+  ]);
+  if(!row)throw err('CAMPAIGN_INVALID');
+  return {body:row.body,eligible:n.eligible,frequencyHours:24,batchSize:Math.min(10,n.eligible)};
+ }
  const [promos,campaigns,audience]=await Promise.all([db.all(PROMOS_SQL),db.all(CAMPAIGN_LIST_SQL),db.get('SELECT count(*) AS n FROM broadcast_subscribers WHERE enabled=1')]);
  return {promos,campaigns,audience:audience.n};
 }
@@ -62,7 +72,7 @@ export async function sendCampaignBatch(input,ctx){
   // One explicit batch ID can never send a second batch, even on timeout.
   const gate=await db.run('INSERT INTO broadcast_batches(id,campaign_id,created_at) VALUES(:id,:campaign,:now) ON CONFLICT(id) DO NOTHING',{':id':batch,':campaign':campaign,':now':Date.now()});
   if(gate.rowsAffected!==1)return {duplicate:true,sent:0,uncertain:0};
-  const users=await db.all(AUDIENCE_SQL,{':campaign':campaign});
+  const users=await db.all(CAMPAIGN_ELIGIBLE_SQL,{':campaign':campaign,':now':Date.now()});
   let sent=0,uncertain=0;
   for(const u of users){
    const id=campaign+':'+u.user_id;

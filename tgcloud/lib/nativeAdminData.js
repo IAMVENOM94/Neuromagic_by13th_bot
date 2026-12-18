@@ -56,8 +56,8 @@ import {styleInfo} from './uiModel.js';
 import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields,RETOUCH_BRIEF,editorTool} from './photoFlow.js';
 import {registerReferral,reconcileReferralBonuses} from './referrals.js';
 import {referralLink,REFERRAL_STATS_SQL,REFERRAL_BONUS_COUNT_SQL} from './referralModel.js';
-import {promoCode,REDEEM_SQL} from './campaignModel.js';
-import {archiveConsent,setArchivePreference,submitArchiveDeletion} from './archive.js';
+import {promoCode,REDEEM_SQL,offerSpec,OFFER_REDEEM_SQL} from './campaignModel.js';
+import {archiveConsent,setArchivePreference} from './archive.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -91,7 +91,8 @@ export async function readMemberCabinet(input,ctx){
 async function memberPreferences(id){
  const [consent,stored,news,cfg,recommendations]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true}),kv.get('member:recommend:v1:'+id,{consistent:true})]);
  const name=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?cfg.supportUsername.replace(/^@/,''):null;
- return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:!!adminIds(cfg)[0],supportUsername:name,
+ return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:true,supportUsername:name,
+  offersEnabled:cfg?.studioOffersEnabled===true,
   recommendations:recommendations?.enabled===true?{enabled:true,style:recommendations.style}:{enabled:false}};
 }
 export async function memberGallery(input,ctx){
@@ -197,16 +198,19 @@ export async function memberCabinetAction(input,ctx){
  }
  if(action==='member_archive_delete'){
   if(input.confirmed!==true)throw memberError('Подтверди запрос удаления.','MEMBER_PREF_INVALID');
-  return submitArchiveDeletion(id);
+  return memberRetention(id,{...input,scope:'archive',action:'member_retention_request'});
  }
- if(action==='member_support_send'){
-  const body=typeof input.text==='string'?input.text.trim():'';
-  if(input.confirmed!==true||!body||body.length>1500)throw memberError('Опиши проблему и подтверди отправку.','MEMBER_SUPPORT_INVALID');
-  const cfg=await kv.get('private:config',{consistent:true}),owner=adminIds(cfg)[0];
-  if(!owner)return {status:'unavailable'};
-  if(!await cache.add('payhelp:'+id,'1',{ttl:60}))return {status:'recent'};
-  try{const sent=await api.sendMessage({chat_id:owner,text:'🛟 Обращение из Mini App\nTelegram ID: '+id+'\n'+body});const msg=sent?.result||sent;if(!Number.isSafeInteger(msg?.message_id))return {status:'unknown'};return {status:'sent'};}
-  catch{return {status:'unknown'};}
+ if(action?.startsWith('member_retention_'))return memberRetention(id,input);
+ if(action==='member_support_send'||action==='member_support_list')return memberSupport(id,input);
+ if(action==='member_offer_redeem'){
+  const cfg=await kv.get('private:config',{consistent:true});
+  if(cfg?.studioOffersEnabled!==true||admin)return {status:'disabled'};
+  const code=promoCode(input.code);
+  if(!code||input.confirmed!==true)throw memberError('Введи код и подтверди активацию.','OFFER_INVALID');
+  const event='offer:'+code+':'+id,params={':event':event,':uid':id,':code':code,':now':Date.now()};
+  const result=await db.run(OFFER_REDEEM_SQL,params);
+  const old=await db.get('SELECT delta FROM wallet_events WHERE id=:event AND user_id=:uid',{':event':event,':uid':id});
+  return old?{status:result.rowsAffected===1?'credited':'already',credits:old.delta}:{status:'unavailable'};
  }
  if(action==='member_referral'){
   if(!await registerReferral(id))throw memberError('Реферальный раздел недоступен.','MEMBER_REFERRAL_STORAGE');
@@ -252,6 +256,91 @@ export async function memberCabinetAction(input,ctx){
   await api.sendMessage({chat_id:id,text:menu.text+'\nПродолжи в чате с ботом.',reply_markup:{inline_keyboard:[[{text:menu.text,callback_data:menu.callback}]]}});
  }
  return {sent:true};
+}
+
+const memberCaseStatus=Object.freeze({open:'Открыто',answered:'Есть ответ',closed:'Закрыто',pending:'Ожидает рассмотрения',reviewed:'Рассмотрено'});
+function publicSupport(row){
+ return {id:row.id.split(':')[1],mid:row.mid,body:row.body,reply:row.reply,status:row.status,statusLabel:memberCaseStatus[row.status],createdAt:row.created_at};
+}
+async function memberSupport(id,input){
+ const params={':uid':id};
+ if(input.action==='member_support_list'){
+  const tickets=await db.all('SELECT * FROM support_tickets WHERE user_id=:uid ORDER BY updated_at DESC LIMIT 20',params);
+  return {tickets:tickets.map(publicSupport)};
+ }
+ const text=typeof input.text==='string'?input.text.trim():'';
+ if(input.confirmed!==true||!text||text.length>1500||!studioSessionId(input.requestId))throw memberError('Опиши проблему и подтверди отправку.','MEMBER_SUPPORT_INVALID');
+ const mid=input.mid||null;
+ if(mid&&(!qualityMid(mid)||!await ownedGalleryWork(id,mid)&&
+  !await db.get('SELECT mid FROM studio_activity WHERE id=:id AND user_id=:uid',{...params,':id':galleryKey(id,mid)})))throw memberError('Задача не найдена.','STUDIO_JOB_NOT_FOUND');
+ const key={...params,':id':galleryKey(id,input.requestId)};
+ await db.run(`INSERT INTO support_tickets(id,user_id,mid,body,reply,status,created_at,updated_at,agent)
+  SELECT :id,:uid,:mid,:body,'','open',:now,:now,NULL
+  WHERE NOT EXISTS(SELECT 1 FROM support_tickets WHERE user_id=:uid AND created_at>:since)
+  ON CONFLICT(id) DO NOTHING`,{...key,':mid':mid,':body':text,':now':Date.now(),':since':Date.now()-60000});
+ const ticket=await db.get('SELECT * FROM support_tickets WHERE id=:id AND user_id=:uid',key);
+ if(ticket&&(ticket.body!==text||ticket.mid!==mid))throw memberError('Обнови обращение и повтори.','MEMBER_SUPPORT_INVALID');
+ return ticket?{status:'sent',ticket:publicSupport(ticket)}:{status:'recent'};
+}
+async function memberRetention(id,input){
+ const scope=input.scope;
+ if(!['archive','gallery','all'].includes(scope))throw memberError('Выбери область запроса.','MEMBER_PREF_INVALID');
+ const params={':uid':id};
+ if(scope!=='archive')await backfillGallery(id,await account(id),await publishedStyles());
+ const [archive,gallery,requests,cfg]=await Promise.all([
+  db.get("SELECT count(*) AS n FROM archive_items WHERE user_id=:uid AND status IN ('saved','pending','uploading','failed')",params),
+  db.get('SELECT count(*) AS n FROM gallery_works WHERE user_id=:uid',params),
+  db.all('SELECT scope,estimate,status,created_at FROM erasure_requests WHERE user_id=:uid ORDER BY created_at DESC LIMIT 20',params),
+  kv.get('private:config',{consistent:true})
+ ]);
+ const estimate=(scope==='gallery'?0:archive.n)+(scope==='archive'?0:gallery.n);
+ const days=cfg?.retentionPolicy?.plannedDays;
+ if(input.action==='member_retention_estimate')return {scope,estimate,archive:archive.n,gallery:gallery.n,requests,plannedDays:Number.isSafeInteger(days)&&days>0&&days<=3650?days:null};
+ if(input.confirmed!==true||!studioSessionId(input.requestId))throw memberError('Подтверди запрос.','MEMBER_PREF_INVALID');
+ const key={...params,':id':galleryKey(id,input.requestId),':scope':scope};
+ await db.run(`INSERT INTO erasure_requests(id,user_id,scope,estimate,status,created_at,updated_at)
+  SELECT :id,:uid,:scope,:estimate,'pending',:now,:now
+  WHERE NOT EXISTS(SELECT 1 FROM erasure_requests WHERE user_id=:uid AND scope=:scope AND status='pending')
+  ON CONFLICT(id) DO NOTHING`,{...key,':estimate':estimate,':now':Date.now()});
+ const request=await db.get("SELECT scope,estimate,status FROM erasure_requests WHERE user_id=:uid AND scope=:scope AND (id=:id OR status='pending') ORDER BY created_at DESC LIMIT 1",key);
+ if(!request)throw memberError('Запрос требует проверки.','MEMBER_PREF_INVALID');
+ return {status:'recorded',request:{...request}};
+}
+export async function adminCasework(input,ctx){
+ const {id}=await requireStaff(ctx,'casework');
+ if(input.action==='admin_casework_list'){
+  const [tickets,requests]=await Promise.all([
+   db.all("SELECT * FROM support_tickets ORDER BY (status='open') DESC,updated_at DESC LIMIT 30"),
+   db.all("SELECT id,user_id,scope,estimate,status,created_at FROM erasure_requests ORDER BY (status='pending') DESC,created_at DESC LIMIT 30")
+  ]);
+  return {tickets:tickets.map(row=>({...publicSupport(row),userId:row.user_id,version:row.updated_at})),requests:requests.map(r=>({...r,id:r.id.split(':')[1]}))};
+ }
+ if(!Number.isSafeInteger(input.userId)||input.userId<=0||!studioSessionId(input.id)||input.confirmed!==true)throw memberError('Проверь обращение.','CASE_INVALID');
+ const key={':uid':input.userId,':id':galleryKey(input.userId,input.id),':now':Date.now()};
+ if(input.action==='admin_casework_review'){
+  const result=await db.run("UPDATE erasure_requests SET status='reviewed',updated_at=:now WHERE id=:id AND user_id=:uid AND status='pending'",key);
+  if(result.rowsAffected!==1)throw memberError('Запрос уже рассмотрен или недоступен.','CASE_STALE');
+  await auditAction(id,'erasure_review',key[':id']);
+  return {saved:true};
+ }
+ const text=typeof input.reply==='string'?input.reply.trim():'';
+ if(input.action!=='admin_casework_reply'||!text||text.length>1500||!Number.isSafeInteger(input.version))throw memberError('Введи ответ до 1500 символов.','CASE_INVALID');
+ const result=await db.run("UPDATE support_tickets SET reply=:reply,status=:status,updated_at=max(updated_at+1,:now),agent=:agent WHERE id=:id AND user_id=:uid AND updated_at=:version",
+  {...key,':reply':text,':status':input.close===true?'closed':'answered',':agent':id,':version':input.version});
+ if(result.rowsAffected!==1)throw memberError('Обращение уже обновилось.','CASE_STALE');
+ await auditAction(id,'support_reply',key[':id']);
+ return {saved:true};
+}
+export async function adminOfferDrafts(input,ctx){
+ await requireStaff(ctx,'settings');
+ if(input.action==='admin_offer_draft'){
+  let offer;try{offer=offerSpec(input);}catch{throw memberError('Проверь поля предложения.','OFFER_INVALID');}
+  const saved=await db.run(`INSERT INTO studio_offers(code,kind,credits,amount,currency,max_uses,expires_at,enabled,created_at)
+   VALUES(:code,:kind,:credits,:amount,:currency,:limit,:expires,0,:now) ON CONFLICT(code) DO NOTHING`,offer);
+  if(saved.rowsAffected!==1)throw memberError('Предложение с таким кодом уже существует.','OFFER_EXISTS');
+ }
+ const offers=await db.all('SELECT * FROM studio_offers ORDER BY created_at DESC LIMIT 30');
+ return {offers};
 }
 
 import {encodeBase64,decodeBase64} from './base64.js';

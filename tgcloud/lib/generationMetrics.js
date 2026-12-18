@@ -3,11 +3,13 @@ import {db,kv,EndpointError,cache,api,fetch,tasks,FormData,InputFile} from 'sdk'
 import {requireStaff} from './nativeAdminData.js';
 import {salesWindow} from './adminOpsModel.js';
 import {metricEntry,METRIC_INSERT_SQL,METRIC_DELIVER_SQL,METRIC_GROUP_SQL,METRIC_VARIANT_INSERT,metricVariant} from './generationMetricsModel.js';
-export async function recordMetric(id,mid,style,data,preset){
+export async function recordMetric(id,mid,style,data,preset,mode){
  const entry=metricEntry(id,String(mid),style,data);
  if(entry){
   try{await db.run(METRIC_INSERT_SQL,entry);}catch{}
   if(preset!==undefined)try{await db.run(METRIC_VARIANT_INSERT,{':id':entry[':id'],':preset':metricVariant(preset)});}catch{}
+  const service=['logo','sticker','editor','retouch','shoot'].includes(mode)?mode:'photo';
+  try{await db.run('INSERT INTO generation_services(id,mode) VALUES(:id,:mode) ON CONFLICT(id) DO NOTHING',{':id':entry[':id'],':mode':service});}catch{}
  }
 }
 export async function markMetricDelivered(id,mid){try{await db.run(METRIC_DELIVER_SQL,{':id':id+':'+mid});}catch{}}

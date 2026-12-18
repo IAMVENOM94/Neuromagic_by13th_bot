@@ -202,10 +202,23 @@ function renderAdvanced(x){
  $('referral-leaders').replaceChildren();
  for(const a of f.leaders)$('referral-leaders').append(logLine('ID '+a.referrer_id,a.invited+' приглашено · '+a.buyers+' купили · '+a.bonuses+' бонусов'));
  if(!f.leaders.length)$('referral-leaders').append(el('p','Нет реферальных регистраций за период.','detail'));
+ const e=x.economics,root=$('analytics-economics');
+ root.replaceChildren();
+ if(e){
+  const rub=v=>v==null?'неизвестно':money('rub',v);
+  root.append(logLine('Первая доставка PNG: '+number(e.activation),'Первые зарегистрированные доставки за период по МСК.'),
+   logLine('Учтённая себестоимость API: '+rub(e.cost.knownRubMinor),'Тарифицировано записей: '+e.cost.pricedCalls+' из '+e.cost.measuredCalls+'. Источник — сверенный учёт затрат.'),
+   logLine('Приблизительная рублёвая маржа до комиссий: '+rub(e.cost.rubBeforeFees),'По подтверждённой рублёвой выручке и учтённым расходам.'));
+  const service={photo:'Фото',logo:'Логотипы',sticker:'Стикеры',editor:'Редактор',retouch:'Ретушь',shoot:'Фотосессии',unknown:'Тип не записан'};
+  for(const s of e.services.slice(0,12))root.append(logLine(service[s.mode]+' · '+s.style,s.delivered+' доставлено · '+s.terminal+' завершено'));
+  const operation={purchase:'Покупка',generation:'Расход',preflight_restore:'Возврат кредита',quality_compensation:'Компенсация',payment_refund:'Возврат платежа'};
+  for(const w of e.wallet)root.append(logLine(operation[w.kind]+' · '+w.source,w.events+' операций · '+w.credits+' кр.'));
+  for(const p of e.payments)root.append(logLine((p.channel==='rub'?'Рубли':'Stars')+' · '+p.status,p.count+' заказов'));
+ }
 }
 function loadAdvancedAnalytics(seq){
  analyticsData=null;$('export-report').disabled=true;
- for(const id of ['trend-charts','retention','referral-metrics','referral-leaders'])$(id).replaceChildren();
+ for(const id of ['trend-charts','retention','referral-metrics','referral-leaders','analytics-economics'])$(id).replaceChildren();
  $('analytics-status').textContent='Загрузка аналитики…';
  rpc('adminInsights',{action:'analytics',days:Number($('sales-period').value)},(e,x)=>{
   if(seq!==insightsSeq||!data)return;
@@ -241,7 +254,15 @@ function loadMarketing(){
   if(!x.promos.length)$('promo-list').append(el('p','Промокодов пока нет.','detail'));
   for(const c of x.campaigns){
    const row=logLine(c.body,'Отправлено: '+c.sent+' · Не подтверждено: '+c.uncertain+' · Осталось: '+c.remaining);
-   if(c.remaining>0){const b=el('button','Отправить до 10 подписчикам','secondary');b.type='button';b.onclick=()=>confirmAction('Отправить следующую партию подписчикам?\n\n'+c.body,'adminCampaignSend',{id:c.id,batch:randomId(),confirmed:true});row.append(b);}
+   if(c.remaining>0){const b=el('button','Предпросмотр рассылки','secondary');b.type='button';b.onclick=()=>{
+    b.disabled=true;
+    rpc('adminCampaigns',{action:'preview',id:c.id},(e,preview)=>{
+     b.disabled=false;
+     if(e||!preview){$('marketing-status').textContent='Предпросмотр недоступен.';return;}
+     $('marketing-status').textContent='Допущено подписчиков: '+preview.eligible+'. Интервал — '+preview.frequencyHours+' ч.';
+     if(preview.batchSize)confirmAction('Отправить '+preview.batchSize+' подписчикам?\n\n'+preview.body,'adminCampaignSend',{id:c.id,batch:randomId(),confirmed:true});
+    });
+   };row.append(b);}
    $('campaign-list').append(row);
   }
   if(!x.campaigns.length)$('campaign-list').append(el('p','Рассылок пока нет.','detail'));
@@ -784,6 +805,7 @@ function applyRole(){
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==active?.dataset.tab;
  $('control-title').closest('section').hidden=!can('pause');
  $('export-report').closest('section').hidden=!can('export');
+ if(active?.dataset.tab==='casework')loadCasework();
 }
 function loadTechnical(){
  const seq=++insightsSeq;
@@ -853,7 +875,56 @@ function selectTab(name){
  if(name==='notices'&&data)noticeLoad(0);
  if(name==='staff')loadStaff();
  if(name==='technical'&&!can('finance'))loadTechnical();
+ if(name==='casework')loadCasework();
 }
+async function loadCasework(){
+ if(!can('casework'))return;
+ const root=$('casework-list'),requests=$('casework-erasure'),status=$('casework-status');
+ status.textContent='Загружаем обращения…';root.replaceChildren();requests.replaceChildren();
+ try{
+  const x=await studioRpc({action:'admin_casework_list'});
+  const save=async input=>{
+   try{await studioRpc({...input,confirmed:true});loadCasework();}
+   catch(error){status.textContent=error?.message||'Обновление не подтверждено.';}
+  };
+  for(const t of x.tickets){
+   const card=logLine(t.statusLabel+' · ID '+t.userId,t.body);
+   if(t.mid)card.append(el('p','Задача '+t.mid,'detail'));
+   const reply=el('textarea','');reply.maxLength=1500;reply.value=t.reply;reply.setAttribute('aria-label','Ответ пользователю '+t.userId);
+   const send=el('button','Сохранить ответ','secondary'),close=el('button','Ответить и закрыть','secondary');
+   send.type=close.type='button';
+   const answer=closed=>save({action:'admin_casework_reply',userId:t.userId,id:t.id,version:t.version,reply:reply.value,close:closed});
+   send.onclick=()=>answer(false);close.onclick=()=>answer(true);card.append(reply,send,close);root.append(card);
+  }
+  for(const r of x.requests){
+   const card=logLine(retentionLabels[r.scope]+' · ID '+r.user_id,(r.status==='pending'?'Ожидает рассмотрения':'Рассмотрено')+' · '+r.estimate+' записей');
+   if(r.status==='pending'){
+    const mark=el('button','Отметить рассмотренным','secondary');mark.type='button';
+    mark.onclick=()=>save({action:'admin_casework_review',userId:r.user_id,id:r.id});card.append(mark);
+   }
+   requests.append(card);
+  }
+  if(!x.tickets.length)root.append(el('p','Обращений пока нет.','detail'));
+  if(!x.requests.length)requests.append(el('p','Запросов пока нет.','detail'));
+  status.textContent='';
+ }catch{status.textContent='Очередь обращений временно недоступна.';}
+}
+async function loadOffers(input={action:'admin_offer_list'}){
+ if(!can('settings'))return;
+ const status=$('offer-status'),root=$('offer-list');
+ try{
+  const x=await studioRpc(input);root.replaceChildren();
+  for(const o of x.offers)root.append(logLine(o.code+' · +'+o.credits+' кр.',
+   (o.enabled?'Доступен':'Отключён')+' · '+o.kind+' · до '+new Date(o.expires_at).toLocaleDateString('ru-RU')));
+  status.textContent=x.offers.length?'':'Предложений пока нет.';
+ }catch{status.textContent='Операция с предложением не подтверждена.';}
+}
+$('casework-refresh').onclick=loadCasework;
+$('settings-offers').ontoggle=()=>{if($('settings-offers').open)loadOffers();};
+$('offer-kind').onchange=()=>{$('offer-price-wrap').hidden=$('offer-kind').value!=='tariff';};
+$('offer-save').onclick=()=>loadOffers({action:'admin_offer_draft',kind:$('offer-kind').value,code:$('offer-code').value,
+ credits:Number($('offer-credits').value),limit:Number($('offer-uses').value),days:Number($('offer-days').value),
+ amount:Number($('offer-amount').value),currency:$('offer-currency').value});
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>selectTab(b.dataset.tab));
 function loadDirectory(page=directoryPage,query=searchQuery){
  if(!data||giftSending||pendingGift)return;
@@ -2280,15 +2351,48 @@ function renderMemberPreferences(){
  $('member-privacy').textContent=x?.archive==='enabled'?'Отключить сохранение':'Включить сохранение';
  $('member-news-state').textContent=!x?'Настройки недоступны.':x.news?'Подписка включена':'Подписка выключена';
  $('member-news-toggle').textContent=x?.news?'Отписаться':'Подписаться';
- $('member-support-info').textContent=!x?'Настройки недоступны.':x.supportAvailable?'Сообщение получит администратор.':x.supportUsername?'Напиши @'+x.supportUsername+'.':'Канал поддержки не настроен.';
+ $('member-support-info').textContent=!x?'Настройки недоступны.':'Ответ появится в списке обращений.';
+ $('member-offers').hidden=!x?.offersEnabled;
  for(const id of ['member-privacy','member-archive-delete','member-news-toggle'])$(id).disabled=!x||memberPrefBusy||memberBusy;
  $('member-support').disabled=!x?.supportAvailable||memberPrefBusy||memberBusy;
+}
+const retentionLabels={archive:'Облачный архив',gallery:'Галерея',all:'Архив и галерея'};
+let supportRequest=null,retentionRequest=null;
+async function loadSupport(){
+ const root=$('member-support-tickets');
+ try{
+  const [x,tasks]=await Promise.all([studioRpc({action:'member_support_list'}),studioRpc({action:'member_studio_status'})]);
+  root.replaceChildren();
+  for(const t of x.tickets){
+   const item=logLine(t.statusLabel,t.body);
+   if(t.reply)item.append(el('p',t.reply));
+   root.append(item);
+  }
+  const select=$('member-support-mid');
+  studioSelectOptions(select,[{id:'',name:'Без привязки'},...tasks.activity.map(r=>({id:r.mid,name:r.stage+' · '+new Date(r.updated_at).toLocaleString('ru-RU')}))],select.value);
+ }catch{root.replaceChildren(el('p','Не удалось загрузить обращения.','detail'));}
+}
+async function loadRetention(confirm=false){
+ const scope=$('member-retention-scope').value,status=$('member-retention-status');
+ status.textContent='Считаем записи…';
+ try{
+  const x=await studioRpc({action:'member_retention_estimate',scope});
+  if(scope!==$('member-retention-scope').value)return;
+  status.textContent='Записей в выбранной области: '+x.estimate+'. '+(x.plannedDays?'Проект срока хранения: '+x.plannedDays+' дн.':'Срок хранения ещё согласуется.');
+  $('member-retention-list').replaceChildren(...x.requests.map(r=>el('li',retentionLabels[r.scope]+' · '+(r.status==='pending'?'Ожидает рассмотрения':'Рассмотрено'))));
+  if(confirm){
+   if(retentionRequest?.scope!==scope)retentionRequest={scope,id:randomId()};
+   confirmMemberPreference({action:'member_retention_request',scope,requestId:retentionRequest.id},
+    'Зарегистрировать запрос? Записей в выбранной области: '+x.estimate+'. Файлы в Telegram и действия сторонних сервисов обрабатываются отдельно.');
+  }
+ }catch{status.textContent='Оценка пока недоступна.';}
 }
 async function loadMemberPreferences(){
  if(memberPrefBusy||memberBusy||!memberData)return;
  memberPrefBusy=true;renderMemberPreferences();
  try{memberPrefs=await studioRpc({action:'member_preferences'});prefStatus('');}catch{memberPrefs=null;prefStatus('Не удалось загрузить настройки. Открой профиль снова.');}
  finally{memberPrefBusy=false;renderMemberPreferences();}
+ if(memberPrefs){loadSupport();loadRetention();}
 }
 function confirmMemberPreference(input,text){
  if(!memberPrefs||memberPrefBusy||memberBusy)return;
@@ -2303,11 +2407,12 @@ async function applyMemberPreference(){
   const x=await studioRpc({...input,confirmed:true});
   if(support){
    $('member-support-status').textContent=x.status==='sent'?'Обращение отправлено.':x.status==='recent'?'Обращение уже отправлялось недавно.':x.status==='unavailable'?'Канал поддержки недоступен.':'Доставка не подтверждена. Не отправляй сообщение повторно сразу.';
-   if(x.status==='sent')$('member-support-text').value='';
-  }else if(input.action==='member_archive_delete'){
-   const messages={sent:'Запрос отправлен. Архив ещё не удалён.',recent:'Запрос уже отправлялся недавно.',no_support:'Сохранение отключено, но канал удаления не настроен.',delivery_unknown:'Сохранение отключено. Доставка запроса не подтверждена.',disable_unknown:'Отключение не подтверждено.',denied:'Запрос недоступен.'};
-   prefStatus(messages[x.status]||'Статус неизвестен.');
+   if(x.status==='sent'){$('member-support-text').value='';supportRequest=null;loadSupport();}
+  }else if(input.action==='member_retention_request'){
+   prefStatus(x.status==='recorded'?'Запрос зарегистрирован и ожидает рассмотрения.':'Статус запроса требует проверки.');
+   if(x.status==='recorded')retentionRequest=null;
    memberPrefs=await studioRpc({action:'member_preferences'});
+   loadRetention();
   }else{memberPrefs=x;prefStatus('Настройки сохранены.');}
  }catch{if(support)$('member-support-status').textContent='Доставка не подтверждена. Не отправляй повторно сразу.';else{memberPrefs=null;prefStatus('Изменение не подтверждено. Открой профиль снова.');}}
  finally{memberPrefBusy=false;renderMemberPreferences();}
@@ -2315,8 +2420,22 @@ async function applyMemberPreference(){
 function initMemberPreferences(){
  $('member-privacy').onclick=()=>{const enabled=memberPrefs?.archive!=='enabled';confirmMemberPreference({action:'member_archive_set',enabled},enabled?'Включить сохранение новых фото и результатов на Яндекс Диске?':'Отключить сохранение новых фото? Старые файлы останутся.');};
  $('member-news-toggle').onclick=()=>{const enabled=!memberPrefs?.news;confirmMemberPreference({action:'member_news_set',enabled},enabled?'Подписаться на новости и акции?':'Отписаться от новостей и акций?');};
- $('member-archive-delete').onclick=()=>confirmMemberPreference({action:'member_archive_delete'},'Отключить сохранение и отправить запрос администратору на удаление облачного архива?');
- $('member-support').onclick=()=>{const text=$('member-support-text').value.trim();if(!text||text.length>1500){$('member-support-status').textContent='Опиши проблему (до 1500 символов).';return;}confirmMemberPreference({action:'member_support_send',text},'Отправить это обращение администратору?');};
+ $('member-archive-delete').onclick=()=>loadRetention(true);
+ $('member-retention-scope').onchange=()=>loadRetention();
+ $('member-support').onclick=()=>{
+  const text=$('member-support-text').value.trim(),mid=$('member-support-mid').value;
+  if(!text||text.length>1500){$('member-support-status').textContent='Опиши проблему (до 1500 символов).';return;}
+  if(supportRequest?.text!==text||supportRequest?.mid!==mid)supportRequest={text,mid,requestId:randomId()};
+  confirmMemberPreference({action:'member_support_send',...supportRequest},'Зарегистрировать обращение?');
+ };
+ $('member-offer-redeem').onclick=()=>catalogConfirm('Активировать этот код?',async()=>{
+  const status=$('member-offer-status'),code=$('member-offer-code').value.trim();
+  try{
+   const x=await studioRpc({action:'member_offer_redeem',code,confirmed:true});
+   status.textContent=x.status==='credited'?'Начислено '+x.credits+' кр.':x.status==='already'?'Этот код уже активирован.':'Код сейчас недоступен.';
+   if(x.status==='credited')loadMember();
+  }catch{status.textContent='Активация пока не подтверждена.';}
+ });
  $('member-pref-yes').onclick=applyMemberPreference;$('member-pref-no').onclick=()=>{memberPrefPending=null;$('member-pref-confirm').hidden=true;};
 }
 function initMember(){

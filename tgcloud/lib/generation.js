@@ -248,7 +248,7 @@ export async function deliverBatchPng(id,mid,bytes,style,recipe,reviewCaption=''
 export async function checkResponse(id,mid,data,style,started,recipe,budgetDay){
  if(!await activeJob({cache,kv},id,mid))return;
  const status=data?.status;
- try{await recordMetric(id,mid,style,data,recipe?.preset);}catch{}
+ try{await recordMetric(id,mid,style,data,recipe?.preset,recipe?.shootIndex?'shoot':recipe?.mode);}catch{}
  if(budgetDay&&['completed','failed','cancelled','incomplete'].includes(status)){
   try{await settleBudget(id,mid,budgetDay,data);}catch{try{await cache.set('economy:unrecorded:'+id+':'+mid,'1',{ttl:86400});}catch{}}
  }
