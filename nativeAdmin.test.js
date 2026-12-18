@@ -659,3 +659,31 @@ test('scoped logo editing preserves source and rejects text-only or concept batc
  assert.match(logoPrompt({editScope:'text',newName:'НОВОЕ'},['Новая надпись'],true),/НОВОЕ/);assert.match(logoPrompt({editScope:'background',background:'transparent'},['Убери фон'],true),/true transparent PNG/);
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');assert.ok(data.includes("settings.logo.editScope&&(sources.length!==1"));assert.ok(data.includes("settings.logo.newName||work.brand"));assert.ok(js.includes("studio-logo-action').value='edit'"));
 });
+
+test('sticker wishes control visual composition and caption placement without changing exact phrase',()=>{
+ const typ={look:'comic',outline:'white',composition:'text',phrase:'Мут на сутки'};
+ const wish='Сделай руку, которая держит текст, буквы объёмные';
+ const prompt=stickerPrompt(typ,[wish,'Пальцы обхватывают надпись'],false);
+ assert.match(prompt,/Typography-first sticker/);
+ assert.match(prompt,/hands, characters, props, objects/);
+ assert.doesNotMatch(prompt,/no people, faces, characters, objects/);
+ assert.match(prompt,/USER WISHES FOR THE RESULT — REQUIRED VISUAL DIRECTIONS/);
+ assert.ok(prompt.includes(wish));
+ assert.ok(prompt.includes('Пальцы обхватывают надпись'));
+ assert.ok(prompt.includes(JSON.stringify(typ.phrase)));
+ assert.match(prompt,/Do not print the instruction text/);
+ assert.match(prompt,/NON-NEGOTIABLE OUTPUT/);
+ assert.match(stickerPrompt(typ,[],false),/Typography-only sticker/);
+ const plain={...typ,composition:'illustration',phrase:''};
+ const fromBrief=stickerPrompt(plain,['Рука держит надпись «Привет»'],false);
+ assert.match(fromBrief,/if the user explicitly requests visible wording, render that wording exactly/);
+ assert.ok(fromBrief.includes('Рука держит надпись «Привет»'));
+ assert.match(stickerPrompt(plain,[],true),/No text or watermark/);
+ const photo=stickerPrompt({...typ,composition:'illustration'},[wish],true);
+ assert.match(photo,/Preserve recognizable individual facial features/);
+ assert.ok(photo.includes(wish));
+ const batch=stickerPhraseBatch(typ,['Первая','Вторая']);
+ assert.ok(batch.every(item=>stickerPrompt(item,[wish],false).includes(wish)));
+ const payload=stickerPayload({imageModel:'gpt-image-test',size:'1024x1024',prompt,background:'transparent',textOnly:true});
+ assert.equal(payload.input[0].content[0].text,prompt);
+});

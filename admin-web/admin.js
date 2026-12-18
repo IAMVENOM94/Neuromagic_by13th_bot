@@ -1793,7 +1793,7 @@ function studioModeSet(mode){
  $('studio-editor-assets').hidden=mode!=='editor';
  if(mode==='editor')studioRenderReferences();
  $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
- $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: кот в космосе, дерзкая надпись или эмоция.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
+ $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: персонаж держит фразу в руке, буквы объёмные, красная обводка.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
 }
 function studioChooseCatalog(id,preset){
  if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
