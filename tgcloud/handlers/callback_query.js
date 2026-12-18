@@ -22,7 +22,7 @@ import {showAdminUsers} from '../lib/adminUsers.js';
 import {openAdminMiniApp} from '../lib/adminMiniApp.js';
 import {rememberUser} from '../lib/userIdentity.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
-import { account, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
+import { account, ownedGalleryWork, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -140,7 +140,7 @@ export default async function(q){
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='edit'){
   if(await state(id))return ack('Сначала заверши или отмени текущий выбор');
-  const work=(await account(id)).history.find(w=>w.mid===mid);
+  const work=await ownedGalleryWork(id,mid);
   if(!work?.fileId)return ack('Работа не найдена в твоей истории. Отправь готовый PNG заново.');
   let draft;try{draft=refinementDraft(work,q.id);}catch{return ack('Не удалось открыть работу');}
   await ack();return askDetails(id,draft,true);

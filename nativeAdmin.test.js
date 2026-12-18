@@ -69,7 +69,7 @@ test('gallery previews use owner-scoped bounded reads, never public Telegram URL
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const code=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('import {studioSessionId'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
- assert.match(code,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(code,/ownedGalleryWork\(id,input.mid/);
  assert.match(code,/total>limit/);assert.match(code,/telegramOriginalChunk\(work\.fileId,offset\)/);
  assert.doesNotMatch(code,/input\.fileId|api\.sendDocument|api\.telegram\.org/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
@@ -82,12 +82,12 @@ test('catalog previews only expose explicitly selected owner works and managemen
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const publish=source.slice(source.indexOf('export async function manageCatalogSample'));
  assert.match(publish,/if\(!admin\|\|input\?\.confirmed!==true/);
- assert.match(publish,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(publish,/ownedGalleryWork\(id,input.mid/);
  assert.match(publish,/work\.style!==input\.style/);
  assert.match(publish,/\{owner:id,mid:work\.mid\}/);
  const reader=source.slice(source.indexOf('async function catalogWork'),source.indexOf('export async function manageCatalogSample'));
  assert.match(reader,/adminIds\(cfg\)\.includes\(item.owner\)/);
- assert.match(reader,/memberWork\(await kv.get\('account:v1:'\+item.owner/);
+ assert.match(reader,/ownedGalleryWork\(item.owner,item.mid/);
  assert.match(reader,/work\?\.style===style/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.match(js,/choose.onclick=\(\)=>studioChooseCatalog\(style.id,select.value\)/);assert.match(js,/action:'member_catalog_preview'/);
@@ -226,7 +226,7 @@ test('upload fragments are replay-safe, scoped to user and session and can be ex
 test('studio routes through verified user context, confirms quote before reservation and does not take arbitrary file IDs',()=>{
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'),source.indexOf('import {nativeStarsShop'));
  assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
- assert.match(code,/memberWork\(raw,sources\[0\]\.mid\)/);
+ assert.match(code,/ownedGalleryWork\(id,sources\[0\]\.mid\)/);
  assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.set(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
  assert.ok(code.indexOf('sameStudioPrice(draft.quote,quote)')<code.indexOf("await tasks.enqueue('generate'"));
  assert.doesNotMatch(code,/input\.fileId|input\.userId|input\.chatId/);
@@ -330,7 +330,7 @@ test('original gallery download is authenticated, excludes previews and retains 
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  const route=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('async function smallImage'));
- assert.match(route,/requireMember\(ctx\)/);assert.match(route,/memberWork\(/);assert.match(route,/input.original===true\?'original':'private'/);
+ assert.match(route,/requireMember\(ctx\)/);assert.match(route,/ownedGalleryWork\(id,input.mid\)/);assert.match(route,/input.original===true\?'original':'private'/);
  assert.ok(data.includes("offset===0&&category!=='original'"));assert.ok(data.includes("part.mime==='image/png'"));
  const fn=js.slice(js.indexOf('async function downloadGalleryOriginal'),js.indexOf('function memberGalleryFilters'));
  assert.match(fn,/action:'member_preview',mid:w.mid,original:true,offset/);assert.match(fn,/x.nextOffset!==/);assert.match(fn,/URL.createObjectURL/);assert.match(fn,/URL.revokeObjectURL/);assert.doesNotMatch(fn,/member_studio_start|member_payment_/);

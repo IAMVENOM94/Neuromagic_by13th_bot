@@ -910,6 +910,7 @@ function memberTab(name){
  if(name==='wallet'&&memberData&&!memberBusy){if(walletMethod==='rub')loadRubShop();else loadWalletShop();}
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
+ if(name==='works'&&memberData)renderMemberGallery();
 }
 function memberButtons(disabled){
  for(const b of document.querySelectorAll('#member-cabinet button'))if(b.id!=='member-back'&&!b.dataset.memberTab)b.disabled=disabled;
@@ -1193,56 +1194,114 @@ function initGalleryViewer(){
  image.addEventListener('touchcancel',()=>{galleryViewerTouch=null;},{passive:true});
  image.addEventListener('touchend',e=>{const start=galleryViewerTouch;galleryViewerTouch=null;if(!start||e.changedTouches.length!==1)return;const touch=e.changedTouches[0],dx=touch.clientX-start.x,dy=touch.clientY-start.y;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)moveGalleryViewer(dx<0?1:-1);},{passive:true});
 }
-function memberGalleryFilters(){
- const select=$('member-gallery-style'),value=select.value,styles=new Map();
- for(const w of memberData.history){if(!styles.has(w.style))styles.set(w.style,memberData.catalog?.find(s=>s.id===w.style)?.title||w.title.split(' · ')[0]);}
- select.replaceChildren(el('option','Все стили'));select.firstChild.value='';
- for(const [id,title] of styles){const option=el('option',title);option.value=id;select.append(option);}
- select.value=styles.has(value)?value:'';
- $('member-gallery-all').setAttribute('aria-pressed',String(!galleryOnlyFavorites));$('member-gallery-favorites').setAttribute('aria-pressed',String(galleryOnlyFavorites));
+let galleryItems=[],galleryProjects=[],galleryCursor=null,galleryRequest=0,galleryTrash=false,galleryProjectRequest=null;
+const gallerySelection=new Set();
+function gallerySelect(id,options){
+ const select=$(id),value=select.value;
+ select.replaceChildren(...options.map(([key,title])=>{const option=el('option',title);option.value=key;return option;}));
+ if(options.some(([key])=>key===value))select.value=value;
 }
-async function toggleGalleryFavorite(w,button){
+function memberGalleryFilters(styles){
+ gallerySelect('member-gallery-style',[['','Все стили'],...styles.map(id=>[id,memberData.catalog?.find(s=>s.id===id)?.title||(id==='custom'?'Свой стиль':id)])]);
+ const projects=galleryProjects.map(p=>[p.id,p.name]);
+ gallerySelect('member-gallery-project',[['','Все проекты'],['none','Без проекта'],...projects]);
+ gallerySelect('member-gallery-target',[['','Без проекта'],...projects]);
+ $('member-gallery-all').setAttribute('aria-pressed',String(!galleryOnlyFavorites));$('member-gallery-favorites').setAttribute('aria-pressed',String(galleryOnlyFavorites));
+ $('member-gallery-trash-toggle').setAttribute('aria-pressed',String(galleryTrash));
+}
+async function gallerySave(input){
  if(galleryFavoriteBusy||memberBusy||!memberData)return;
- const favorites=new Set(memberData.favorites||[]),enabled=!favorites.has(w.mid);galleryFavoriteBusy=true;button.disabled=true;
+ galleryFavoriteBusy=true;
  $('member-gallery-status').textContent='Сохраняем…';
  try{
-  const x=await studioRpc({action:'member_favorite_set',mid:w.mid,enabled});
-  if(!Array.isArray(x.favorites))throw Error('FAVORITES_UNKNOWN');
-  memberData.favorites=x.favorites;$('member-gallery-status').textContent=enabled?'Добавлено в избранное.':'Убрано из избранного.';renderMemberGallery();
- }catch{$('member-gallery-status').textContent='Изменение не подтверждено. Обнови данные.';}
- finally{galleryFavoriteBusy=false;button.disabled=memberBusy;}
+  const saved=await studioRpc(input);
+  if(!saved.saved)throw Error('GALLERY_UNKNOWN');
+  if(input.action==='member_gallery_project')galleryProjectRequest=null;
+  await renderMemberGallery();
+ }catch{$('member-gallery-status').textContent='Изменение не подтверждено. Проверь выбор и повтори.';}
+ finally{galleryFavoriteBusy=false;}
 }
 function initGalleryFilters(){
  let timer;
- $('member-gallery-search').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{memberVersionFilter=null;renderMemberGallery();},250);};
- $('member-gallery-style').onchange=()=>{memberVersionFilter=null;renderMemberGallery();};
+ const refresh=()=>{memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-search').oninput=()=>{clearTimeout(timer);timer=setTimeout(refresh,250);};
+ for(const field of ['style','kind','order','project'])$('member-gallery-'+field).onchange=refresh;
  $('member-gallery-all').onclick=()=>{galleryOnlyFavorites=false;memberVersionFilter=null;renderMemberGallery();};
  $('member-gallery-favorites').onclick=()=>{galleryOnlyFavorites=true;memberVersionFilter=null;renderMemberGallery();};
- $('member-gallery-clear').onclick=()=>{$('member-gallery-search').value='';$('member-gallery-style').value='';galleryOnlyFavorites=false;memberVersionFilter=null;renderMemberGallery();};
+ $('member-gallery-clear').onclick=()=>{
+  for(const field of ['search','style','kind','project'])$('member-gallery-'+field).value='';
+  $('member-gallery-order').value='newest';galleryOnlyFavorites=false;galleryTrash=false;refresh();
+ };
+ $('member-gallery-back').onclick=refresh;
+ $('member-gallery-next').onclick=()=>renderMemberGallery(true);
+ $('member-gallery-trash-toggle').onclick=()=>{galleryTrash=!galleryTrash;refresh();};
+ const project=create=>{
+  const name=$('member-gallery-project-name').value.trim(),selected=$('member-gallery-project').value;
+  if(!name||!create&&!galleryProjects.some(p=>p.id===selected)){$('member-gallery-status').textContent='Введи название и выбери проект для переименования.';return;}
+  if(create&&galleryProjectRequest?.name!==name)galleryProjectRequest={name,id:randomId()};
+  gallerySave({action:'member_gallery_project',name,project:create?galleryProjectRequest.id:selected,create});
+ };
+ $('member-gallery-new-project').onclick=()=>project(true);
+ $('member-gallery-rename-project').onclick=()=>project(false);
+ const bulk=action=>{
+  const mids=[...gallerySelection];
+  if(!mids.length){$('member-gallery-status').textContent='Выбери работы в списке.';return;}
+  const save=()=>gallerySave({action:'member_gallery_'+action,mids,project:$('member-gallery-target').value||null,confirmed:true});
+  if(action==='trash')catalogConfirm('Переместить выбранные работы в корзину? Их можно восстановить.',save);else save();
+ };
+ for(const action of ['move','trash','restore'])$('member-gallery-'+action).onclick=()=>bulk(action);
 }
-function renderMemberGallery(){
- if(!memberData)return;
+async function renderMemberGallery(append=false){
+ if(!memberData||$('member-works').closest('[data-member-panel]').hidden||append&&!galleryCursor)return;
+ const request=++galleryRequest,root=memberVersionFilter,status=$('member-gallery-status'),next=$('member-gallery-next');
+ const cursor=append?galleryCursor:null;
+ if(!append){galleryItems=[];gallerySelection.clear();resetMemberGallery();$('member-works').replaceChildren();next.hidden=true;galleryCursor=null;}
+ status.textContent='Загружаем галерею…';next.disabled=true;
+ try{
+  const filters=root?{root}:{search:$('member-gallery-search').value,style:$('member-gallery-style').value,
+   kind:$('member-gallery-kind').value,order:$('member-gallery-order').value,project:$('member-gallery-project').value,
+   favorites:galleryOnlyFavorites,trash:galleryTrash};
+  const page=await studioRpc({action:'member_gallery',...filters,cursor});
+  if(request!==galleryRequest||!memberData)return;
+  galleryProjects=page.projects;galleryCursor=page.cursor;
+  galleryItems.push(...page.items.filter(w=>!galleryItems.some(old=>old.mid===w.mid)));
+  memberGalleryFilters(page.styles);paintMemberGallery();
+  status.textContent='';
+ }catch{
+  if(request!==galleryRequest)return;
+  status.textContent='Не удалось загрузить галерею.';
+  const retry=el('button','Повторить','secondary');retry.type='button';retry.onclick=()=>renderMemberGallery(append);status.append(' ',retry);
+ }finally{if(request===galleryRequest)next.disabled=false;}
+}
+function paintMemberGallery(){
  resetMemberGallery();
- const seq=memberGallerySeq,all=memberData.history;memberGalleryFilters();
- const favorites=new Set(memberData.favorites||[]),query=$('member-gallery-search').value.trim().toLocaleLowerCase('ru-RU'),style=$('member-gallery-style').value;
- const matches=w=>(!galleryOnlyFavorites||favorites.has(w.mid))&&(!style||w.style===style)&&(!query||w.title.toLocaleLowerCase('ru-RU').includes(query));
- const groups=new Map();
- for(const w of all){const key=w.rootMid||w.mid;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(w);}
- if(memberVersionFilter&&!groups.has(memberVersionFilter))memberVersionFilter=null;
+ const seq=memberGallerySeq,items=galleryItems;
  $('member-gallery-back').hidden=!memberVersionFilter;
- $('member-gallery-back').onclick=()=>{memberVersionFilter=null;renderMemberGallery();};
- $('member-gallery-title').textContent=memberVersionFilter?'История версий':'Галерея портретов';
+ $('member-gallery-title').textContent=memberVersionFilter?'История версий':galleryTrash?'Корзина':'Галерея';
  $('member-gallery-filters').hidden=!!memberVersionFilter;
+ $('member-gallery-move').hidden=$('member-gallery-trash').hidden=galleryTrash;
+ $('member-gallery-restore').hidden=!galleryTrash;
+ $('member-gallery-next').hidden=!galleryCursor;
  $('member-works').replaceChildren();
- const items=memberVersionFilter?groups.get(memberVersionFilter):Array.from(groups.values()).map(rows=>rows.find(matches)).filter(Boolean);
- $('member-work-summary').textContent=memberVersionFilter?'Выбери любую сохранённую версию.':'Показано: '+number(items.length)+' · В истории: '+number(all.length)+' · Избранное: '+number(favorites.size);
+ $('member-work-summary').textContent=items.length?'Показано: '+number(items.length):'';
  const queue=(target,mid)=>{if(target.dataset.queued)return;target.dataset.queued='1';memberPreviewQueue.push({target,mid,seq});pumpMemberPreviews();};
+ const cover=$('member-gallery-cover'),project=galleryProjects.find(p=>p.id===$('member-gallery-project').value);
+ cover.replaceChildren();cover.hidden=!!memberVersionFilter||galleryTrash||!project?.cover;
+ if(!cover.hidden){const preview=el('div','','portrait-preview');preview.dataset.mid=project.cover;cover.append(preview);queue(preview,project.cover);}
  if(typeof IntersectionObserver==='function')memberGalleryObserver=new IntersectionObserver(entries=>{
   for(const entry of entries)if(entry.isIntersecting&&seq===memberGallerySeq){memberGalleryObserver?.unobserve(entry.target);queue(entry.target,entry.target.dataset.mid);}
  },{rootMargin:'100px'});
  for(const w of items){
-  const root=w.rootMid||w.mid,count=groups.get(root)?.length||1;
+  const root=w.rootMid||w.mid,count=w.versionCount||1;
   const card=el('article','','member-portrait user'),preview=el('div','','portrait-preview');
+  const selection=el('label','Выбрать работу','gallery-selection'),checkbox=document.createElement('input');
+  checkbox.type='checkbox';checkbox.checked=gallerySelection.has(w.mid);
+  checkbox.onchange=()=>{
+   if(checkbox.checked&&gallerySelection.size>=24){checkbox.checked=false;$('member-gallery-status').textContent='За раз можно выбрать до 24 работ.';return;}
+   if(checkbox.checked)gallerySelection.add(w.mid);else gallerySelection.delete(w.mid);
+  };
+  selection.prepend(checkbox);
+  if(galleryTrash){card.append(el('strong',w.title),selection);$('member-works').append(card);continue;}
   preview.dataset.mid=w.mid;preview.dataset.kind=w.kind||'';if(['sticker','logo','sticker_animation'].includes(w.kind))preview.classList.add('sticker-preview');preview.append(el('span','✦','portrait-placeholder'));
   preview.onclick=e=>{if(e.target.closest('button'))return;openGalleryViewer(items,w.mid,seq);};
   const view=el('button','На весь экран','secondary portrait-view');view.type='button';view.onclick=()=>openGalleryViewer(items,w.mid,seq);
@@ -1252,8 +1311,13 @@ function renderMemberGallery(){
   const version=el('div','','portrait-version');
   if(!memberVersionFilter&&count>1){const versions=el('button','Версии · '+count,'version-chip');versions.type='button';versions.onclick=()=>{memberVersionFilter=root;renderMemberGallery();};version.append(versions);}
   else version.append(el('span',w.version?'Версия '+w.version:'Оригинал · PNG','detail'));
-  body.append(version,view);
-  const favorite=el('button',favorites.has(w.mid)?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(favorites.has(w.mid)));favorite.onclick=()=>toggleGalleryFavorite(w,favorite);body.append(favorite);
+  if(memberVersionFilter){
+   if(w.activeVersion)version.append(el('span','Активная','detail'));
+   else{const choose=el('button','Сделать активной','secondary');choose.type='button';choose.onclick=()=>gallerySave({action:'member_gallery_version',mid:w.mid});version.append(choose);}
+  }
+  body.append(version,view,selection);
+  const favorite=el('button',w.favorite?'♥ В избранном':'♡ В избранное','secondary portrait-favorite');favorite.type='button';favorite.setAttribute('aria-pressed',String(w.favorite));favorite.onclick=()=>gallerySave({action:'member_favorite_set',mid:w.mid,enabled:!w.favorite});body.append(favorite);
+  if(w.project){const setCover=el('button','Сделать обложкой','secondary');setCover.type='button';setCover.onclick=()=>gallerySave({action:'member_gallery_cover',mid:w.mid});body.append(setCover);}
   const download=el('button','Скачать PNG','secondary portrait-action');download.type='button';download.onclick=()=>downloadGalleryOriginal(w,download,seq);if(w.kind!=='sticker_animation')body.append(download);
   if(w.kind==='sticker')body.append(...galleryStickerButtons(w,seq,$('member-gallery-status'),()=>card.isConnected));
   const b=el('button','Получить в чате','secondary');b.type='button';b.onclick=()=>memberSend({action:'member_work',mid:w.mid},false);body.append(b);
@@ -1262,7 +1326,7 @@ function renderMemberGallery(){
   if(memberGalleryObserver)memberGalleryObserver.observe(preview);else queue(preview,w.mid);
  }
  if(!$('sticker-pack-form').hidden&&!packBusy)renderPackSelection();
- if(!items.length)$('member-works').append(el('p',all.length?'Нет работ по выбранным фильтрам.':'Работ пока нет. Создай свой первый портрет.','detail'));
+ if(!items.length)$('member-works').append(el('p',galleryTrash?'Корзина пуста.':'Работ по этому запросу пока нет.','detail'));
  memberButtons(memberBusy);
 }
 let catalogSeq=0,catalogLoading=false;

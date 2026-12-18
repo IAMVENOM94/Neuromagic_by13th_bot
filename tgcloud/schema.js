@@ -1,5 +1,24 @@
 import {table,text,integer,index} from 'sdk/db';
 // Additive tables only. Existing portraits/accounts remain in KV.
+export const galleryWorks = table('gallery_works', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), mid:text('mid').notNull(),
+ createdAt:integer('created_at').notNull(), kind:text('kind').notNull(), style:text('style').notNull(),
+ title:text('title').notNull(), searchTitle:text('search_title').notNull(), fileId:text('file_id').notNull(),
+ rootMid:text('root_mid').notNull(), parentMid:text('parent_mid'), version:integer('version'),
+ projectId:text('project_id'), favorite:integer('favorite').notNull(), hidden:integer('hidden').notNull(),
+ payload:text('payload').notNull()
+},t=>({
+ order:index('gallery_works_order').on(t.userId,t.hidden,t.createdAt,t.mid),
+ root:index('gallery_works_root').on(t.userId,t.rootMid,t.version),
+ source:index('gallery_works_source').on(t.userId,t.fileId),
+ project:index('gallery_works_project').on(t.userId,t.projectId,t.createdAt)
+}));
+export const galleryProjects = table('gallery_projects', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), name:text('name').notNull(), coverMid:text('cover_mid')
+},t=>({userIdx:index('gallery_projects_user').on(t.userId,t.name)}));
+export const galleryVersions = table('gallery_versions', {
+ id:text('id').primaryKey(), userId:integer('user_id').notNull(), rootMid:text('root_mid').notNull(), activeMid:text('active_mid').notNull()
+},t=>({root:index('gallery_versions_root').on(t.userId,t.rootMid)}));
 export const paymentOrders=table('payment_orders',{
  id:text('id').primaryKey(),userId:integer('user_id').notNull(),
  packageId:text('package_id').notNull(),credits:integer('credits').notNull(),

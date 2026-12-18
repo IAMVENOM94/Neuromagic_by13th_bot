@@ -1,5 +1,5 @@
 import {MEMBER_WEB_URL} from './nativeAdminModel.js';
-import {api,kv,cache} from 'sdk';
+import {api,db,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {registerReferral} from './referrals.js';
 import {grantWelcomeStored} from './welcomeStore.js';
@@ -10,8 +10,40 @@ import {section,homeRow} from './uiModel.js';
 import {economyPolicy,studioAccess,publishedStyles} from './economy.js';
 import {paidBalance,restorePaidPreflight} from './wallet.js';
 import {qualityRows,normalizeAccount,reserveAccount,reserveBatchAccount,completeAccount,claimAccount,releaseAccount,adminIds,HISTORY_LIMIT,parseGift,grantGift,grantWelcome,WELCOME_CREDITS} from './accountModel.js';
+import {galleryKey,galleryInsert,galleryRow,qualityMid,GALLERY_INSERT_SQL,GALLERY_PARENT_SQL,GALLERY_VERSION_SQL,GALLERY_SELECT_SQL} from './accountModel.js';
 const key=id=>'account:v1:'+id;
 export async function account(id){return normalizeAccount(await kv.get(key(id),{consistent:true}));}
+export const favoriteKey=id=>'member:favorites:v1:'+id;
+
+function galleryTitle(work,definitions){
+ if(work.kind==='sticker')return 'Стикер'+(work.phrase?' · '+work.phrase:'');
+ if(work.kind==='sticker_animation')return 'Анимация · GIF';
+ if(work.kind==='logo')return 'Логотип'+(work.brand?' · '+work.brand:'')+(work.mid.startsWith('batch_')?' · Концепция '+work.mid.split('-p').pop():'');
+ const name=Object.hasOwn(definitions,work.style)?definitions[work.style].name:'Портрет';
+ const preset=getPreset(work.style,work.preset,definitions)?.[1];
+ return name+(preset?' · '+preset:'');
+}
+export async function backfillGallery(id,current,definitions){
+ const history=current.history.filter(w=>qualityMid(w?.mid)&&typeof w.fileId==='string'&&w.fileId.length>0&&w.fileId.length<=1024&&Number.isSafeInteger(w.at)&&w.at>=0);
+ if(!history.length)return;
+ const params={':uid':id};
+ const keys=history.map((w,i)=>{
+  const key=':work'+i;params[key]=galleryKey(id,w.mid);return key;
+ });
+ const existing=new Set((await db.all('SELECT mid FROM gallery_works WHERE user_id=:uid AND id IN ('+keys.join(',')+')',params)).map(w=>w.mid));
+ const missing=history.filter(w=>!existing.has(w.mid));
+ if(!missing.length)return;
+ const stored=await kv.get(favoriteKey(id),{consistent:true});
+ const favorites=new Set(Array.isArray(stored)?stored:[]);
+ for(const w of missing)await db.run(GALLERY_INSERT_SQL,galleryInsert(id,w,galleryTitle(w,definitions),favorites.has(w.mid)));
+}
+export async function ownedGalleryWork(id,mid){
+ if(!qualityMid(mid))return null;
+ const row=await db.get('SELECT * FROM gallery_works WHERE id=:id AND user_id=:uid',{':id':galleryKey(id,mid),':uid':id});
+ if(row)return row.hidden===0?galleryRow(row):null;
+ return (await account(id)).history.find(w=>w.mid===mid&&typeof w.fileId==='string'&&w.fileId.length>0&&w.fileId.length<=1024)||null;
+}
+
 async function mutate(id,fn){
  const lock='account:mutex:'+id;
  // A short mutex serializes account changes (admin edits and generation bookkeeping).
@@ -23,7 +55,7 @@ async function mutate(id,fn){
  if(!acquired)throw Error('ACCOUNT_BUSY');
  try{
   const current=await account(id);
-  const next=fn(current);
+  const next=await fn(current);
   if(next)await kv.set(key(id),next);
   return next;
  }finally{if(String(await cache.get(lock))===token)await cache.delete(lock);}
@@ -86,7 +118,32 @@ export async function releaseGeneration(id,mid){
 export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
  const document=doc?.document||doc?.result?.document;
  const fileId=document?.file_id;
- return mutate(id,a=>completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now(),sourceFileId:recipe?.fileId,kind:['sticker','logo','sticker_animation'].includes(recipe?.mode)?recipe.mode:undefined,brand:recipe?.mode==='logo'?recipe.logo?.name:undefined,phrase:recipe?.mode==='sticker'?recipe.sticker?.phrase:undefined,previewFileId:previewFileId||document?.thumbnail?.file_id||document?.thumb?.file_id}));
+ mid=String(mid);
+ if(!qualityMid(mid)||typeof fileId!=='string'||!fileId||fileId.length>1024)throw Error('GALLERY_WORK_INVALID');
+ const definitions=await publishedStyles();
+ return mutate(id,async a=>{
+  await backfillGallery(id,a,definitions);
+  const next=completeAccount(a,mid,{fileId,style,preset:recipe?.preset||'',at:Date.now(),sourceFileId:recipe?.fileId,kind:['sticker','logo','sticker_animation'].includes(recipe?.mode)?recipe.mode:undefined,brand:recipe?.mode==='logo'?recipe.logo?.name:undefined,phrase:recipe?.mode==='sticker'?recipe.sticker?.phrase:undefined,previewFileId:previewFileId||document?.thumbnail?.file_id||document?.thumb?.file_id});
+  const existing=await db.get('SELECT * FROM gallery_works WHERE id=:id AND user_id=:uid',{':id':galleryKey(id,mid),':uid':id});
+  if(existing){
+   // A previous attempt may have completed SQLite before KV. Reuse its exact metadata.
+   next.history=next.history.map(w=>w.mid===mid?JSON.parse(existing.payload):w);
+   return next;
+  }
+  const entry=next.history.find(w=>w.mid===mid);
+  if(!entry)throw Error('GALLERY_WORK_UNCONFIRMED');
+  const parent=entry.kind!=='sticker_animation'&&entry.sourceFileId
+   ?await db.get(GALLERY_PARENT_SQL,{':uid':id,':file':entry.sourceFileId}):null;
+  const root=parent?.root_mid??mid;
+  const prior=parent?await db.get(GALLERY_VERSION_SQL,{':uid':id,':root':root}):null;
+  const work={...entry,rootMid:root,parentMid:parent?.mid??null,version:parent?Math.max(1,prior?.version??1)+1:1,
+   ...(recipe?.editTool?{editTool:recipe.editTool}:{}),...(recipe?.ratio?{ratio:recipe.ratio}:{})};
+  const project=recipe?.projectId&&qualityMid(recipe.projectId)?galleryKey(id,recipe.projectId):parent?.project_id??null;
+  const saved=await db.run(GALLERY_INSERT_SQL,galleryInsert(id,work,galleryTitle(work,definitions),false,project));
+  if(saved.rowsAffected===1)await db.run(GALLERY_SELECT_SQL,{':id':galleryKey(id,root),':uid':id,':mid':mid,':root':root});
+  next.history=next.history.map(w=>w.mid===mid?work:w);
+  return next;
+ });
 }
 export const balanceText=(a,admin=false)=>admin?'Без личного лимита (админ)':'Генерации доступны по балансу';
 export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
@@ -115,14 +172,21 @@ export async function showHistory(id,mid){
  return screen(id,'🖼 Мои работы\n\n'+(a.history.length?'Последние '+a.history.length+' работ. Нажми, чтобы получить оригинальный PNG без новой генерации.':'История пока пуста. Новые работы появятся после успешной обработки.')+'\nХраним до '+HISTORY_LIMIT+' ссылок на файлы Telegram, не сами изображения.',rows,mid);
 }
 export async function resendWork(id,mid){
- const a=await account(id);
- const w=a.history.find(x=>x.mid===String(mid));
+ const w=await ownedGalleryWork(id,String(mid));
  if(!w)return send(id,'Работа не найдена в твоей истории.');
  const definitions=await publishedStyles();
  try{return await api.sendDocument({chat_id:id,document:w.fileId,caption:'✨ '+(definitions[w.style]?.name||'Нейромагия')+'\nОригинал из истории. Новый запрос OpenAI не отправлен.',reply_markup:{inline_keyboard:[[{text:'✏️ Доработать результат',callback_data:'edit:'+w.mid}],...qualityRows(String(w.mid))]}});}
  catch{return send(id,'Файл недоступен в Telegram. Новый платный запрос не отправлен.');}
 }
-export async function clearHistory(id){await mutate(id,a=>({...a,history:[]}));return send(id,'История в боте очищена. Сообщения в Telegram и кратковременные настройки повтора не удалены.',[[btn('👤 Профиль','profile')]]);}
+export async function clearHistory(id){
+ const definitions=await publishedStyles();
+ await mutate(id,async a=>{
+  await backfillGallery(id,a,definitions);
+  await db.run('UPDATE gallery_works SET hidden=1 WHERE user_id=:uid',{':uid':id});
+  return {...a,history:[]};
+ });
+ return send(id,'История в боте очищена. Сообщения в Telegram сохранены.',[[btn('👤 Профиль','profile')]]);
+}
 export function confirmClearHistory(id){return send(id,'Удалить ссылки на все работы из личного кабинета? Уже отправленные файлы в чате сохранятся.',[[btn('Да, очистить','history_clear_yes')],[btn('Отмена','history')]]);}
 export async function showAdmin(id,mid){
  const cfg=await kv.get('private:config');
