@@ -1,4 +1,5 @@
 import {adminIds,normalizeAccount,qualityMid} from './accountModel.js';
+import {editorReferences} from './photoFlow.js';
 export const ADMIN_WEB_URL='https://app9066784995.tgcloud.ai/';
 export const ADMIN_PAGE_SIZE=20;
 export function authorizedAdmin(cfg,ctx){
@@ -14,10 +15,10 @@ export function adminPage(requested,total){
 
 export const STAFF_ROLES=Object.freeze(['administrator','moderator','support','none']);
 export const ROLE_RIGHTS=Object.freeze({
- owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export']),
- administrator:Object.freeze(['overview','members','finance','marketing','technical','quality','quality_close','quality_compensate']),
+ owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework']),
+ administrator:Object.freeze(['overview','members','finance','marketing','technical','quality','quality_close','quality_compensate','casework']),
  moderator:Object.freeze(['quality','quality_close']),
- support:Object.freeze(['quality','technical'])
+ support:Object.freeze(['quality','technical','casework'])
 });
 export function staffRole(cfg,ctx,record){
  const u=ctx?.initData?.user;
@@ -65,6 +66,31 @@ export function memberMenuAction(action){
 }
 
 export const MEMBER_PREVIEW_LIMIT=384*1024;
+export const STUDIO_DRAFT_FIELDS=Object.freeze({
+ 'studio-prompt':500,'studio-style':64,'studio-preset':64,'studio-intensity':20,
+ 'studio-tool':30,'studio-personal-select':48,'studio-logo-action':12,'studio-logo-edit-scope':30,
+ 'studio-logo-edit-name':80,'studio-logo-edit-bg':24,'studio-logo-name':80,'studio-logo-tagline':100,
+ 'studio-logo-palette':120,'studio-logo-custom':500,'studio-logo-layout':24,'studio-logo-background':24,
+ 'studio-logo-count':1,'studio-logo-look':24,'studio-sticker-composition':24,'studio-sticker-phrase':80,
+ 'studio-sticker-phrases':410,'studio-sticker-custom-style':500,'studio-sticker-look':24,
+ 'studio-sticker-outline':24,'studio-sticker-batch':true,'studio-ratio':8,'studio-shoot-plan':1500,'studio-shoot-name':80
+});
+export function studioSavedDraft(input){
+ const {mode,fields,extra,localCount}=input??{};
+ const mid=input?.mid??null;
+ if(!['ready','custom','retouch','editor','personal','sticker','logo','shoot'].includes(mode)||
+    !fields||typeof fields!=='object'||Array.isArray(fields)||!Array.isArray(extra)||extra.length>6||
+    extra.some(s=>typeof s!=='string'||s.length>500)||(mid!==null&&!qualityMid(mid))||
+    !Number.isInteger(localCount)||localCount<0||localCount>5)throw Error('DRAFT_INVALID');
+ const clean={};
+ for(const [name,value] of Object.entries(fields)){
+  if(!Object.hasOwn(STUDIO_DRAFT_FIELDS,name))continue;
+  const max=STUDIO_DRAFT_FIELDS[name];
+  if(max===true?typeof value!=='boolean':typeof value!=='string'||value.length>max)throw Error('DRAFT_INVALID');
+  clean[name]=value;
+ }
+ return {mode,fields:clean,extra,mid,localCount,references:mode==='editor'?editorReferences(input.references??[]):[]};
+}
 export const MEMBER_ORIGINAL_LIMIT=10*1024*1024;
 export const MEMBER_ANIMATION_LIMIT=20*1024*1024;
 export const MEMBER_PREVIEW_CHUNK=192*1024;

@@ -4,6 +4,80 @@ export const JOB_LIMIT=100;
 // Deprecated compatibility constant: there is no per-user daily generation cap.
 export const DAILY_LIMIT=null;
 export const WELCOME_CREDITS=5;
+
+const GALLERY_PAGE_SIZE=24;
+export const galleryKey=(id,mid)=>id+':'+mid;
+export function galleryInsert(id,work,title,favorite=false,project=null){
+ return {
+  ':id':galleryKey(id,work.mid), ':uid':id, ':mid':work.mid, ':at':work.at,
+  ':kind':work.kind||'photo', ':style':work.style||'custom', ':title':title, ':search':title.toLocaleLowerCase('ru-RU'),
+  ':file':work.fileId, ':root':qualityMid(work.rootMid)?work.rootMid:work.mid,
+  ':parent':qualityMid(work.parentMid)&&work.parentMid!==work.mid?work.parentMid:null,
+  ':version':Number.isSafeInteger(work.version)&&work.version>0?work.version:null,
+  ':project':project, ':favorite':favorite?1:0, ':payload':JSON.stringify(work)
+ };
+}
+export const GALLERY_INSERT_SQL=`INSERT INTO gallery_works
+ (id,user_id,mid,created_at,kind,style,title,search_title,file_id,root_mid,parent_mid,version,project_id,favorite,hidden,payload)
+ VALUES (:id,:uid,:mid,:at,:kind,:style,:title,:search,:file,:root,:parent,:version,
+ (SELECT id FROM gallery_projects WHERE id=:project AND user_id=:uid),:favorite,0,:payload)
+ ON CONFLICT(id) DO NOTHING`;
+export const GALLERY_WORK_SQL='SELECT * FROM gallery_works WHERE id=:id AND user_id=:uid AND hidden=0';
+export const GALLERY_PARENT_SQL='SELECT * FROM gallery_works WHERE user_id=:uid AND file_id=:file AND hidden=0 ORDER BY created_at DESC,mid DESC LIMIT 1';
+export const GALLERY_VERSION_SQL='SELECT max(version) AS version FROM gallery_works WHERE user_id=:uid AND root_mid=:root';
+export const GALLERY_SELECT_SQL=`INSERT INTO gallery_versions(id,user_id,root_mid,active_mid)
+ SELECT :id,:uid,w.root_mid,w.mid FROM gallery_works w WHERE w.user_id=:uid AND w.mid=:mid AND w.root_mid=:root AND w.hidden=0
+ ON CONFLICT(id) DO UPDATE SET active_mid=excluded.active_mid WHERE gallery_versions.user_id=:uid`;
+export function galleryRow(row){
+ if(!row)return null;
+ const work=JSON.parse(row.payload);
+ return {...work,rootMid:row.root_mid,parentMid:row.parent_mid,version:row.version,projectId:row.project_id,favorite:row.favorite===1};
+}
+export function galleryQuery(id,input){
+ const oldest=input.order==='oldest';
+ const order=oldest?'ASC':'DESC',cmp=oldest?'>':'<';
+ const root=input.root??null;
+ const kind=input.kind??'';
+ const project=input.project??'';
+ const style=input.style??'';
+ const search=typeof input.search==='string'?input.search.trim().slice(0,100).toLocaleLowerCase('ru-RU'):'';
+ const cursor=input.cursor??null;
+ if((root!==null&&!qualityMid(root))||!['','photo','logo','sticker','sticker_animation'].includes(kind)||
+    (project&&project!=='none'&&!qualityMid(project))||(style&&!qualityMid(style))||
+    (cursor&&(!Number.isSafeInteger(cursor.at)||cursor.at<0||!qualityMid(cursor.mid))))throw Error('GALLERY_FILTER');
+ const params={':uid':id,':root':root,':kind':kind,':project':project&&project!=='none'?galleryKey(id,project):project,':hidden':input.trash===true?1:0,
+  ':style':style,':favorites':input.favorites===true?1:0,':search':search,':at':cursor?.at??null,':mid':cursor?.mid??null,':limit':GALLERY_PAGE_SIZE+1};
+ const sql=`WITH matches AS (
+  SELECT w.id,w.mid,w.created_at,w.root_mid,
+   coalesce(w.mid=choice.active_mid,0) AS active,
+   row_number() OVER (PARTITION BY w.root_mid ORDER BY (w.mid=choice.active_mid) DESC,w.created_at DESC,w.mid DESC) AS rank
+  FROM gallery_works w LEFT JOIN gallery_versions choice ON choice.user_id=w.user_id AND choice.root_mid=w.root_mid
+  WHERE w.user_id=:uid AND w.hidden=:hidden AND (:root IS NULL OR w.root_mid=:root)
+   AND (:kind='' OR w.kind=:kind) AND (:style='' OR w.style=:style)
+   AND (:project='' OR (:project='none' AND w.project_id IS NULL) OR w.project_id=:project)
+   AND (:favorites=0 OR w.favorite=1) AND (:search='' OR instr(w.search_title,:search)>0)
+ ), page AS (
+  SELECT id,mid,created_at,active FROM matches
+  WHERE (:root IS NOT NULL OR :hidden=1 OR rank=1)
+   AND (:at IS NULL OR created_at ${cmp} :at OR (created_at=:at AND mid ${cmp} :mid))
+  ORDER BY created_at ${order},mid ${order} LIMIT :limit
+ )
+ SELECT w.mid,w.style,w.kind,w.title,w.created_at,w.root_mid,w.parent_mid,w.version,w.project_id,w.favorite,
+  (SELECT count(*) FROM gallery_works v WHERE v.user_id=w.user_id AND v.root_mid=w.root_mid AND v.hidden=0) AS versions,
+  p.active,w.payload FROM page p JOIN gallery_works w ON w.id=p.id AND w.user_id=:uid
+ ORDER BY p.created_at ${order},p.mid ${order}`;
+ return {sql,params,limit:GALLERY_PAGE_SIZE};
+}
+export function galleryPage(rows,limit){
+ const items=rows.slice(0,limit).map(w=>{
+  const {brand,phrase,editTool,dimensions}=JSON.parse(w.payload);
+  return {mid:w.mid,style:w.style,kind:w.kind,title:w.title,at:w.created_at,rootMid:w.root_mid,
+   parentMid:w.parent_mid,version:w.version,favorite:w.favorite===1,activeVersion:w.active===1,versionCount:w.versions,
+   project:w.project_id?.split(':')[1]??null,brand,phrase,editTool,dimensions};
+ });
+ const last=items.at(-1);
+ return {items,cursor:rows.length>limit?{at:last.at,mid:last.mid}:null};
+}
 const DAY=86400000, OFFSET=10800000;
 export function dayKey(now=Date.now()){return new Date(now+OFFSET).toISOString().slice(0,10);}
 export function nextReset(now=Date.now()){return (Math.floor((now+OFFSET)/DAY)+1)*DAY-OFFSET;}

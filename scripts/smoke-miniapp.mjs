@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
+const assets=new Map([['/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']]]);
+const server=createServer(async (req,res)=>{
+ const asset=assets.get(new URL(req.url,'http://127.0.0.1').pathname);
+ if(!asset){res.writeHead(404).end();return;}
+ res.setHeader('content-type',asset[1]+'; charset=utf-8');
+ res.end(await readFile(new URL('../admin-web/'+asset[0],import.meta.url)));
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const origin='http://127.0.0.1:'+server.address().port;
+const roles={
+ owner:['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework'],
+ support:['quality','technical','casework']
+};
+let browser;
+try{
+ browser=await chromium.launch(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{});
+ const png='iVBORw0KGgoAAAANSUhEUgAAABgAAAAoCAYAAADkDTpVAAAALUlEQVR4nO3NIQ0AAAgAMEIQio6EhRQItovrR1bPpRAIBAKBQCAQCAQCgeBPsF9hWuon+3LYAAAAAElFTkSuQmCC';
+ const pngBytes=Buffer.from(png,'base64').length;
+ const work={mid:'sample',title:'Зимний портрет',style:'magic',kind:'photo',rootMid:'sample',version:1,
+  at:Date.now(),favorite:false,activeVersion:true,versionCount:1};
+ const another={...work,mid:'older',title:'Старый портрет',rootMid:'older'};
+ const catalog=[{id:'magic',title:'Сказка',price:1,description:'Синтетический стиль',presets:[{id:'auto',name:'Случайный образ'}]}];
+ const profile={profile:{id:31,name:'Тестовый профиль',username:''},balance:{free:4,paid:2,total:6,admin:false},started:0,completed:0,
+  paused:false,active:false,lastJob:null,catalog,catalogOwner:false,personalStyles:[],history:[],favorites:[],
+  operations:[],purchases:[],photoFormats:['9:16','1:1','4:5','16:9']};
+ const prefs={archive:'disabled',news:false,supportAvailable:true,recommendations:{enabled:false}};
+ const errors=[];
+ async function open(width,mode='profile'){
+  const page=await browser.newPage({viewport:{width,height:820},hasTouch:true,isMobile:true});
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/*',route=>{
+   const url=route.request().url();
+   if(url.startsWith(origin+'/'))return route.continue();
+   return route.fulfill({body:'',contentType:'text/javascript'});
+  });
+  let galleryCount=0,searchFailed=false,saved=null;
+  const actions=[];
+  await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
+   const {action}=input;
+   actions.push(action??endpoint);
+   if(endpoint==='adminDashboard'&&!action){
+    if(mode==='denied')return {error:{parameters:{code:'ADMIN_DENIED'}}};
+    return {body:{access:{role:mode,rights:roles[mode]},users:[],page:0,pages:1,userCount:0,stars:0,rubMinor:0,
+     starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
+   }
+   if(endpoint==='adminDashboard'){
+    if(action==='member_profile')return {body:profile};
+    if(action==='member_gallery'){
+     if(++galleryCount===1)await new Promise(resolve=>setTimeout(resolve,900));
+     if(input.search==='ошибка'&&!searchFailed){searchFailed=true;return {error:{type:'FIXTURE'}};}
+     const items=input.search?[]:input.cursor?[another]:[work];
+     return {body:{items,projects:[],styles:['magic'],cursor:input.search||input.cursor?null:{at:work.at,mid:work.mid}}};
+    }
+    if(action==='member_preview')return {body:{available:true,mime:'image/png',base64:png,source:input.original?'telegram_original':'telegram_preview',
+     ...(input.original?{offset:0,total:pngBytes,nextOffset:null}:{})}};
+    if(action==='member_pack_list')return {body:{packs:[]}};
+    if(action==='member_studio_draft_get')return {body:{draft:saved}};
+    if(action==='member_studio_draft_save'){saved=input.draft;return {body:{saved:true}};}
+    if(action==='member_preferences')return {body:prefs};
+    if(action==='member_support_list')return {body:{tickets:[]}};
+    if(action==='member_studio_status')return {body:{active:false,activity:[]}};
+    if(action==='member_retention_estimate')return {body:{archive:0,gallery:1,plannedDays:null,estimate:1,requests:[]}};
+    if(action==='admin_casework_list')return {body:{tickets:[],requests:[]}};
+   }
+   return {error:{type:'FIXTURE_UNAVAILABLE'}};
+  });
+  await page.addInitScript(()=>{
+   window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},close(){},showConfirm(_msg,cb){cb(true);},
+    Serverless:{call(endpoint,input,done){window.fixtureRPC(endpoint,input).then(x=>done(x.error??null,x.body));}}}};
+  });
+  await page.goto(origin+(mode==='profile'?'/?view=profile&tab=works':'/'));
+  return {page,actions};
+ }
+ for(const width of [360,390,430]){
+  const {page,actions}=await open(width);
+  await page.locator('#member-gallery-status').getByText('Загружаем галерею…').waitFor();
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.locator('#member-gallery-next').click();
+  await page.getByText('Старый портрет',{exact:true}).waitFor();
+  if(width===360){
+   for(const box of await page.getByRole('checkbox',{name:'Выбрать работу'}).all())await box.check();
+   await page.locator('#member-gallery-bulk summary').click();
+   await page.locator('#member-gallery-collage').click();
+   await page.locator('#gallery-collage-canvas').waitFor();
+   await page.locator('#gallery-collage-layout').selectOption('1');
+   await page.getByText('676 × 1334 px').waitFor();
+   const downloaded=page.waitForEvent('download');
+   await page.locator('#gallery-collage-save').click();
+   assert.equal((await downloaded).suggestedFilename(),'neuromagic-collage.png');
+   await page.locator('#gallery-collage-close').click();
+   await page.locator('#member-gallery-search').fill('ошибка');
+   await page.getByText('Не удалось загрузить галерею.').waitFor();
+   await page.locator('#member-gallery-status').getByRole('button',{name:'Повторить'}).click();
+   await page.getByText('Работ по этому запросу пока нет.').waitFor();
+   await page.locator('#member-gallery-clear').click();
+   await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  }
+  await page.getByRole('button',{name:'На весь экран'}).first().click();
+  await page.locator('#gallery-viewer-image img').waitFor();
+  await page.locator('#gallery-viewer-close').click();
+  await page.getByRole('button',{name:'Доработать'}).first().click();
+  await page.locator('#studio-editor-assets').waitFor();
+  assert.equal(await page.locator('#studio-ratio').inputValue(),'9:16');
+  await page.locator('#studio-mask-open').click();
+  await page.locator('#studio-mask-canvas').waitFor();
+  assert.equal(await page.locator('#studio-mask-canvas').evaluate(canvas=>canvas.width/canvas.height),24/40);
+  assert.equal(await page.getByRole('button',{name:'Обработка с маской недоступна'}).isDisabled(),true);
+  const box=await page.locator('#studio-mask-canvas').boundingBox();
+  await page.mouse.move(box.x+box.width*.3,box.y+box.height*.3);
+  await page.mouse.down();await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.up();
+  const maskPixels=()=>page.locator('#studio-mask-canvas').evaluate(canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===3&&v>0));
+  assert.equal(await maskPixels(),true);
+  await page.locator('#studio-mask-undo').click();
+  assert.equal(await maskPixels(),false);
+  await page.locator('#studio-mask-close').click();
+  await page.locator('#prompt-helper summary').click();
+  await page.locator('#prompt-subject').fill('Лес на рассвете');
+  await page.locator('#prompt-build').click();
+  assert.match(await page.locator('#prompt-suggestion').inputValue(),/Лес на рассвете/);
+  await page.locator('#prompt-apply').click();
+  assert.match(await page.locator('#studio-prompt').inputValue(),/Лес на рассвете/);
+  await page.locator('#studio-draft-save').waitFor({state:'attached'});
+  await page.locator('#studio-draft-save').evaluate(button=>button.closest('details').open=true);
+  await page.locator('#studio-draft-save').click();
+  await page.getByText('Черновик сохранён.').waitFor();
+  await page.reload();
+  await page.locator('[data-member-tab="home"]').click();
+  await page.waitForFunction(()=>document.querySelector('#studio-prompt').value.includes('Лес на рассвете'));
+  assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend/.test(action))));
+  await page.close();
+  console.log('Mini App, '+width+' px: gallery, editor, mask preview and local prompt/draft passed');
+ }
+ for(const role of ['owner','support','denied']){
+  const {page}=await open(430,role);
+  if(role==='denied')await page.getByText('Доступ только администраторам.').waitFor();
+  else{
+   const tab=page.locator('[data-tab="casework"]');
+   await tab.waitFor();
+   assert.equal(await page.locator('[data-tab="finance"]').isVisible(),role==='owner');
+   await tab.click();
+   await page.getByText('Обращений пока нет.').waitFor();
+  }
+  await page.close();
+  console.log('Admin Mini App: '+role+' passed');
+ }
+ assert.deepEqual(errors,[]);
+}finally{
+ await browser?.close();
+ await new Promise(resolve=>server.close(resolve));
+}

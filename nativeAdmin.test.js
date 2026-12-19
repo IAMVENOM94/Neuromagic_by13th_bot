@@ -69,7 +69,7 @@ test('gallery previews use owner-scoped bounded reads, never public Telegram URL
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const code=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('import {studioSessionId'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
- assert.match(code,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(code,/ownedGalleryWork\(id,input.mid/);
  assert.match(code,/total>limit/);assert.match(code,/telegramOriginalChunk\(work\.fileId,offset\)/);
  assert.doesNotMatch(code,/input\.fileId|api\.sendDocument|api\.telegram\.org/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
@@ -82,12 +82,12 @@ test('catalog previews only expose explicitly selected owner works and managemen
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const publish=source.slice(source.indexOf('export async function manageCatalogSample'));
  assert.match(publish,/if\(!admin\|\|input\?\.confirmed!==true/);
- assert.match(publish,/memberWork\(await kv.get\('account:v1:'\+id/);
+ assert.match(publish,/ownedGalleryWork\(id,input.mid/);
  assert.match(publish,/work\.style!==input\.style/);
  assert.match(publish,/\{owner:id,mid:work\.mid\}/);
  const reader=source.slice(source.indexOf('async function catalogWork'),source.indexOf('export async function manageCatalogSample'));
  assert.match(reader,/adminIds\(cfg\)\.includes\(item.owner\)/);
- assert.match(reader,/memberWork\(await kv.get\('account:v1:'\+item.owner/);
+ assert.match(reader,/ownedGalleryWork\(item.owner,item.mid/);
  assert.match(reader,/work\?\.style===style/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.match(js,/choose.onclick=\(\)=>studioChooseCatalog\(style.id,select.value\)/);assert.match(js,/action:'member_catalog_preview'/);
@@ -226,9 +226,12 @@ test('upload fragments are replay-safe, scoped to user and session and can be ex
 test('studio routes through verified user context, confirms quote before reservation and does not take arbitrary file IDs',()=>{
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'),source.indexOf('import {nativeStarsShop'));
  assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
- assert.match(code,/memberWork\(raw,sources\[0\]\.mid\)/);
- assert.match(code,/if\(input.confirmed!==true\)/);assert.ok(code.indexOf('await kv.set(key,{mid,status:')<code.indexOf('await reserveGeneration(id,mid'));
- assert.ok(code.indexOf('sameStudioPrice(draft.quote,quote)')<code.indexOf("await tasks.enqueue('generate'"));
+ assert.match(code,/ownedGalleryWork\(id,sources\[0\]\.mid\)/);
+ assert.match(code,/if\(input.confirmed!==true\)/);
+ const start=code.slice(code.indexOf("if(action==='member_studio_start')"));
+ assert.ok(start.indexOf('sameStudioPrice(draft.quote,quote)')<start.indexOf('await writeStudioLaunch(id,draft.session'));
+ assert.ok(start.indexOf('await writeStudioLaunch(id,draft.session')<start.indexOf('await launchStudioSingle(id,s,quote,key)'));
+ assert.match(source,/const reservation=await reserveGeneration\(id,mid,[\s\S]*?await tasks.enqueue\('generate'/);
  assert.doesNotMatch(code,/input\.fileId|input\.userId|input\.chatId/);
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  for(const id of ['studio-file','studio-prepare','studio-start','studio-progress','studio-home'])assert.ok(html.includes('id="'+id+'"'));
@@ -271,7 +274,7 @@ test('native wallet opens invoice inside Mini App without client credit grants',
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const endpoint=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
- const actions=data.slice(data.indexOf('export async function memberCabinetAction'),data.indexOf('import {encodeBase64,decodeBase64}'));
+ const actions=data.slice(data.indexOf('export async function memberCabinetAction'),data.indexOf('const memberCaseStatus'));
  assert.match(actions,/const \{id,admin\}=await requireMember\(ctx\)/);
  assert.match(actions,/registerReferral\(id\)/);assert.match(actions,/reconcileReferralBonuses\(id\)/);
  assert.match(actions,/db.run\(REDEEM_SQL/);assert.match(actions,/user_id=:uid/);assert.match(actions,/if\(admin\)throw memberError/);
@@ -295,8 +298,8 @@ test('native RUB invoice uses existing provider receipt spec and verified owner 
 
 test('native profile keeps settings and support owner-scoped with explicit confirmation',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),entry=readFileSync(new URL('./tgcloud/endpoints/adminDashboard.js',import.meta.url),'utf8');
- for(const a of ['member_preferences','member_archive_set','member_news_set','member_archive_delete','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
- assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/submitArchiveDeletion\(id\)/);assert.match(data,/cache.add\('payhelp:'\+id/);assert.match(data,/input.confirmed!==true/);assert.match(html,/<section\b[^>]*\bid="member-pref-confirm"[^>]*\bhidden(?=\s|>)[^>]*>/);assert.match(html,/id="member-support-text" maxlength="1500"/);
+ for(const a of ['member_preferences','member_archive_set','member_news_set','member_retention_request','member_support_send']){assert.ok(entry.includes(a));assert.ok(js.includes(a));}
+ assert.match(data,/setArchivePreference\(id,input.enabled\)/);assert.match(data,/INSERT INTO erasure_requests/);assert.match(data,/FROM support_tickets WHERE user_id=:uid/);assert.match(data,/input.confirmed!==true/);assert.match(html,/<section\b[^>]*\bid="member-pref-confirm"[^>]*\bhidden(?=\s|>)[^>]*>/);assert.match(html,/id="member-support-text" maxlength="1500"/);
 });
 
 import {memberFavoriteIds,updateMemberFavorites} from './tgcloud/lib/nativeAdminModel.js';
@@ -330,7 +333,7 @@ test('original gallery download is authenticated, excludes previews and retains 
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  const route=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('async function smallImage'));
- assert.match(route,/requireMember\(ctx\)/);assert.match(route,/memberWork\(/);assert.match(route,/input.original===true\?'original':'private'/);
+ assert.match(route,/requireMember\(ctx\)/);assert.match(route,/ownedGalleryWork\(id,input.mid\)/);assert.match(route,/input.original===true\?'original':'private'/);
  assert.ok(data.includes("offset===0&&category!=='original'"));assert.ok(data.includes("part.mime==='image/png'"));
  const fn=js.slice(js.indexOf('async function downloadGalleryOriginal'),js.indexOf('function memberGalleryFilters'));
  assert.match(fn,/action:'member_preview',mid:w.mid,original:true,offset/);assert.match(fn,/x.nextOffset!==/);assert.match(fn,/URL.createObjectURL/);assert.match(fn,/URL.revokeObjectURL/);assert.doesNotMatch(fn,/member_studio_start|member_payment_/);
@@ -611,7 +614,7 @@ test('phrase batches independently validate 2–5 stickers and dispatch text-onl
  const gen=readFileSync(new URL('./tgcloud/lib/generation.js',import.meta.url),'utf8'),data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
  assert.ok(gen.includes("stickerPhraseBatch(s.sticker,s.stickerPhrases).map(sticker=>({textOnly:true,sticker}))"));
  assert.ok(gen.includes("item.textOnly?{textOnly:true}"));assert.ok(gen.includes("sticker:item.sticker||s.sticker"));
- assert.ok(data.includes("if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase)"));assert.ok(data.includes('settings,sources.length,definitions'));
+ assert.ok(data.includes("if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase)"));assert.ok(data.includes('settings,count,definitions'));
  assert.ok(js.includes("studioPhraseBatch()?studioPhraseLines().length"));assert.ok(js.includes("stickerPhrases:phrases"));
  const done=completeAccount(null,'text_a',{fileId:'result',kind:'sticker',phrase:'Мяу мяу',style:'custom',at:10});
  assert.equal(memberHistory(done)[0].phrase,'Мяу мяу');
@@ -655,4 +658,32 @@ test('scoped logo editing preserves source and rejects text-only or concept batc
  assert.throws(()=>logoSettings({...raw,editScope:'unknown'}));assert.throws(()=>logoSettings({...raw,background:'transparent'}));assert.throws(()=>logoSettings({...raw,newName:'Новое'}));
  assert.match(logoPrompt({editScope:'text',newName:'НОВОЕ'},['Новая надпись'],true),/НОВОЕ/);assert.match(logoPrompt({editScope:'background',background:'transparent'},['Убери фон'],true),/true transparent PNG/);
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');assert.ok(data.includes("settings.logo.editScope&&(sources.length!==1"));assert.ok(data.includes("settings.logo.newName||work.brand"));assert.ok(js.includes("studio-logo-action').value='edit'"));
+});
+
+test('sticker wishes control visual composition and caption placement without changing exact phrase',()=>{
+ const typ={look:'comic',outline:'white',composition:'text',phrase:'Мут на сутки'};
+ const wish='Сделай руку, которая держит текст, буквы объёмные';
+ const prompt=stickerPrompt(typ,[wish,'Пальцы обхватывают надпись'],false);
+ assert.match(prompt,/Typography-first sticker/);
+ assert.match(prompt,/hands, characters, props, objects/);
+ assert.doesNotMatch(prompt,/no people, faces, characters, objects/);
+ assert.match(prompt,/USER WISHES FOR THE RESULT — REQUIRED VISUAL DIRECTIONS/);
+ assert.ok(prompt.includes(wish));
+ assert.ok(prompt.includes('Пальцы обхватывают надпись'));
+ assert.ok(prompt.includes(JSON.stringify(typ.phrase)));
+ assert.match(prompt,/Do not print the instruction text/);
+ assert.match(prompt,/NON-NEGOTIABLE OUTPUT/);
+ assert.match(stickerPrompt(typ,[],false),/Typography-only sticker/);
+ const plain={...typ,composition:'illustration',phrase:''};
+ const fromBrief=stickerPrompt(plain,['Рука держит надпись «Привет»'],false);
+ assert.match(fromBrief,/if the user explicitly requests visible wording, render that wording exactly/);
+ assert.ok(fromBrief.includes('Рука держит надпись «Привет»'));
+ assert.match(stickerPrompt(plain,[],true),/No text or watermark/);
+ const photo=stickerPrompt({...typ,composition:'illustration'},[wish],true);
+ assert.match(photo,/Preserve recognizable individual facial features/);
+ assert.ok(photo.includes(wish));
+ const batch=stickerPhraseBatch(typ,['Первая','Вторая']);
+ assert.ok(batch.every(item=>stickerPrompt(item,[wish],false).includes(wish)));
+ const payload=stickerPayload({imageModel:'gpt-image-test',size:'1024x1024',prompt,background:'transparent',textOnly:true});
+ assert.equal(payload.input[0].content[0].text,prompt);
 });

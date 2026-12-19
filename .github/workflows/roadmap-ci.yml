@@ -1,0 +1,25 @@
+name: Roadmap checks
+on:
+  push:
+    branches: [feature/neuromagic-2-roadmap]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npm test
+      - name: Validate JavaScript and Telegram Serverless module count
+        run: |
+          git ls-files -z '*.js' '*.mjs' | xargs -0 -r -n 1 node --check
+          test "$(git ls-files 'tgcloud/*.js' 'tgcloud/**/*.js' | wc -l)" -le 100
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:miniapp

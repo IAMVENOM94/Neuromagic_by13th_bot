@@ -60,6 +60,34 @@ const generationDays="WITH activity AS (SELECT DISTINCT substr(id,1,instr(id,':'
 export const REPEAT_GENERATION_SQL=generationDays+"SELECT count(*) AS active,coalesce(sum(CASE WHEN active_days>=2 THEN 1 ELSE 0 END),0) AS returning_users FROM (SELECT uid,count(*) AS active_days FROM activity WHERE day>=:firstday GROUP BY uid)";
 export const D7_SQL=generationDays+"SELECT count(*) AS eligible,coalesce(sum(CASE WHEN EXISTS(SELECT 1 FROM activity a WHERE a.uid=f.uid AND a.day=f.first_day+7) THEN 1 ELSE 0 END),0) AS returned FROM firsts f WHERE f.first_day>=:firstday AND f.first_day+7<:today";
 export const METRIC_START_SQL="SELECT min(created_at) AS first_at FROM generation_metrics WHERE delivered=1";
+export const ACTIVATION_SQL=`WITH first_generation AS (
+ SELECT substr(id,1,instr(id,':')-1) AS uid,min(created_at) AS first_at FROM generation_metrics
+ WHERE delivered=1 AND instr(id,':')>1 AND created_at<=:until GROUP BY uid
+ ) SELECT count(*) AS firsts FROM first_generation WHERE first_at>=:since`;
+export const SERVICE_USAGE_SQL=`SELECT coalesce(s.mode,'unknown') AS mode,m.style,count(*) AS terminal,sum(m.delivered) AS delivered
+ FROM generation_metrics m LEFT JOIN generation_services s ON s.id=m.id
+ WHERE m.created_at BETWEEN :since AND :until GROUP BY coalesce(s.mode,'unknown'),m.style ORDER BY delivered DESC,m.style`;
+export const COMMERCIAL_WALLET_SQL=`SELECT kind,source,count(*) AS events,sum(delta) AS credits FROM wallet_events
+ WHERE created_at BETWEEN :since AND :until AND kind IN ('purchase','generation','preflight_restore','quality_compensation','payment_refund')
+ GROUP BY kind,source ORDER BY kind,source`;
+export const PAYMENT_RECONCILIATION_SQL=`WITH verified AS (${VERIFIED_PURCHASES}), orders AS (
+ SELECT 'stars' AS channel,id,status,created_at FROM payment_orders UNION ALL
+ SELECT 'rub' AS channel,id,status,created_at FROM external_orders
+ ) SELECT o.channel,CASE
+  WHEN v.event_id IS NOT NULL THEN 'credited'
+  WHEN o.status='paid' OR o.status LIKE 'approved:%' THEN 'unconfirmed'
+  WHEN o.status IN ('issued','pending','cancelled','expired','failed') THEN o.status
+  ELSE 'other' END AS state,count(*) AS count
+ FROM orders o LEFT JOIN verified v ON v.event_id='purchase:'||o.channel||':'||o.id
+ WHERE o.created_at BETWEEN :since AND :until GROUP BY o.channel,state`;
+export const API_COST_SQL=`SELECT count(*) AS measured_calls,count(c.id) AS priced_calls,sum(c.rub_minor) AS known_rub_minor
+ FROM generation_metrics m LEFT JOIN generation_costs c ON c.id=m.id
+ WHERE m.created_at BETWEEN :since AND :until`;
+export function apiEconomics(row,rubMinor,wallet,stars=0){
+ const cost=row.measured_calls>0&&row.measured_calls===row.priced_calls?row.known_rub_minor:null;
+ return {measuredCalls:row.measured_calls,pricedCalls:row.priced_calls,knownRubMinor:row.known_rub_minor??null,
+  rubBeforeFees:cost!==null&&!stars&&!wallet.some(w=>w.kind==='payment_refund')?rubMinor-cost:null};
+}
 const ref=purchases+" , cohort AS (SELECT r.user_id,r.referrer_id,r.created_at,CASE WHEN EXISTS(SELECT 1 FROM commercial c WHERE c.user_id=r.user_id AND c.credited_at>=r.created_at) THEN 1 ELSE 0 END AS buyer FROM referral_users r WHERE r.created_at BETWEEN :since AND :until), bonuses AS (SELECT user_id,sum(delta) AS earned FROM wallet_events WHERE kind='referral_bonus' AND source='referral' AND created_at BETWEEN :since AND :until GROUP BY user_id) ";
 export const REF_SUMMARY_SQL=ref+"SELECT count(*) AS registered,coalesce(sum(CASE WHEN referrer_id>0 THEN 1 ELSE 0 END),0) AS invited,coalesce(sum(CASE WHEN referrer_id>0 THEN buyer ELSE 0 END),0) AS buyers,(SELECT coalesce(sum(earned),0) FROM bonuses) AS bonuses FROM cohort";
 export const REF_LEADERS_SQL=ref+"SELECT c.referrer_id,count(*) AS invited,sum(c.buyer) AS buyers,coalesce((SELECT b.earned FROM bonuses b WHERE b.user_id=c.referrer_id),0) AS bonuses FROM cohort c WHERE c.referrer_id>0 GROUP BY c.referrer_id ORDER BY buyers DESC,invited DESC,c.referrer_id LIMIT 20";

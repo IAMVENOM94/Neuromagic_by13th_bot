@@ -1,11 +1,12 @@
 import {publishedStyles} from './economy.js';
 import {db,kv,cache,api,fetch,tasks,InputFile,EndpointError} from 'sdk';
-import {adminIds,normalizeAccount,qualityRows} from './accountModel.js';
+import {adminIds,normalizeAccount,qualityRows,qualityMid,galleryKey,galleryQuery,galleryPage,GALLERY_WORK_SQL,GALLERY_SELECT_SQL,QUALITY_REASONS,QUALITY_REPORT_SQL} from './accountModel.js';
+import {decodeReviewFlags,REVIEW_GET,REVIEW_LABELS,REVIEW_WAIT_MS} from './generationMetricsModel.js';
 import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberWork,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_ANIMATION_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_ANIMATION_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -48,15 +49,15 @@ export async function auditAction(actor,action,target=''){
 
 import {hasStudioAccess} from './launchModel.js';
 import {BALANCE_SQL,PURCHASE_HISTORY_SQL} from './walletSql.js';
-import {USER_WALLET_SQL,safePurchases,safeLastJob} from './adminDirectoryModel.js';
+import {USER_WALLET_SQL,safePurchases,safeLastJob,studioJobState} from './adminDirectoryModel.js';
 import {balanceSummary} from './balanceModel.js';
 import {styles,getPreset,presetList,visiblePresetList,visibleStyle,stylePrice,normalizeDetails,intensities,MAX_DETAILS} from './styles.js';
 import {styleInfo} from './uiModel.js';
 import {CATALOG_STYLES,catalogChoice,validPersonalStyleId,personalStyleFields,RETOUCH_BRIEF,editorTool} from './photoFlow.js';
 import {registerReferral,reconcileReferralBonuses} from './referrals.js';
 import {referralLink,REFERRAL_STATS_SQL,REFERRAL_BONUS_COUNT_SQL} from './referralModel.js';
-import {promoCode,REDEEM_SQL} from './campaignModel.js';
-import {archiveConsent,setArchivePreference,submitArchiveDeletion} from './archive.js';
+import {promoCode,REDEEM_SQL,offerSpec,OFFER_REDEEM_SQL} from './campaignModel.js';
+import {archiveConsent,setArchivePreference} from './archive.js';
 const memberError=(message,code)=>new EndpointError(message,{code});
 async function requireMember(ctx){
  const id=verifiedMemberId(ctx);
@@ -66,8 +67,7 @@ async function requireMember(ctx){
  if(!hasStudioAccess(cfg,p,id))throw memberError('Студия пока недоступна для этого аккаунта.','MEMBER_DENIED');
  return {id,admin:adminIds(cfg).includes(id),p};
 }
-import {memberFavoriteIds,updateMemberFavorites,memberComparisonFile} from './nativeAdminModel.js';
-const favoriteKey=id=>'member:favorites:v1:'+id;
+import {memberFavoriteIds,memberComparisonFile} from './nativeAdminModel.js';
 export async function readMemberCabinet(input,ctx){
  const {id,admin,p}=await requireMember(ctx);
  // All data keys are derived exclusively from verified Telegram context.
@@ -84,31 +84,112 @@ export async function readMemberCabinet(input,ctx){
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
  balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
- catalog:await memberCatalog(definitions),catalogOwner:admin,personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
+ catalog:await memberCatalog(definitions),catalogOwner:admin,photoFormats:await memberPhotoFormats(),personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
  favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер'+(w.phrase?' · '+w.phrase:''):w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:'')+(w.mid.startsWith('batch_')?' · Концепция '+w.mid.split('-p').pop():''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
 }
 async function memberPreferences(id){
- const [consent,stored,news,cfg]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true})]);
+ const [consent,stored,news,cfg,recommendations]=await Promise.all([archiveConsent(id),kv.get('archive:consent:'+id,{consistent:true}),db.get('SELECT enabled FROM broadcast_subscribers WHERE user_id=:uid',{':uid':id}),kv.get('private:config',{consistent:true}),kv.get('member:recommend:v1:'+id,{consistent:true})]);
  const name=typeof cfg?.supportUsername==='string'&&/^@?[A-Za-z0-9_]{5,32}$/.test(cfg.supportUsername)?cfg.supportUsername.replace(/^@/,''):null;
- return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:!!adminIds(cfg)[0],supportUsername:name};
+ return {archive:consentValid(consent)?'enabled':stored?.enabled===false?'disabled':'not_yet_enabled',news:news?.enabled===1,supportAvailable:true,supportUsername:name,
+  offersEnabled:cfg?.studioOffersEnabled===true,
+  recommendations:recommendations?.enabled===true?{enabled:true,style:recommendations.style}:{enabled:false}};
+}
+export async function memberGallery(input,ctx){
+ const {id}=await requireMember(ctx);
+ const params={':uid':id},action=input.action;
+ if(action==='member_gallery_review'||action==='member_gallery_complaint'){
+  const work=await ownedGalleryWork(id,input.mid);
+  if(!work)throw memberError('Работа не найдена.','MEMBER_WORK_NOT_FOUND');
+  const key={':id':galleryKey(id,work.mid)};
+  if(action==='member_gallery_complaint'){
+   const comment=typeof input.comment==='string'?input.comment.trim():'';
+   if(input.confirmed!==true||!Object.hasOwn(QUALITY_REASONS,input.reason)||comment.length>500)throw memberError('Выбери причину и подтверди жалобу.','QUALITY_COMPLAINT');
+   await db.run(QUALITY_REPORT_SQL,{...key,':uid':id,':mid':work.mid,':style':work.style||'custom',':reason':input.reason,':comment':comment,':now':Date.now()});
+  }
+  const [review,complaint]=await Promise.all([
+   db.get(REVIEW_GET,key),db.get("SELECT status FROM quality_cases WHERE id=:id AND user_id=:uid AND status<>'none'",{...key,...params})
+  ]);
+  const flags=decodeReviewFlags(review?.flags);
+  const pending=['queued','running','submitted'].includes(review?.status);
+  const status=pending&&Date.now()-review.created_at>=REVIEW_WAIT_MS?'timeout':
+   ['passed','issues','uncertain'].includes(review?.status)&&!flags?'failed':review?.status??'absent';
+  return {status,complaint:complaint?.status??null,criteria:flags?Object.entries(flags).map(([k,value])=>({name:REVIEW_LABELS[k],value})):[]};
+ }
+ await backfillGallery(id,await account(id),await publishedStyles());
+ if(action==='member_gallery'){
+  let page;
+  try{page=galleryQuery(id,input);}catch{throw memberError('Проверь фильтры галереи.','GALLERY_FILTER');}
+  const [rows,projects,styles]=await Promise.all([
+   db.all(page.sql,page.params),
+   db.all('SELECT p.id,p.name,w.mid AS cover FROM gallery_projects p LEFT JOIN gallery_works w ON w.user_id=p.user_id AND w.project_id=p.id AND w.mid=p.cover_mid AND w.hidden=0 WHERE p.user_id=:uid ORDER BY p.name,p.id LIMIT 100',params),
+   db.all('SELECT DISTINCT style FROM gallery_works WHERE user_id=:uid AND hidden=0 ORDER BY style LIMIT 200',params)
+  ]);
+  return {...galleryPage(rows,page.limit),projects:projects.map(p=>({id:p.id.split(':')[1],name:p.name,cover:p.cover})),styles:styles.map(s=>s.style)};
+ }
+ if(action==='member_gallery_project'){
+  const name=typeof input.name==='string'?input.name.trim():'';
+  if(!qualityMid(input.project)||!name||name.length>80||/[\u0000-\u001f]/.test(name))throw memberError('Введи название до 80 символов.','GALLERY_PROJECT');
+  const p={...params,':project':galleryKey(id,input.project),':name':name};
+  if(input.create===true){
+   await db.run(`INSERT INTO gallery_projects(id,user_id,name,cover_mid)
+    SELECT :project,:uid,:name,NULL WHERE (SELECT count(*) FROM gallery_projects WHERE user_id=:uid)<100
+    ON CONFLICT(id) DO NOTHING`,p);
+  }else await db.run('UPDATE gallery_projects SET name=:name WHERE id=:project AND user_id=:uid',p);
+  const project=await db.get('SELECT name FROM gallery_projects WHERE id=:project AND user_id=:uid',{...params,':project':p[':project']});
+  if(project?.name!==name)throw memberError('Не удалось сохранить проект.','GALLERY_PROJECT');
+  return {saved:true};
+ }
+ if(action==='member_gallery_version'||action==='member_gallery_cover'||action==='member_favorite_set'){
+  if(!qualityMid(input.mid))throw memberError('Работа не найдена.','MEMBER_WORK_NOT_FOUND');
+  const k={...params,':id':galleryKey(id,input.mid)};
+  const w=await db.get(GALLERY_WORK_SQL,k);
+  if(!w)throw memberError('Работа не найдена.','MEMBER_WORK_NOT_FOUND');
+  if(action==='member_gallery_version'){
+   await db.run(GALLERY_SELECT_SQL,{...params,':id':galleryKey(id,w.root_mid),':mid':w.mid,':root':w.root_mid});
+  }else if(action==='member_gallery_cover'){
+   if(!w.project_id)throw memberError('Сначала перемести работу в проект.','GALLERY_PROJECT');
+   await db.run('UPDATE gallery_projects SET cover_mid=:mid WHERE id=:project AND user_id=:uid',{...params,':mid':w.mid,':project':w.project_id});
+  }else{
+   if(typeof input.enabled!=='boolean')throw memberError('Проверь настройку избранного.','MEMBER_FAVORITE_INVALID');
+   await db.run('UPDATE gallery_works SET favorite=:value WHERE id=:id AND user_id=:uid AND hidden=0',{...k,':value':input.enabled?1:0});
+  }
+  return {saved:true};
+ }
+ const move=action==='member_gallery_move',trash=action==='member_gallery_trash',restore=action==='member_gallery_restore';
+ if(!move&&!trash&&!restore)throw memberError('Неизвестное действие.','GALLERY_ACTION');
+ const mids=Array.isArray(input.mids)?[...new Set(input.mids)]:[];
+ if(input.confirmed!==true||!mids.length||mids.length>24||!mids.every(qualityMid))throw memberError('Выбери до 24 работ и подтверди действие.','GALLERY_ACTION');
+ const keys=mids.map((mid,i)=>{const k=':work'+i;params[k]=galleryKey(id,mid);return k;}).join(',');
+ params[':n']=mids.length;
+ params[':hidden']=restore?1:0;
+ let change=trash?'hidden=1':'hidden=0',guard='';
+ if(move){
+  if(input.project!==null&&!qualityMid(input.project))throw memberError('Проект не найден.','GALLERY_PROJECT');
+  params[':project']=input.project===null?null:galleryKey(id,input.project);
+  change='project_id=:project';
+  guard=' AND (:project IS NULL OR EXISTS (SELECT 1 FROM gallery_projects WHERE id=:project AND user_id=:uid))';
+ }
+ // The count guard is evaluated in the same statement as the update.
+ const result=await db.run(`UPDATE gallery_works SET ${change}
+  WHERE user_id=:uid AND hidden=:hidden AND id IN (${keys}) ${guard}
+  AND (SELECT count(*) FROM gallery_works WHERE user_id=:uid AND hidden=:hidden AND id IN (${keys}))=:n`,params);
+ if(result.rowsAffected!==mids.length)throw memberError('Работы или проект больше недоступны. Обнови галерею.','GALLERY_ACTION');
+ return {saved:true};
 }
 export async function memberCabinetAction(input,ctx){
  const {id,admin}=await requireMember(ctx);
  const action=input?.action;
- if(action==='member_favorite_set'){
-  if(typeof input.enabled!=='boolean'||typeof input.mid!=='string')throw memberError('Некорректная работа.','MEMBER_FAVORITE_INVALID');
-  const lock='member:favorite:lock:'+id,token=String(Date.now())+':'+Math.random();
-  if(!await cache.add(lock,token,{ttl:15}))throw memberError('Повтори через несколько секунд.','MEMBER_FAVORITE_BUSY');
-  try{
-   const [raw,stored]=await Promise.all([kv.get('account:v1:'+id,{consistent:true}),kv.get(favoriteKey(id),{consistent:true})]);
-   if(!memberWork(raw,input.mid))throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
-   const favorites=updateMemberFavorites(raw,stored,input.mid,input.enabled);
-   await kv.set(favoriteKey(id),favorites);
-   return {favorites:memberFavoriteIds(raw,await kv.get(favoriteKey(id),{consistent:true}))};
-  }finally{try{if(await cache.get(lock)===token)await cache.delete(lock);}catch{}}
- }
  if(action==='member_preferences')return memberPreferences(id);
+ if(action==='member_recommendation_set'){
+  if(typeof input.enabled!=='boolean')throw memberError('Проверь настройку рекомендаций.','MEMBER_RECOMMENDATION');
+  if(input.enabled){
+   const definitions=await publishedStyles();
+   if(typeof input.style!=='string'||input.style==='custom'||!visibleStyle(input.style,definitions))throw memberError('Выбери опубликованный стиль.','MEMBER_RECOMMENDATION');
+   await kv.set('member:recommend:v1:'+id,{enabled:true,style:input.style});
+  }else await kv.delete('member:recommend:v1:'+id);
+  return memberPreferences(id);
+ }
  if(action==='member_archive_set'||action==='member_news_set'){
   if(input.confirmed!==true||typeof input.enabled!=='boolean')throw memberError('Подтверди изменение настройки.','MEMBER_PREF_INVALID');
   if(action==='member_archive_set')await setArchivePreference(id,input.enabled);
@@ -117,16 +198,19 @@ export async function memberCabinetAction(input,ctx){
  }
  if(action==='member_archive_delete'){
   if(input.confirmed!==true)throw memberError('Подтверди запрос удаления.','MEMBER_PREF_INVALID');
-  return submitArchiveDeletion(id);
+  return memberRetention(id,{...input,scope:'archive',action:'member_retention_request'});
  }
- if(action==='member_support_send'){
-  const body=typeof input.text==='string'?input.text.trim():'';
-  if(input.confirmed!==true||!body||body.length>1500)throw memberError('Опиши проблему и подтверди отправку.','MEMBER_SUPPORT_INVALID');
-  const cfg=await kv.get('private:config',{consistent:true}),owner=adminIds(cfg)[0];
-  if(!owner)return {status:'unavailable'};
-  if(!await cache.add('payhelp:'+id,'1',{ttl:60}))return {status:'recent'};
-  try{const sent=await api.sendMessage({chat_id:owner,text:'🛟 Обращение из Mini App\nTelegram ID: '+id+'\n'+body});const msg=sent?.result||sent;if(!Number.isSafeInteger(msg?.message_id))return {status:'unknown'};return {status:'sent'};}
-  catch{return {status:'unknown'};}
+ if(action?.startsWith('member_retention_'))return memberRetention(id,input);
+ if(action==='member_support_send'||action==='member_support_list')return memberSupport(id,input);
+ if(action==='member_offer_redeem'){
+  const cfg=await kv.get('private:config',{consistent:true});
+  if(cfg?.studioOffersEnabled!==true||admin)return {status:'disabled'};
+  const code=promoCode(input.code);
+  if(!code||input.confirmed!==true)throw memberError('Введи код и подтверди активацию.','OFFER_INVALID');
+  const event='offer:'+code+':'+id,params={':event':event,':uid':id,':code':code,':now':Date.now()};
+  const result=await db.run(OFFER_REDEEM_SQL,params);
+  const old=await db.get('SELECT delta FROM wallet_events WHERE id=:event AND user_id=:uid',{':event':event,':uid':id});
+  return old?{status:result.rowsAffected===1?'credited':'already',credits:old.delta}:{status:'unavailable'};
  }
  if(action==='member_referral'){
   if(!await registerReferral(id))throw memberError('Реферальный раздел недоступен.','MEMBER_REFERRAL_STORAGE');
@@ -149,7 +233,7 @@ export async function memberCabinetAction(input,ctx){
  }
  let work,menu;
  if(action==='member_work'){
-  work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+  work=await ownedGalleryWork(id,input.mid);
   if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
  }else if(action==='member_personal_choose'){
   if(!validPersonalStyleId(input.id))throw memberError('Стиль не найден.','MEMBER_ACTION_INVALID');
@@ -174,6 +258,91 @@ export async function memberCabinetAction(input,ctx){
  return {sent:true};
 }
 
+const memberCaseStatus=Object.freeze({open:'Открыто',answered:'Есть ответ',closed:'Закрыто',pending:'Ожидает рассмотрения',reviewed:'Рассмотрено'});
+function publicSupport(row){
+ return {id:row.id.split(':')[1],mid:row.mid,body:row.body,reply:row.reply,status:row.status,statusLabel:memberCaseStatus[row.status],createdAt:row.created_at};
+}
+async function memberSupport(id,input){
+ const params={':uid':id};
+ if(input.action==='member_support_list'){
+  const tickets=await db.all('SELECT * FROM support_tickets WHERE user_id=:uid ORDER BY updated_at DESC LIMIT 20',params);
+  return {tickets:tickets.map(publicSupport)};
+ }
+ const text=typeof input.text==='string'?input.text.trim():'';
+ if(input.confirmed!==true||!text||text.length>1500||!studioSessionId(input.requestId))throw memberError('Опиши проблему и подтверди отправку.','MEMBER_SUPPORT_INVALID');
+ const mid=input.mid||null;
+ if(mid&&(!qualityMid(mid)||!await ownedGalleryWork(id,mid)&&
+  !await db.get('SELECT mid FROM studio_activity WHERE id=:id AND user_id=:uid',{...params,':id':galleryKey(id,mid)})))throw memberError('Задача не найдена.','STUDIO_JOB_NOT_FOUND');
+ const key={...params,':id':galleryKey(id,input.requestId)};
+ await db.run(`INSERT INTO support_tickets(id,user_id,mid,body,reply,status,created_at,updated_at,agent)
+  SELECT :id,:uid,:mid,:body,'','open',:now,:now,NULL
+  WHERE NOT EXISTS(SELECT 1 FROM support_tickets WHERE user_id=:uid AND created_at>:since)
+  ON CONFLICT(id) DO NOTHING`,{...key,':mid':mid,':body':text,':now':Date.now(),':since':Date.now()-60000});
+ const ticket=await db.get('SELECT * FROM support_tickets WHERE id=:id AND user_id=:uid',key);
+ if(ticket&&(ticket.body!==text||ticket.mid!==mid))throw memberError('Обнови обращение и повтори.','MEMBER_SUPPORT_INVALID');
+ return ticket?{status:'sent',ticket:publicSupport(ticket)}:{status:'recent'};
+}
+async function memberRetention(id,input){
+ const scope=input.scope;
+ if(!['archive','gallery','all'].includes(scope))throw memberError('Выбери область запроса.','MEMBER_PREF_INVALID');
+ const params={':uid':id};
+ if(scope!=='archive')await backfillGallery(id,await account(id),await publishedStyles());
+ const [archive,gallery,requests,cfg]=await Promise.all([
+  db.get("SELECT count(*) AS n FROM archive_items WHERE user_id=:uid AND status IN ('saved','pending','uploading','failed')",params),
+  db.get('SELECT count(*) AS n FROM gallery_works WHERE user_id=:uid',params),
+  db.all('SELECT scope,estimate,status,created_at FROM erasure_requests WHERE user_id=:uid ORDER BY created_at DESC LIMIT 20',params),
+  kv.get('private:config',{consistent:true})
+ ]);
+ const estimate=(scope==='gallery'?0:archive.n)+(scope==='archive'?0:gallery.n);
+ const days=cfg?.retentionPolicy?.plannedDays;
+ if(input.action==='member_retention_estimate')return {scope,estimate,archive:archive.n,gallery:gallery.n,requests,plannedDays:Number.isSafeInteger(days)&&days>0&&days<=3650?days:null};
+ if(input.confirmed!==true||!studioSessionId(input.requestId))throw memberError('Подтверди запрос.','MEMBER_PREF_INVALID');
+ const key={...params,':id':galleryKey(id,input.requestId),':scope':scope};
+ await db.run(`INSERT INTO erasure_requests(id,user_id,scope,estimate,status,created_at,updated_at)
+  SELECT :id,:uid,:scope,:estimate,'pending',:now,:now
+  WHERE NOT EXISTS(SELECT 1 FROM erasure_requests WHERE user_id=:uid AND scope=:scope AND status='pending')
+  ON CONFLICT(id) DO NOTHING`,{...key,':estimate':estimate,':now':Date.now()});
+ const request=await db.get("SELECT scope,estimate,status FROM erasure_requests WHERE user_id=:uid AND scope=:scope AND (id=:id OR status='pending') ORDER BY created_at DESC LIMIT 1",key);
+ if(!request)throw memberError('Запрос требует проверки.','MEMBER_PREF_INVALID');
+ return {status:'recorded',request:{...request}};
+}
+export async function adminCasework(input,ctx){
+ const {id}=await requireStaff(ctx,'casework');
+ if(input.action==='admin_casework_list'){
+  const [tickets,requests]=await Promise.all([
+   db.all("SELECT * FROM support_tickets ORDER BY (status='open') DESC,updated_at DESC LIMIT 30"),
+   db.all("SELECT id,user_id,scope,estimate,status,created_at FROM erasure_requests ORDER BY (status='pending') DESC,created_at DESC LIMIT 30")
+  ]);
+  return {tickets:tickets.map(row=>({...publicSupport(row),userId:row.user_id,version:row.updated_at})),requests:requests.map(r=>({...r,id:r.id.split(':')[1]}))};
+ }
+ if(!Number.isSafeInteger(input.userId)||input.userId<=0||!studioSessionId(input.id)||input.confirmed!==true)throw memberError('Проверь обращение.','CASE_INVALID');
+ const key={':uid':input.userId,':id':galleryKey(input.userId,input.id),':now':Date.now()};
+ if(input.action==='admin_casework_review'){
+  const result=await db.run("UPDATE erasure_requests SET status='reviewed',updated_at=:now WHERE id=:id AND user_id=:uid AND status='pending'",key);
+  if(result.rowsAffected!==1)throw memberError('Запрос уже рассмотрен или недоступен.','CASE_STALE');
+  await auditAction(id,'erasure_review',key[':id']);
+  return {saved:true};
+ }
+ const text=typeof input.reply==='string'?input.reply.trim():'';
+ if(input.action!=='admin_casework_reply'||!text||text.length>1500||!Number.isSafeInteger(input.version))throw memberError('Введи ответ до 1500 символов.','CASE_INVALID');
+ const result=await db.run("UPDATE support_tickets SET reply=:reply,status=:status,updated_at=max(updated_at+1,:now),agent=:agent WHERE id=:id AND user_id=:uid AND updated_at=:version",
+  {...key,':reply':text,':status':input.close===true?'closed':'answered',':agent':id,':version':input.version});
+ if(result.rowsAffected!==1)throw memberError('Обращение уже обновилось.','CASE_STALE');
+ await auditAction(id,'support_reply',key[':id']);
+ return {saved:true};
+}
+export async function adminOfferDrafts(input,ctx){
+ await requireStaff(ctx,'settings');
+ if(input.action==='admin_offer_draft'){
+  let offer;try{offer=offerSpec(input);}catch{throw memberError('Проверь поля предложения.','OFFER_INVALID');}
+  const saved=await db.run(`INSERT INTO studio_offers(code,kind,credits,amount,currency,max_uses,expires_at,enabled,created_at)
+   VALUES(:code,:kind,:credits,:amount,:currency,:limit,:expires,0,:now) ON CONFLICT(code) DO NOTHING`,offer);
+  if(saved.rowsAffected!==1)throw memberError('Предложение с таким кодом уже существует.','OFFER_EXISTS');
+ }
+ const offers=await db.all('SELECT * FROM studio_offers ORDER BY created_at DESC LIMIT 30');
+ return {offers};
+}
+
 import {encodeBase64,decodeBase64} from './base64.js';
 // Bounded read-only previews. Never send a Telegram file ID, token, or URL
 // to the browser. The browser receives only validated image bytes for its owner.
@@ -181,7 +350,7 @@ import {encodeBase64,decodeBase64} from './base64.js';
 import {archiveSpec,effectiveArchiveConsent,consentValid} from './archiveModel.js';
 export async function readMemberPreview(input,ctx){
  const {id}=await requireMember(ctx);
- const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+ const work=await ownedGalleryWork(id,input.mid);
  if(!work)throw memberError('Работа не найдена в твоей истории.','MEMBER_WORK_NOT_FOUND');
  if(work.kind==='sticker_animation')return readOwnedPreview(id,work,'animation',id,input.offset??0);
  if(input.compare===true){
@@ -189,7 +358,7 @@ export async function readMemberPreview(input,ctx){
   if(!validPreviewOffset(offset))throw memberError('Неверный диапазон изображения.','MEMBER_ACTION_INVALID');
   // A refinement is compared to the exact retained parent, never a guessed image.
   if(work.parentMid){
-   const parent=memberWork(await kv.get('account:v1:'+id,{consistent:true}),work.parentMid);
+   const parent=await ownedGalleryWork(id,work.parentMid);
    if(parent){const x=await readOwnedPreview(id,parent,'compare-parent',id,offset);if(x.available)return {...x,source:'previous_version'};if(offset!==0)return {available:false,reason:'SOURCE_READ_FAILED'};}
   }
   // Existing work recipes may still be retained for 24 hours. Never accept a file ID from the browser.
@@ -316,7 +485,7 @@ export async function catalogWork(style){
  if(!item)return null;
  const cfg=await kv.get('private:config',{consistent:true});
  if(!adminIds(cfg).includes(item.owner))return null;
- const work=memberWork(await kv.get('account:v1:'+item.owner,{consistent:true}),item.mid);
+ const work=await ownedGalleryWork(item.owner,item.mid);
  return work?.style===style?{...work,ownerId:item.owner}:null;
 }
 async function memberCatalog(definitions){
@@ -339,7 +508,7 @@ export async function manageCatalogSample(input,ctx,{returnCatalog=true}={}){
   await kv.delete(catalogKey(input.style));
   await auditAction(id,'catalog_sample_remove',input.style);
  }else if(input.action==='member_catalog_publish'){
-  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+  const work=await ownedGalleryWork(id,input.mid);
   if(!work||work.style!==input.style)throw memberError('Выбери свою работу в этом стиле.','MEMBER_WORK_NOT_FOUND');
   await kv.set(catalogKey(input.style),{owner:id,mid:work.mid});
   await auditAction(id,'catalog_sample_publish',input.style);
@@ -374,14 +543,16 @@ export async function managePersonalStyle(input,ctx){
  return {personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id})};
 }
 
-import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
-import {reserveGeneration,releaseGeneration,tryWelcome,account} from './accounts.js';
-import {startBatch,batchOverview,jobKey,mark,batchDeliveryCandidate} from './generation.js';
+import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,studioSavedDraft,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
+import {reserveGeneration,releaseGeneration,tryWelcome,account,ownedGalleryWork,backfillGallery,favoriteKey} from './accounts.js';
+import {startBatch,batchOverview,jobKey,mark,noteStudioJob,batchDeliveryCandidate,batchRetryCandidate} from './generation.js';
 import {activeJob,isBatchParent} from './resetModel.js';
 import {markArchiveNotice,queueArchive} from './archive.js';
 import {state,clear,removePanel,clearBatchIntake} from './state.js';
 const studioKey=id=>'web:studio:'+id;
 const studioLaunchKey=(id,session)=>'web:launch:'+id+':'+session;
+const studioLatestLaunch=id=>'web:launch:latest:'+id;
+const savedDraftKey=id=>'web:draft:v1:'+id;
 const studioMutex=id=>'web:studio:mutex:'+id;
 const studioError=(message,code='STUDIO_INVALID')=>memberError(message,code);
 async function studioLocked(id,fn){
@@ -396,11 +567,17 @@ async function studioDraft(id,session){
  return draft;
 }
 async function saveStudioDraft(id,draft){await cache.set(studioKey(id),draft,{ttl:STUDIO_SESSION_TTL});}
-import {stickerSettings,logoSettings,stickerPhraseBatch,logoConceptBatch} from './photoFlow.js';
+import {stickerSettings,logoSettings,stickerPhraseBatch,logoConceptBatch,photoFormats,editorReferences,imageDimensions,photoShoot} from './photoFlow.js';
+import {studioSettings} from './economy.js';
+import {effectiveImageModel} from './economyModel.js';
+async function memberPhotoFormats(){
+ const [settings,cfg]=await Promise.all([studioSettings(),kv.get('private:config',{consistent:true})]);
+ return photoFormats(effectiveImageModel(settings,cfg?.model));
+}
 import {STICKER_PACK_LIMIT,STICKER_PACK_BYTES,STICKER_PACK_EMOJI,stickerPackTitle,stickerPackName,stickerPackRows,stickerApiResult,stickerSetCount,stickerSetContains,stickerSetIds,stickerAddition,stickerTrackedMembers,stickerPackPublic,stickerPackErrorKind,stickerPackErrorText} from './nativeAdminModel.js';
 async function studioSettingsFromInput(id,input,definitions){
  const mode=input.mode;
- if(!['ready','custom','retouch','editor','personal','sticker','logo'].includes(mode))throw studioError('Выбери инструмент.');
+ if(!['ready','custom','retouch','editor','personal','sticker','logo','shoot'].includes(mode))throw studioError('Выбери инструмент.');
  const raw=input.details??[];
  if(!Array.isArray(raw)||raw.length>MAX_DETAILS||raw.some(t=>typeof t!=='string'||!t.trim()||t.length>500))throw studioError('До 7 уточнений по 500 символов.');
  let details=normalizeDetails(raw),style='custom',preset='',intensity='medium',editor=null,personal=null,sticker=null,logo=null;
@@ -429,6 +606,46 @@ async function studioCurrentQuote(id,admin,p,s,count,definitions){
  if(!Number.isSafeInteger(wallet?.balance)||wallet.balance<0)throw studioError('Баланс недоступен.','MEMBER_BALANCE');
  return studioQuote(pricing.price,pricing.exclusive,count,admin,p.creditMode,a.testCredits,wallet.balance);
 }
+async function launchStudioSingle(id,s,quote,key){
+ const mid=s.messageId,lock='busy:'+id;
+ if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
+ let reserved=false,enqueueAttempted=false,started=false,unknown=false;
+ try{
+  const reservation=await reserveGeneration(id,mid,quote.price,quote.exclusive,quote.charged);
+  if(!reservation.ok){
+   if(String(await cache.get(lock))===mid)await cache.delete(lock);
+   await kv.delete(key);return {started:false,reason:reservation.reason};
+  }
+  reserved=true;
+  await cache.set('lastjob:'+id,mid,{ttl:86400});
+  await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
+  await noteStudioJob(id,mid,'Запуск обработки');
+  if(!await activeJob({cache,kv},id,mid))throw Error('STUDIO_CANCELLED');
+  enqueueAttempted=true;await tasks.enqueue('generate',{id,...s});started=true;
+ }catch{
+  if(!enqueueAttempted&&reserved){try{await releaseGeneration(id,mid);}catch{}}
+  if(!enqueueAttempted&&String(await cache.get(lock))===mid)await cache.delete(lock);
+  if(enqueueAttempted){try{await mark(id,mid,'Запуск не подтверждён','STUDIO_ENQUEUE_UNKNOWN');}catch{}}
+  unknown=true;
+ }
+ if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
+ return {started,unknown,mid};
+}
+async function writeStudioLaunch(id,session,mid,count){
+ const key=studioLaunchKey(id,session);
+ await kv.set(key,{mid,status:'pending',count},{ttl:604800});
+ await kv.set(studioLatestLaunch(id),session,{ttl:604800});
+}
+async function studioLaunchStatus(id,session){
+ if(!studioSessionId(session))return {known:false,started:false,unknown:false,mid:null,terminal:false};
+ const known=await kv.get(studioLaunchKey(id,session),{consistent:true});
+ const job=known?await cache.get(jobKey(id,known.mid)):null;
+ const unknown=known?.status==='pending'||known?.unknown===true;
+ const batch=unknown&&job?.stage==='Пакет завершён'?await batchOverview(id,known.mid):null;
+ const terminal=job?.stage==='Готово'||!!batch&&batch.success===batch.total||
+  job?.stage==='Ошибка'&&(await account(id)).jobs.some(j=>j.mid===known.mid&&j.status==='preflight_failed');
+ return {known:!!known,started:known?.status==='started',unknown,mid:known?.mid??null,terminal:!!terminal};
+}
 export async function memberStudio(input,ctx){
  const action=input?.action;
  // The chunk path is authenticated by Telegram and a short-lived session previously
@@ -450,6 +667,69 @@ export async function memberStudio(input,ctx){
   return {received:input.offset+count};
  }
  const {id,admin,p}=await requireMember(ctx);
+ if(action==='member_studio_draft_get'){
+  const stored=await kv.get(savedDraftKey(id),{consistent:true});
+  const pending=await kv.get(studioLatestLaunch(id),{consistent:true});
+  const launch=await studioLaunchStatus(id,pending);
+  const pendingSession=launch.unknown&&!launch.terminal?pending:null;
+  if(!stored)return {draft:null,pendingSession};
+  const {mid,...draft}=studioSavedDraft(stored);
+  const work=mid?await ownedGalleryWork(id,mid):null;
+  const refs=await Promise.all(draft.references.map(async ref=>{
+   const w=await ownedGalleryWork(id,ref.mid);
+   return w?{...ref,title:'Референс · '+ref.mid}:null;
+  }));
+  return {draft:{...draft,references:refs.filter(Boolean)},pendingSession,work:work?{mid,title:work.kind==='logo'?'Логотип · '+(work.brand||''):'Работа из галереи',kind:work.kind,brand:work.brand}:null,missing:!!mid&&!work||refs.some(ref=>!ref)};
+ }
+ if(action==='member_studio_draft_save'||action==='member_studio_draft_delete')return studioLocked(id,async()=>{
+  if(action==='member_studio_draft_delete'){
+   await kv.delete(savedDraftKey(id));return {saved:true};
+  }
+  let draft;
+  try{draft=studioSavedDraft(input.draft);}catch{throw studioError('Проверь поля черновика.','DRAFT_INVALID');}
+  if(draft.mid&&!await ownedGalleryWork(id,draft.mid))throw studioError('Работа для черновика больше недоступна.','MEMBER_WORK_NOT_FOUND');
+  for(const ref of draft.references){
+   const w=await ownedGalleryWork(id,ref.mid);
+   if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс для черновика недоступен.','MEMBER_WORK_NOT_FOUND');
+  }
+  const {mid,...fields}=draft;
+  await kv.set(savedDraftKey(id),{...fields,...(mid?{mid}:{})},{ttl:604800});
+  return {saved:true};
+ });
+ if(action==='member_studio_launch_status'){
+  if(!studioSessionId(input.session))throw studioError('Неверный сеанс.');
+  return studioLaunchStatus(id,input.session);
+ }
+ if(action==='member_studio_retry_prepare'||action==='member_studio_retry_start')return studioLocked(id,async()=>{
+  if(!studioSessionId(input.session)||!qualityMid(input.mid))throw studioError('Проверь задачу и сеанс.');
+  const key=studioLaunchKey(id,input.session),retryKey='web:retry-of:'+id+':'+input.mid;
+  const known=await kv.get(key,{consistent:true});
+  if(known)return {started:known.status==='started',unknown:known.status==='pending',mid:known.mid,count:1};
+  if(p.paused||await cache.get('busy:'+id)||await kv.get('state:'+id,{consistent:true}))throw studioError('Освободи текущую студию перед новым запуском.','STUDIO_BUSY');
+  if(await kv.get(retryKey,{consistent:true}))throw studioError('Повтор этой задачи уже зарегистрирован.','STUDIO_DUPLICATE');
+  const recipe=await batchRetryCandidate(id,input.mid);
+  if(!recipe)throw studioError('Допустим повтор только подтверждённого сбоя.','STUDIO_RETRY_UNAVAILABLE');
+  const definitions=await publishedStyles();
+  if(recipe.style!=='custom'&&!catalogChoice(recipe.style,recipe.preset,definitions))throw studioError('Стиль больше недоступен.');
+  const quote=await studioCurrentQuote(id,admin,p,recipe,1,definitions);
+  const priceKey='web:retry-price:'+id+':'+input.session;
+  if(action==='member_studio_retry_prepare'){
+   await cache.set(priceKey,{mid:input.mid,quote},{ttl:STUDIO_SESSION_TTL});
+   return {quote};
+  }
+  if(input.confirmed!==true)throw studioError('Подтверди запуск и стоимость.');
+  const prior=await cache.get(priceKey);
+  if(prior?.mid!==input.mid)throw studioError('Рассчитай стоимость повторно.','STUDIO_EXPIRED');
+  if(!sameStudioPrice(prior.quote,quote)||!quote.affordable)return {quote,started:false};
+  const mid='web_'+input.session;
+  await kv.set(retryKey,mid,{ttl:604800});
+  await writeStudioLaunch(id,input.session,mid,1);
+  const {styleSpec,...settings}=recipe;
+  const result=await launchStudioSingle(id,{...settings,messageId:mid,priceQuote:quote,...(styleSpec?{styleSpec:definitions[recipe.style]}:{})},quote,key);
+  if(result.started)await kv.set(key,{mid,status:'started',count:1},{ttl:604800});
+  else if(result.reason)await kv.delete(retryKey);
+  return {...result,count:1};
+ });
  if(action==='member_studio_cancel_chat')return studioLocked(id,async()=>{
   if(input.confirmed!==true)throw studioError('Подтверди отмену черновика.');
   if(await cache.get('busy:'+id))throw studioError('Активная обработка не отменяется этой кнопкой.','STUDIO_BUSY');
@@ -463,10 +743,21 @@ export async function memberStudio(input,ctx){
   return {requested:true};
  }
  if(action==='member_studio_status'){
-  const active=await cache.get('busy:'+id),last=active||await cache.get('lastjob:'+id);
-  const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))):null;
+  const active=await cache.get('busy:'+id);
+  const activity=await db.all('SELECT mid,stage,code,updated_at FROM studio_activity WHERE user_id=:uid AND parent IS NULL ORDER BY updated_at DESC LIMIT 12',{':uid':id});
+  let last=active||await cache.get('lastjob:'+id);
+  if(input.mid!==undefined){
+   if(!qualityMid(input.mid)||!activity.some(row=>row.mid===input.mid))throw studioError('Задача не найдена.','STUDIO_JOB_NOT_FOUND');
+   last=input.mid;
+  }
+  const saved=activity.find(row=>row.mid===String(last));
+  const job=last!=null?safeLastJob(await cache.get(jobKey(id,String(last)))??(saved?{stage:saved.stage,code:saved.code,updated:saved.updated_at}:null)):null;
   const batch=isBatchParent(last)?await batchOverview(id,String(last)):null;
-  return {active:active!=null,job,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows:await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid)})))}:null};
+  const rows=batch?await Promise.all(batch.rows.map(async(v,i)=>({index:i+1,mid:v.mid,done:v.done,stage:v.stage,code:v.code,state:studioJobState(v),
+   recoverable:(!v.done||v.stage!=='Готово'||v.code==='PNG_HISTORY_UNCONFIRMED')&&!!await batchDeliveryCandidate(id,v.mid),
+   retryable:!active&&!!await batchRetryCandidate(id,v.mid)&&!await kv.get('web:retry-of:'+id+':'+v.mid,{consistent:true})}))):null;
+  const single=!batch&&qualityMid(String(last))?{mid:String(last),recoverable:!!await batchDeliveryCandidate(id,String(last))}:null;
+  return {active:active!=null,job:job?{...job,state:studioJobState(job)}:null,single,activity,batch:batch?{total:batch.total,finished:batch.finished,success:batch.success,kind:batch.kind||'photo',rows}:null};
  }
  if(action==='member_studio_prepare')return studioLocked(id,async()=>{
   if(p.paused)throw studioError('Студия временно приостановлена.','STUDIO_PAUSED');
@@ -494,20 +785,43 @@ export async function memberStudio(input,ctx){
    }
   }
   const settings=await studioSettingsFromInput(id,input,definitions);
+  if(settings.mode==='shoot'){
+   const name=typeof input.projectName==='string'?input.projectName.trim():'';
+   if(sources.length!==1||!name||name.length>80||/[\u0000-\u001f]/.test(name))throw studioError('Выбери одно исходное фото и назови проект.','STUDIO_SHOOT');
+   try{settings.shoot=photoShoot(settings.details[0],input.shots);}catch{throw studioError('Добавь общий бриф и от 2 до 5 разных кадров.','STUDIO_SHOOT');}
+   settings.projectName=name;
+  }
+  if(input.mask!==undefined)throw studioError('Обработка с маской недоступна на текущем подключении.','STUDIO_MASK_DISABLED');
+  if(!['logo','sticker'].includes(settings.mode)){
+   const ratio=input.ratio??'9:16';
+   if(!(await memberPhotoFormats()).includes(ratio))throw studioError('Этот формат недоступен для текущей модели.','STUDIO_RATIO');
+   settings.ratio=ratio;
+  }
+  if(input.references!==undefined){
+   if(settings.mode!=='editor'||sources.length!==1)throw studioError('Референсы доступны для редактирования одного фото.','STUDIO_REFERENCES');
+   let refs;
+   try{refs=editorReferences(input.references);}catch{throw studioError('Выбери до четырёх работ с разными ролями.','STUDIO_REFERENCES');}
+   if(refs.some(ref=>ref.mid===sources[0].mid))throw studioError('Выбери отдельную работу для референса.','STUDIO_REFERENCES');
+   await Promise.all(refs.map(async ref=>{
+    const w=await ownedGalleryWork(id,ref.mid);
+    if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс недоступен. Выбери своё фото.','STUDIO_REFERENCES');
+   }));
+   settings.references=refs;
+  }
   if(settings.mode==='logo'&&settings.logo.editScope&&(sources.length!==1||sources[0].kind==='text'||!settings.details.length))throw studioError('Для редактирования нужен один исходный логотип и описание правки.');
   if(settings.mode==='sticker'){
    if(settings.sticker.composition==='text'&&sources[0].kind!=='text')throw studioError('Для текстового стикера убери выбранные фотографии.');
    if(sources[0].kind==='text'&&!settings.sticker.phrase&&!settings.sticker.customStylePrompt&&!settings.details.length)throw studioError('Опиши стикер или введи фразу.');
   }
   if(sources.some(v=>v.kind==='history')){
-   const raw=await kv.get('account:v1:'+id,{consistent:true});
-   const work=memberWork(raw,sources[0].mid);
+   const work=await ownedGalleryWork(id,sources[0].mid);
    if(!work||work.kind==='sticker_animation')throw studioError('Работа не найдена или не является стикером.');
    if(settings.mode==='logo'&&settings.logo.editScope){if(work.kind!=='logo')throw studioError('Выбери логотип из галереи.');settings.logo={...settings.logo,name:settings.logo.newName||work.brand||''};}
    sources=[{kind:'history',mid:work.mid,fileId:work.fileId,mime:'image/png'}];
   }
   if(!admin&&p.creditMode)await tryWelcome(id);
-  const quote=await studioCurrentQuote(id,admin,p,settings,sources.length,definitions);
+  const count=settings.shoot?.plan.length??sources.length;
+  const quote=await studioCurrentQuote(id,admin,p,settings,count,definitions);
   if(previous?.session)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':previous.session});
   await db.run(STUDIO_CHUNK_PRUNE,{':before':Date.now()-STUDIO_SESSION_TTL*1000});
   // Cleanup is scheduled before any bytes can be accepted; never send a provider request here.
@@ -535,7 +849,7 @@ export async function memberStudio(input,ctx){
     studioChunkInfo(source,offset,row.body);const part=decodeBase64(row.body);bytes.set(part,offset);offset+=part.length;
    }
   }
-  if(memberPreviewMime(bytes,STUDIO_UPLOAD_MAX)!==source.mime)throw studioError('Файл повреждён или формат не поддерживается.');
+  if(memberPreviewMime(bytes,STUDIO_UPLOAD_MAX)!==source.mime||!imageDimensions(bytes,source.mime))throw studioError('Файл повреждён, превышает 40 Мп или имеет неподдерживаемый формат.');
   const claim='web:seal:'+id+':'+draft.session+':'+slot;
   if(!await cache.add(claim,'1',{ttl:STUDIO_SESSION_TTL}))throw studioError('Загрузка уже начата или её результат неизвестен. Не повторяй отправку.','STUDIO_UPLOAD_UNKNOWN');
   // Telegram file IDs are minted by our bot, never accepted from the client.
@@ -571,49 +885,49 @@ export async function memberStudio(input,ctx){
   if(phraseBatch||paired){try{stickerPhraseBatch(draft.settings.sticker,draft.sources.map(v=>v.phrase));}catch{throw studioError('Пакет фраз повреждён. Подготовь заново.');}}
   if(draft.sources.some(v=>!v.fileId&&!(v.kind==='text'&&['logo','sticker'].includes(draft.settings.mode)&&(draft.sources.length===1||phraseBatch||logoBatch))))throw studioError('Загрузка не завершена.');
   if(draft.sources[0].kind==='history'){
-   const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.sources[0].mid);
+   const work=await ownedGalleryWork(id,draft.sources[0].mid);
    if(!work||work.fileId!==draft.sources[0].fileId||work.kind==='sticker_animation')throw studioError('Работа больше недоступна.');
   }
   const definitions=await publishedStyles(),settings=draft.settings;
+  if(settings.ratio&&!(await memberPhotoFormats()).includes(settings.ratio))throw studioError('Формат изменился. Подготовь заявку заново.','STUDIO_RATIO');
+  let references=[];
+  if(settings.references)references=await Promise.all(settings.references.map(async ref=>{
+   const w=await ownedGalleryWork(id,ref.mid);
+   if(!w||w.kind&&w.kind!=='photo')throw studioError('Референс больше недоступен.','STUDIO_REFERENCES');
+   return {role:ref.role,fileId:w.fileId};
+  }));
   if(settings.style!=='custom'&&!catalogChoice(settings.style,settings.preset,definitions))throw studioError('Стиль скрыт. Выбери другой.');
-  const quote=await studioCurrentQuote(id,admin,p,settings,draft.sources.length,definitions);
+  const count=settings.shoot?.plan.length??draft.sources.length;
+  const quote=await studioCurrentQuote(id,admin,p,settings,count,definitions);
   if(!sameStudioPrice(draft.quote,quote)||!quote.affordable){draft.quote=quote;await saveStudioDraft(id,draft);return {started:false,reason:!quote.affordable?'no_credits':'price_changed',quote};}
-  const multi=draft.sources.length>1,mid=(multi?'batch_':'web_')+draft.session;
-  const s={...settings,...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
-  if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase);
+  const multi=count>1,mid=(multi?'batch_':'web_')+draft.session;
+  const s={...settings,...(references.length?{references}:{}),...(draft.sources[0].kind==='history'?{sourceMid:draft.sources[0].mid}:{}),...(draft.sources[0].kind==='history'&&settings.mode==='custom'&&!settings.personalStyleName?{refinement:true}:{}),messageId:mid,...(draft.sources[0].kind==='text'?{textOnly:true}:{fileId:draft.sources[0].fileId,mime:draft.sources[0].mime}),priceQuote:quote,...(settings.style!=='custom'?{styleSpec:{...definitions[settings.style],description:definitions[settings.style].description||''}}:{})};
+  if(settings.shoot){
+   s.projectId='shoot_'+draft.session;
+   await db.run(`INSERT INTO gallery_projects(id,user_id,name,cover_mid) SELECT :id,:uid,:name,NULL
+    WHERE (SELECT count(*) FROM gallery_projects WHERE user_id=:uid)<100 ON CONFLICT(id) DO NOTHING`,
+   {':id':galleryKey(id,s.projectId),':uid':id,':name':settings.projectName});
+   if(!await db.get('SELECT id FROM gallery_projects WHERE id=:id AND user_id=:uid',{':id':galleryKey(id,s.projectId),':uid':id}))throw studioError('Лимит проектов достигнут.','GALLERY_PROJECT');
+  }else if(phraseBatch)s.stickerPhrases=draft.sources.map(v=>v.phrase);
   else if(logoBatch)s.logoCount=draft.sources.length;
   else if(multi){s.batchItems=draft.sources.map(v=>({mid:v.mid,fileId:v.fileId,mime:v.mime}));s.studioUploads=draft.sources.map((v,slot)=>({session:draft.session,slot,bytes:v.bytes}));if(paired)s.stickerPhotoPhrases=draft.sources.map(v=>v.phrase);}
   await markArchiveNotice(id);
   // Durable idempotency marker is persisted before account reservation/enqueue.
-  await kv.set(key,{mid,status:'pending',count:draft.sources.length},{ttl:86400});
+  await writeStudioLaunch(id,draft.session,mid,count);
   let started=false,unknown=false;
   if(multi){
    const result=await startBatch(id,s,null);
    if(!result.ok){if(['no_credits','price_changed','busy','invalid_batch'].includes(result.reason)){await kv.delete(key);return {started:false,reason:result.reason};}return {started:false,unknown:true,mid};}
-   started=true;unknown=!!result.unknown||result.count!==draft.sources.length;
+   started=true;unknown=!!result.unknown||result.count!==count;
   }else{
-   const lock='busy:'+id;
-   if(!await cache.add(lock,mid,{ttl:900})){await kv.delete(key);return {started:false,reason:'busy'};}
-   let reserved=false,enqueueAttempted=false;
-   try{
-    const reservation=await reserveGeneration(id,mid,quote.price,quote.exclusive,quote.charged);
-    if(!reservation.ok){if(String(await cache.get(lock))===mid)await cache.delete(lock);await kv.delete(key);return {started:false,reason:reservation.reason};}
-    reserved=true;
-    await cache.set('lastjob:'+id,mid,{ttl:86400});await cache.set(jobKey(id,mid),{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
-    if(!await activeJob({cache,kv},id,mid))throw Error('STUDIO_CANCELLED');
-    enqueueAttempted=true;await tasks.enqueue('generate',{id,...s});started=true;
-   }catch{
-    if(!enqueueAttempted&&reserved){try{await releaseGeneration(id,mid);}catch{}}
-    if(!enqueueAttempted&&String(await cache.get(lock))===mid)await cache.delete(lock);
-    if(enqueueAttempted){try{await mark(id,mid,'Запуск не подтверждён','STUDIO_ENQUEUE_UNKNOWN');}catch{}}
-    unknown=true;
-   }
-   if(started||enqueueAttempted)try{await tasks.enqueue('watchGeneration',{id,mid},{delay:300});}catch{}
+   const result=await launchStudioSingle(id,s,quote,key);
+   if(result.reason)return result;
+   ({started,unknown}=result);
    if(started&&draft.sources[0].kind==='upload')try{await queueArchive(id,mid,'original',s.mime,s.fileId);}catch{}
   }
-  if(started)await kv.set(key,{mid,status:'started',count:draft.sources.length,unknown},{ttl:86400});
+  if(started)await kv.set(key,{mid,status:'started',count,unknown},{ttl:604800});
   if(started||unknown){try{if(!multi)await db.run(STUDIO_CHUNK_DELETE,{':uid':id,':session':draft.session});await cache.delete(studioKey(id));}catch{}}
-  return {started,unknown,mid,count:draft.sources.length};
+  return {started,unknown,mid,count};
  });
  throw studioError('Неизвестное действие.');
 }
@@ -708,7 +1022,7 @@ export async function memberStickerPack(input,ctx){
   }
   if(action==='member_pack_prepare'){
    if(!studioSessionId(input.session)||!Number.isSafeInteger(input.bytes)||input.bytes<45||input.bytes>STICKER_PACK_BYTES||!STICKER_PACK_EMOJI.includes(input.emoji))throw packError('Неверный формат или эмодзи.');
-   const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),input.mid);
+   const work=await ownedGalleryWork(id,input.mid);
    if(work?.kind!=='sticker')throw packError('Выбери статичный стикер из своей галереи.');
    let title='',name='';
    if(input.name){const p=packs.find(v=>v.name===input.name&&v.status==='ready');if(!p)throw packError('Набор не найден.');name=p.name;title=p.title;}
@@ -731,7 +1045,7 @@ export async function memberStickerPack(input,ctx){
    return {received:input.offset+n};
   }
   if(action!=='member_pack_commit'||input.confirmed!==true)throw packError('Подтверди публикацию.');
-  const work=memberWork(await kv.get('account:v1:'+id,{consistent:true}),draft.mid);
+  const work=await ownedGalleryWork(id,draft.mid);
   if(work?.kind!=='sticker'||draft.mime!=='image/png')throw packError('Работа больше недоступна или не является статичным стикером.');
   const bytes=new Uint8Array(draft.bytes);let offset=0;
   while(offset<bytes.length){

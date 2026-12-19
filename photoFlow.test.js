@@ -37,7 +37,7 @@ test('custom request never applies an author style or intensity defaults; identi
  assert.match(buildPrompt('magic','','wolf','high'),/Spectacular full transformation/);
 });
 
-import {refinementDraft,RETOUCH_BRIEF} from './tgcloud/lib/photoFlow.js';
+import {refinementDraft,RETOUCH_BRIEF,stickerRefinementPrompt} from './tgcloud/lib/photoFlow.js';
 test('retouch uses custom edit, explicit confirmation and original photo; refinement uses delivered PNG',()=>{
  const d=selectPhotoMode(newPhotoDraft(file),'retouch');
  assert.equal(d.step,'confirm');assert.equal(d.style,'custom');assert.deepEqual(d.details,[RETOUCH_BRIEF]);
@@ -267,11 +267,12 @@ test('price reservations respect exclusive wallet-only styles and atomic batch t
 });
 
 import {EDITOR_TOOLS,editorTool,editorKeyboard,selectEditorTool,scopedEditorPrompt} from './tgcloud/lib/photoFlow.js';
-test('editor has seven explicit tools, same photo from either entry, and no generation before user text',()=>{
+test('editor opens the same photo from either entry and requires a description for each tool',()=>{
  const raw=newPhotoDraft(file),first=selectPhotoMode(raw,'editor');assert.equal(first.step,'editor_tool');assert.equal(first.style,undefined);
  assert.deepEqual(newPhotoDraft(file,waitingDraft('editor','123')),first);
- assert.equal(Object.keys(EDITOR_TOOLS).length,7);assert.equal(editorTool('__proto__'),null);assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_editor'));
- assert.equal(editorKeyboard('123').inline_keyboard.flat().filter(b=>b.callback_data.startsWith('et:123:')&&!b.callback_data.endsWith(':back')).length,7);
+ assert.deepEqual(Object.keys(EDITOR_TOOLS),['free','bg','cutout','restore','clothes','hair','makeup','remove','add','light']);
+ assert.equal(editorTool('__proto__'),null);assert.ok(photoMenuRows().flat().some(b=>b.callback_data==='photo_editor'));
+ assert.equal(editorKeyboard('123').inline_keyboard.flat().filter(b=>b.callback_data.startsWith('et:123:')&&!b.callback_data.endsWith(':back')).length,10);
  for(const tool of Object.keys(EDITOR_TOOLS)){
   const draft=selectEditorTool(first,tool);assert.equal(draft.style,'custom');assert.equal(draft.step,'details');assert.equal(draft.fileId,file.fileId);assert.deepEqual(draft.details,[]);assert.throws(()=>scopedEditorPrompt(draft,'base'));
   const details=['Сохрани лицо.','Мои точные уточнения.'];const base=buildPrompt('custom',details);const prompt=scopedEditorPrompt({...draft,details},base);
@@ -284,4 +285,20 @@ test('editor keeps batch input and does not inject templates into ordinary free-
  const batch=batchDraft('batch_abc123',[{mid:'1',fileId:'a',mime:'image/jpeg'},{mid:'2',fileId:'b',mime:'image/jpeg'}]);const editor=selectEditorTool(selectPhotoMode(batch,'editor'),'remove');assert.deepEqual(editor.batchItems,batch.batchItems);
  const text='Удали фонарь из правой руки';assert.equal(buildRefinementPrompt([text]),text);assert.doesNotMatch(buildPrompt('custom',[text]),/EXPLICITLY SELECTED PHOTO EDITING TOOL/);
  const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');assert.match(worker,/if\(s.mode==='editor'\)prompt=scopedEditorPrompt\(s,prompt\)/);assert.match(worker,/await submitBackground\(/);
+});
+
+test('delivered sticker refinement keeps sticker mode instead of portrait custom mode',()=>{
+ const d=refinementDraft({kind:'sticker',mid:'sticker1',fileId:'original-sticker-png',phrase:'Идите во флудилку'},'123');
+ assert.equal(d.mode,'sticker');assert.equal(d.refinement,true);assert.equal(d.style,'custom');assert.equal(d.fileId,'original-sticker-png');assert.equal(d.mime,'image/png');assert.equal(d.step,'details');
+ assert.equal(d.sticker.phrase,'Идите во флудилку');assert.ok(acceptsFreeformDetails(d));
+ d.details=addDetail(d.details,'Текст в руке');
+ const p=stickerRefinementPrompt(d.sticker,d.details);
+ assert.match(p,/EDIT THE PROVIDED FINISHED STICKER/);
+ assert.match(p,/Текст в руке/);assert.match(p,/Идите во флудилку/);
+ assert.match(p,/True PNG alpha transparency/);assert.match(p,/Never add a photographic background/);
+ const payload=makePayload({imageModel:'gpt-image-test',size:'1024x1024',prompt:p,mime:d.mime,base64:'AQID',background:'transparent'});
+ assert.equal(payload.tools[0].action,'edit');assert.equal(payload.tools[0].size,'1024x1024');assert.equal(payload.tools[0].background,'transparent');
+ assert.equal(refinementDraft({fileId:'photo'},'123').mode,'custom');
+ const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
+ assert.match(worker,/refinement&&!textOnly\?stickerRefinementPrompt/);
 });

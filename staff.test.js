@@ -31,7 +31,7 @@ test('role changes are append-only, versioned and protect configured owners',()=
  assert.throws(()=>staffChangeSpec(input,44,[42]));d.close();
 });
 test('sensitive endpoints retain owner checks; scoped quality resolution checks action separately',()=>{
- const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8');
+ const ops=readFileSync(new URL('./tgcloud/lib/nativeAdminOps.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
  assert.match(ops,/await requireStaff\(ctx,input.decision==='compensate'\?'quality_compensate':'quality_close'\)/);
  assert.match(ops,/async function adminStaff\(input,ctx\)\{\n const actor=\(await requireStaff\(ctx,'staff'\)\)/);
  for(const n of ['changeAdminPause','updateStudioSettings','adminLab','exportAnalytics','adminNotices'])assert.match(ops.slice(ops.indexOf('export async function '+n),ops.indexOf('export async function '+n)+190),/requireAdmin\(ctx\)/);

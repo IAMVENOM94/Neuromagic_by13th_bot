@@ -25,14 +25,17 @@ export async function changeAdminPause(input,ctx){
  catch(e){const code=['PAUSE_STALE','PAUSE_INVALID','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'PAUSE_UNKNOWN';throw new EndpointError('Состояние не подтверждено. Обнови данные перед новой операцией.',{code});}
 }
 
-import {reportWindow,normalizeTrend,ratio,TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,METRIC_START_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,analyticsWorkbook} from './adminOpsModel.js';
+import {reportWindow,normalizeTrend,ratio,TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,METRIC_START_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,analyticsWorkbook,ACTIVATION_SQL,SERVICE_USAGE_SQL,COMMERCIAL_WALLET_SQL,PAYMENT_RECONCILIATION_SQL,API_COST_SQL,apiEconomics} from './adminOpsModel.js';
 import {METRIC_GROUP_SQL} from './generationMetricsModel.js';
 async function collect(days){
  const now=Date.now();let w;try{w=reportWindow(days,now);}catch{throw new EndpointError('Некорректный период.',{code:'INVALID_PERIOD'});}
  const p={':since':w.since,':until':w.until},activity={':firstday':w.firstday,':until':w.until};
- const [trend,buyers,usage,d7,start,refs,leaders]=await Promise.all([
- db.all(days===0?MONTH_TREND_SQL:TREND_SQL,p),db.get(REPEAT_PURCHASE_SQL,p),db.get(REPEAT_GENERATION_SQL,activity),db.get(D7_SQL,{...activity,':today':w.today}),db.get(METRIC_START_SQL),db.get(REF_SUMMARY_SQL,p),db.all(REF_LEADERS_SQL,p)]);
- return {days,generatedAt:now,trend:normalizeTrend(trend,days,now),retention:{buyers:buyers.buyers,repeatBuyers:buyers.repeat_buyers,repeatPurchaseRate:ratio(buyers.repeat_buyers,buyers.buyers),active:usage.active,returning:usage.returning_users,returnRate:ratio(usage.returning_users,usage.active),eligible:d7.eligible,returned:d7.returned,d7Rate:ratio(d7.returned,d7.eligible),firstRecordedAt:start.first_at??null},referral:{...refs,conversion:ratio(refs.buyers,refs.invited),leaders}};
+ const [trend,buyers,usage,d7,start,refs,leaders,activation,services,wallet,payments,cost]=await Promise.all([
+ db.all(days===0?MONTH_TREND_SQL:TREND_SQL,p),db.get(REPEAT_PURCHASE_SQL,p),db.get(REPEAT_GENERATION_SQL,activity),db.get(D7_SQL,{...activity,':today':w.today}),db.get(METRIC_START_SQL),db.get(REF_SUMMARY_SQL,p),db.all(REF_LEADERS_SQL,p),
+ db.get(ACTIVATION_SQL,p),db.all(SERVICE_USAGE_SQL,p),db.all(COMMERCIAL_WALLET_SQL,p),db.all(PAYMENT_RECONCILIATION_SQL,p),db.get(API_COST_SQL,p)]);
+ const values=normalizeTrend(trend,days,now),rubMinor=values.reduce((sum,row)=>sum+row.rubMinor,0);
+ return {days,generatedAt:now,trend:values,retention:{buyers:buyers.buyers,repeatBuyers:buyers.repeat_buyers,repeatPurchaseRate:ratio(buyers.repeat_buyers,buyers.buyers),active:usage.active,returning:usage.returning_users,returnRate:ratio(usage.returning_users,usage.active),eligible:d7.eligible,returned:d7.returned,d7Rate:ratio(d7.returned,d7.eligible),firstRecordedAt:start.first_at??null},referral:{...refs,conversion:ratio(refs.buyers,refs.invited),leaders},
+  economics:{from:w.since,to:w.until,activation:activation.firsts,services,wallet,payments,cost:apiEconomics(cost,rubMinor,wallet,values.reduce((sum,row)=>sum+row.stars,0))}};
 }
 export async function readAnalytics(input,ctx){await requireStaff(ctx,'finance');return collect(input?.days??7);}
 export async function exportAnalytics(input,ctx){

@@ -22,7 +22,7 @@ import {showAdminUsers} from '../lib/adminUsers.js';
 import {openAdminMiniApp} from '../lib/adminMiniApp.js';
 import {rememberUser} from '../lib/userIdentity.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
-import { account, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
+import { account, ownedGalleryWork, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -140,7 +140,7 @@ export default async function(q){
  const [op,mid,value]=String(q.data||'').split(':');
  if(op==='edit'){
   if(await state(id))return ack('Сначала заверши или отмени текущий выбор');
-  const work=(await account(id)).history.find(w=>w.mid===mid);
+  const work=await ownedGalleryWork(id,mid);
   if(!work?.fileId)return ack('Работа не найдена в твоей истории. Отправь готовый PNG заново.');
   let draft;try{draft=refinementDraft(work,q.id);}catch{return ack('Не удалось открыть работу');}
   await ack();return askDetails(id,draft,true);
@@ -244,7 +244,7 @@ export default async function(q){
    await cache.set('job:'+id+':'+mid,{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
    try{
     await cache.set(progressKey(id,mid),q.message.message_id,{ttl:86400});
-    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+definitions[s.style].name+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
+    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+(s.mode==='sticker'?'Доработка стикера':definitions[s.style].name)+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
    }catch{}
    if(!await activeJob({cache,kv},id,mid))return;
    await tasks.enqueue('generate',{id,...s});
