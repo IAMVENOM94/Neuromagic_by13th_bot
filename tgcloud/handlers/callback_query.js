@@ -244,7 +244,7 @@ export default async function(q){
    await cache.set('job:'+id+':'+mid,{stage:'Запуск обработки',updated:Date.now()},{ttl:86400});
    try{
     await cache.set(progressKey(id,mid),q.message.message_id,{ttl:86400});
-    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+definitions[s.style].name+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
+    await api.editMessageText({chat_id:id,message_id:q.message.message_id,text:'🪄 '+(s.mode==='sticker'?'Доработка стикера':definitions[s.style].name)+'\n\nЭтап: Запуск обработки\nСтатус обновляется автоматически. /status — подробности.',reply_markup:{inline_keyboard:resetRows()}});
    }catch{}
    if(!await activeJob({cache,kv},id,mid))return;
    await tasks.enqueue('generate',{id,...s});

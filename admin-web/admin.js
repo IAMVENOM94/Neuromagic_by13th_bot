@@ -1842,7 +1842,7 @@ function studioUseWork(work){
   $('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('logo');
  }else if(work.kind==='sticker'){
   $('studio-sticker-composition').value='illustration';$('studio-sticker-batch').checked=false;
-  $('studio-sticker-phrase').value=work.phrase||'';studioModeSet('sticker');
+  $('studio-sticker-phrase').value=work.phrase||'';$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('sticker');
  }else{
   $('studio-tool').value='free';studioModeSet('editor');
  }
