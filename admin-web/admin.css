@@ -53,7 +53,7 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 .version-chip{margin:0!important;min-height:28px!important;padding:4px 8px!important;width:auto!important;font-size:11px!important;background:#352d40!important;color:var(--gold)!important;border-color:#554459!important}
 .portrait-action{margin-top:auto!important;min-height:42px!important;display:flex;align-items:center;justify-content:center;padding:8px 4px!important;font-size:12px!important;line-height:1.15;white-space:nowrap}
 #member-gallery-back{width:auto;margin:0 0 8px}
-.catalog-cover{aspect-ratio:9/13;color:var(--gold);gap:10px}
+.catalog-cover{aspect-ratio:9/16;color:var(--gold);gap:10px}
 .catalog-symbol{font:400 56px Georgia,serif}
 .catalog-note{font-size:11px;padding:8px;color:#e3d8e6}
 .catalog-magic{background:radial-gradient(ellipse at 70% 20%,#456668,#15272d)}
@@ -213,3 +213,11 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #gallery-collage{width:min(94vw,640px);max-height:90vh;overflow:auto}
 #gallery-collage-canvas{display:block;width:100%;height:auto}
 #gallery-collage-canvas[hidden]{display:none}
+
+/* Portrait cover editor: no image stretches or horizontal overflow in Telegram. */
+.cover-editor-preview,#style-cover-canvas{display:block;width:min(100%,216px);aspect-ratio:9/16;margin:10px auto;border-radius:12px;background:#201b29;overflow:hidden}
+.cover-editor-preview img{display:block;width:100%;height:100%;object-fit:contain}
+.cover-editor-preview{display:flex;align-items:center;justify-content:center;text-align:center;padding:0}
+#style-cover-file{max-width:100%;width:100%;box-sizing:border-box}
+#style-cover-crop input[type=range]{width:100%;min-width:0}
+#style-cover-current[hidden],#style-cover-source[hidden],#style-cover-crop[hidden]{display:none}

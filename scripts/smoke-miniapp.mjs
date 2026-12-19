@@ -39,6 +39,8 @@ try{
    return route.fulfill({body:'',contentType:'text/javascript'});
   });
   let galleryCount=0,searchFailed=false,saved=null;
+  const covers=new Map();
+  const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
    const {action}=input;
@@ -47,6 +49,17 @@ try{
     if(mode==='denied')return {error:{parameters:{code:'ADMIN_DENIED'}}};
     return {body:{access:{role:mode,rights:roles[mode]},users:[],page:0,pages:1,userCount:0,stars:0,rubMinor:0,
      starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
+   }
+   if(endpoint==='adminInsights'){
+    if(action==='lab_state')return {body:lab};
+    if(action==='lab_style_cover_state')return {body:{coverAvailable:covers.has(input.preset)}};
+    if(action==='lab_style_cover_upload'){
+     assert.equal(input.id,'magic');assert.equal(input.confirmed,true);assert.equal(input.expectedCatalogVersion,0);
+     const bytes=Buffer.from(input.body,'base64');assert.ok(bytes.length<=192*1024);assert.equal(bytes[0],255);assert.equal(bytes[1],216);
+     covers.set(input.preset,input.body);return {body:{saved:true}};
+    }
+    if(action==='lab_style_cover_remove'){covers.delete(input.preset);return {body:{saved:true}};}
+    if(action==='lab_style_cover_preview')return {body:{available:covers.has(input.preset),mime:'image/jpeg',base64:covers.get(input.preset)}};
    }
    if(endpoint==='adminDashboard'){
     if(action==='member_profile')return {body:profile};
@@ -74,7 +87,7 @@ try{
     Serverless:{call(endpoint,input,done){window.fixtureRPC(endpoint,input).then(x=>done(x.error??null,x.body));}}}};
   });
   await page.goto(origin+(mode==='profile'?'/?view=profile&tab=works':'/'));
-  return {page,actions};
+  return {page,actions,covers};
  }
  for(const width of [360,390,430]){
   const {page,actions}=await open(width);
@@ -135,6 +148,35 @@ try{
   assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend/.test(action))));
   await page.close();
   console.log('Mini App, '+width+' px: gallery, editor, mask preview and local prompt/draft passed');
+ }
+ for(const width of [360,390,430]){
+  const {page,actions,covers}=await open(width,'owner');
+  await page.locator('[data-tab="lab"]').click();
+  await page.locator('#style-registry-list').getByRole('button',{name:'Изменить'}).click();
+  await page.locator('#style-cover-section summary').click();
+  await page.locator('#style-cover-target').selectOption('wolf');
+  await page.locator('#style-cover-file').setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await page.locator('#style-cover-canvas').waitFor();
+  assert.equal(await page.locator('#style-cover-canvas').evaluate(c=>c.width/c.height),9/16);
+  await page.locator('#style-cover-save').click();
+  await page.locator('#style-cover-current img').waitFor();
+  assert.ok(covers.has('wolf'));assert.equal(covers.has(''),false);
+  assert.deepEqual(await page.locator('#style-cover-current img').evaluate(i=>[i.naturalWidth,i.naturalHeight]),[540,960]);
+  await page.locator('#style-cover-target').selectOption('');
+  await page.locator('#style-cover-more').click();
+  await page.locator('#style-cover-select option[value="sample"]').waitFor({state:'attached'});
+  await page.locator('#style-cover-select').selectOption('sample');
+  await page.locator('#style-cover-canvas').waitFor();
+  await page.locator('#style-cover-save').click();
+  await page.locator('#style-cover-current img').waitFor();
+  assert.ok(covers.has(''));assert.ok(covers.has('wolf'));
+  await page.locator('#style-cover-remove').click();
+  await page.locator('#style-cover-status').getByText('Обложка ещё не назначена.').waitFor();
+  assert.equal(covers.has(''),false);assert.ok(covers.has('wolf'));
+  assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend/.test(action))));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.close();
+  console.log('Admin cover editor, '+width+' px: upload, crop, gallery, scopes and removal passed');
  }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);
