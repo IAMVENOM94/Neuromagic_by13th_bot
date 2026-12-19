@@ -1,5 +1,5 @@
 import {adminIds,normalizeAccount,qualityMid} from './accountModel.js';
-import {editorReferences} from './photoFlow.js';
+import {editorReferences,imageDimensions} from './photoFlow.js';
 export const ADMIN_WEB_URL='https://app9066784995.tgcloud.ai/';
 export const ADMIN_PAGE_SIZE=20;
 export function authorizedAdmin(cfg,ctx){
@@ -245,3 +245,12 @@ export function stickerPackErrorText(kind){
  return 'Нет подтверждения от Telegram. Проверь набор перед повтором.';
 }
 
+
+import {decodeBase64} from './base64.js';
+const COVER_MAX=192*1024;
+export function decodeCatalogCover(body){
+ if(typeof body!=='string'||body.length>Math.ceil(COVER_MAX/3)*4)throw Error('COVER_INVALID');
+ const bytes=decodeBase64(body),size=imageDimensions(bytes,'image/jpeg');
+ if(memberPreviewMime(bytes,COVER_MAX)!=='image/jpeg'||size?.width!==540||size?.height!==960||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)throw Error('COVER_INVALID');
+ return bytes;
+}
