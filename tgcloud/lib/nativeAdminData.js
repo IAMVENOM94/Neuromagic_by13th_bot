@@ -6,7 +6,7 @@ import {policy} from './economyModel.js';
 import {configuredUsers,userDirectoryQueries} from './adminUsersModel.js';
 import {snapshotUser,ADMIN_STARS_SQL,ADMIN_RUB_SQL} from './adminSnapshotModel.js';
 import {pauseView} from './adminOpsModel.js';
-import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberHistory,memberMenuAction,memberPreviewMime,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_ANIMATION_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
+import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE,staffRole,roleAllows,ROLE_RIGHTS,STAFF_LATEST_SQL,ACTION_AUDIT_SQL,verifiedMemberId,memberHistory,memberMenuAction,memberPreviewMime,decodeCatalogCover,MEMBER_PREVIEW_LIMIT,MEMBER_ORIGINAL_LIMIT,MEMBER_ANIMATION_LIMIT,MEMBER_PREVIEW_CHUNK,validPreviewOffset,previewChunk,validArchivePreviewUrl,PERSONAL_LIST_SQL,PERSONAL_GET_SQL,PERSONAL_CREATE_SQL,PERSONAL_UPDATE_SQL,PERSONAL_DELETE_SQL} from './nativeAdminModel.js';
 export async function readAdminDashboard(input,ctx){
  // ctx is populated and verified by Telegram, never by the client payload.
  const cfg=await kv.get('private:config',{consistent:true});
@@ -473,46 +473,82 @@ async function readOwnedPreview(id,work,category='private',owner=id,offset=0){
  finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
 
-const catalogKey=style=>'catalog:sample:v1:'+style;
+// Uploaded covers are independent of private gallery works; legacy covers remain linked
+// to their owner's live work. Preset keys are separate from the collection key.
+const catalogKey=(style,preset='')=>preset?'catalog:presets:v1:'+style:'catalog:sample:v1:'+style;
 const qualityMidSafe=mid=>typeof mid==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(mid);
-async function catalogRecord(style){
- const item=await kv.get(catalogKey(style),{consistent:true});
- if(!Number.isSafeInteger(item?.owner)||!qualityMidSafe(item?.mid))return null;
- return item;
+const coverFileId=id=>typeof id==='string'&&id.length>0&&id.length<=1024;
+function catalogTarget(style,preset,definitions,publicOnly=false){
+ if(typeof style!=='string'||style==='custom'||!Object.hasOwn(definitions,style)||(publicOnly&&!visibleStyle(style,definitions)))return false;
+ if(preset===undefined||preset==='')return true;
+ return typeof preset==='string'&&(publicOnly?visiblePresetList(style,definitions):presetList(style,definitions)).some(p=>p[0]===preset);
 }
-export async function catalogWork(style){
- const item=await catalogRecord(style);
+async function catalogRecord(style,preset=''){
+ const raw=await kv.get(catalogKey(style,preset),{consistent:true});
+ const item=preset&&raw&&Object.hasOwn(raw,preset)?raw[preset]:preset?null:raw;
+ if(!Number.isSafeInteger(item?.owner))return null;
+ if(item.kind==='upload')return coverFileId(item.fileId)?item:null;
+ return qualityMidSafe(item.mid)?item:null;
+}
+export async function catalogWork(style,preset=''){
+ const item=await catalogRecord(style,preset);
  if(!item)return null;
  const cfg=await kv.get('private:config',{consistent:true});
  if(!adminIds(cfg).includes(item.owner))return null;
+ if(item.kind==='upload')return {fileId:item.fileId,previewFileId:item.fileId,ownerId:item.owner};
  const work=await ownedGalleryWork(item.owner,item.mid);
  return work?.style===style?{...work,ownerId:item.owner}:null;
 }
 async function memberCatalog(definitions){
  definitions=definitions||await publishedStyles();
- return Promise.all(Object.keys(definitions).filter(id=>id!=='custom'&&visibleStyle(id,definitions)).map(async style=>({
-  id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,price:definitions[style].price??1,exclusive:definitions[style].exclusive===true,
-  presets:visiblePresetList(style,definitions).map(p=>({id:p[0],name:p[1]})),sampleAvailable:!!await catalogWork(style)
- })));
+ const owners=adminIds(await kv.get('private:config',{consistent:true}));
+ return Promise.all(Object.keys(definitions).filter(id=>id!=='custom'&&visibleStyle(id,definitions)).map(async style=>{
+  const [cover,presets]=await Promise.all([catalogWork(style),kv.get(catalogKey(style,'preset'),{consistent:true})]);
+  return {id:style,title:styleInfo(style,definitions).title,description:styleInfo(style,definitions).description,price:definitions[style].price??1,exclusive:definitions[style].exclusive===true,
+   presets:visiblePresetList(style,definitions).map(p=>{const r=presets&&Object.hasOwn(presets,p[0])?presets[p[0]]:null;return {id:p[0],name:p[1],sampleAvailable:r?.kind==='upload'&&owners.includes(r.owner)&&coverFileId(r.fileId)};}),sampleAvailable:!!cover};
+ }));
 }
-export async function readCatalogPreview(input,ctx){
- const {id}=await requireMember(ctx);
- if(input?.style==='custom'||!visibleStyle(input?.style,await publishedStyles()))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
- const work=await catalogWork(input.style);
+export async function readCatalogPreview(input,ctx,{adminOnly=false}={}){
+ const {id,admin}=await requireMember(ctx);
+ const preset=input?.preset??'';
+ if(adminOnly&&!admin||!catalogTarget(input?.style,preset,await publishedStyles(),!adminOnly))throw memberError('Образ недоступен.','MEMBER_ACTION_INVALID');
+ const work=await catalogWork(input.style,preset);
  return work?readOwnedPreview(id,work,'catalog',work.ownerId,input.offset??0):{available:false};
 }
 export async function manageCatalogSample(input,ctx,{returnCatalog=true}={}){
  const {id,admin}=await requireMember(ctx);
- if(!admin||input?.confirmed!==true||(input.style==='custom'||!Object.hasOwn(await publishedStyles(),input.style)))throw memberError('Действие недоступно.','MEMBER_DENIED');
- if(input.action==='member_catalog_remove'){
-  await kv.delete(catalogKey(input.style));
-  await auditAction(id,'catalog_sample_remove',input.style);
- }else if(input.action==='member_catalog_publish'){
-  const work=await ownedGalleryWork(id,input.mid);
-  if(!work||work.style!==input.style)throw memberError('Выбери свою работу в этом стиле.','MEMBER_WORK_NOT_FOUND');
-  await kv.set(catalogKey(input.style),{owner:id,mid:work.mid});
-  await auditAction(id,'catalog_sample_publish',input.style);
- }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+ const preset=input?.preset??'';
+ if(!admin||input?.confirmed!==true||!catalogTarget(input.style,preset,await publishedStyles()))throw memberError('Действие недоступно.','MEMBER_DENIED');
+ const key=catalogKey(input.style,preset),lock='lock:'+key,token=String(Date.now())+':'+Math.random();
+ if(!await cache.add(lock,token,{ttl:60}))throw memberError('Обложка обновляется.','MEMBER_PREVIEW_BUSY');
+ try{
+  const variants=preset?{...await kv.get(key,{consistent:true})}:null;
+  const save=async record=>{
+   if(!preset)return record?kv.set(key,record):kv.delete(key);
+   if(record)Object.defineProperty(variants,preset,{value:record,enumerable:true,configurable:true,writable:true});else delete variants[preset];
+   return Object.keys(variants).length?kv.set(key,variants):kv.delete(key);
+  };
+  if(input.action==='member_catalog_remove'){
+   await save(null);
+   await auditAction(id,'catalog_sample_remove',input.style+(preset?':'+preset:''));
+  }else if(input.action==='member_catalog_publish'){
+   const work=await ownedGalleryWork(id,input.mid);
+   if(preset||!work||work.style!==input.style)throw memberError('Выбери свою работу в этом стиле.','MEMBER_WORK_NOT_FOUND');
+   await save({owner:id,mid:work.mid});
+   await auditAction(id,'catalog_sample_publish',input.style+(preset?':'+preset:''));
+  }else if(input.action==='member_catalog_upload'){
+   let bytes;try{bytes=decodeCatalogCover(input.body);}catch{throw memberError('Нужен JPEG 540 × 960 до 192 КБ.','COVER_INVALID');}
+   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'cover.jpg',{type:'image/jpeg'}),disable_notification:true,caption:'Обложка каталога Нейромагии'});
+   const message=sent?.result||sent;
+   if(!coverFileId(message?.document?.file_id)||!Number.isSafeInteger(message.message_id))throw memberError('Telegram не подтвердил загрузку.','COVER_UPLOAD_UNKNOWN');
+   try{
+    // Re-check the published target before replacing the previous cover.
+    if(!catalogTarget(input.style,preset,await publishedStyles()))throw memberError('Стиль изменился.','MEMBER_DENIED');
+    await save({owner:id,kind:'upload',fileId:message.document.file_id});
+    await auditAction(id,'catalog_sample_upload',input.style+(preset?':'+preset:''));
+   }finally{try{await api.deleteMessage({chat_id:id,message_id:message.message_id});}catch{}}
+  }else throw memberError('Неизвестное действие.','MEMBER_ACTION_INVALID');
+ }finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
  return returnCatalog?{catalog:await memberCatalog()}:{saved:true};
 }
 
