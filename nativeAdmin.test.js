@@ -67,7 +67,7 @@ test('gallery versions link only exact own source file and old works remain comp
 });
 test('gallery previews use owner-scoped bounded reads, never public Telegram URLs',()=>{
  const data=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8');
- const code=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('import {studioSessionId'));
+ const code=data.slice(data.indexOf('export async function readMemberPreview'),data.indexOf('export async function manageCatalogSample'));
  assert.match(code,/const \{id\}=await requireMember\(ctx\)/);
  assert.match(code,/ownedGalleryWork\(id,input.mid/);
  assert.match(code,/total>limit/);assert.match(code,/telegramOriginalChunk\(work\.fileId,offset\)/);
