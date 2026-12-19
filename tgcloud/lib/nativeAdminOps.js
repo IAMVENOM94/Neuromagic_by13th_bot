@@ -2,7 +2,7 @@ import {METRIC_VARIANT_GROUP} from './generationMetricsModel.js';
 import {styleInfo} from './uiModel.js';
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
 import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
-import {requireStaff,auditAction,manageCatalogSample,catalogWork} from './nativeAdminData.js';
+import {requireStaff,auditAction,manageCatalogSample,catalogWork,readCatalogPreview} from './nativeAdminData.js';
 import {autoReviewAdminView,saveAutoReviewSettings} from './generationMetrics.js';
 import {AUTO_COMP_STATS_SQL,AUTO_COMP_RECENT_SQL} from './walletSql.js';
 import {setStudioPauseFromWeb,studioSettingsView,saveStudioSettings,makeSettingsBackup,listSettingsBackups,getSettingsBackup,applySettingsBackup,readStyleRegistry,saveStyleRegistry} from './economy.js';
@@ -128,14 +128,15 @@ export async function adminLab(input,ctx){
   const now=Date.now(),rows=await db.all(METRIC_VARIANT_GROUP,{':since':now-days*86400000,':until':now});
   return {days,rows};
  }
- if(action==='lab_style_cover_state'){
-  const definitions=styleDefinitions(await readStyleRegistry());
-  if(input.id==='custom'||!Object.hasOwn(definitions,input.id))throw labError('LAB_INVALID');
-  return {coverAvailable:!!await catalogWork(input.id)};
- }
- if(action==='lab_style_cover'||action==='lab_style_cover_remove'){
-  await manageCatalogSample({action:action==='lab_style_cover'?'member_catalog_publish':'member_catalog_remove',style:input.id,mid:input.mid,confirmed:input.confirmed},ctx,{returnCatalog:false});
-  return labState(id);
+ if(['lab_style_cover_state','lab_style_cover_preview','lab_style_cover','lab_style_cover_remove','lab_style_cover_upload'].includes(action)){
+  const registry=await readStyleRegistry(),definitions=styleDefinitions(registry),preset=input.preset??'';
+  if(typeof input.id!=='string'||input.id==='custom'||!Object.hasOwn(definitions,input.id)||(preset!==''&&!presetList(input.id,definitions).some(p=>p[0]===preset)))throw labError('LAB_INVALID');
+  if(action==='lab_style_cover_state')return {coverAvailable:!!await catalogWork(input.id,preset)};
+  if(action==='lab_style_cover_preview')return readCatalogPreview({style:input.id,preset,offset:input.offset},ctx,{adminOnly:true});
+  if((action==='lab_style_cover_upload'||input.expectedCatalogVersion!==undefined)&&input.expectedCatalogVersion!==registry.version)throw labError('STYLE_STALE','Каталог изменился. Обнови лабораторию.');
+  const operation={lab_style_cover:'member_catalog_publish',lab_style_cover_remove:'member_catalog_remove',lab_style_cover_upload:'member_catalog_upload'}[action];
+  await manageCatalogSample({action:operation,style:input.id,preset,mid:input.mid,body:input.body,confirmed:input.confirmed},ctx,{returnCatalog:false});
+  return input.coverOnly===true?{saved:true}:labState(id);
  }
  if(['lab_style_save','lab_style_publish','lab_style_discard'].includes(action)){
   try{await saveStyleRegistry(id,input);await auditAction(id,action,input.id);return labState(id);}
