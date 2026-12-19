@@ -1438,7 +1438,7 @@ function studioModeSet(mode){
  for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
  for(const name of ['ready','editor','personal','sticker','logo'])$('studio-'+name).hidden=name!==mode;
  $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
- $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: кот в космосе, дерзкая надпись или эмоция.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
+ $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: персонаж держит фразу в руке, буквы объёмные, красная обводка.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
 }
 function studioChooseCatalog(id,preset){
  if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
@@ -1481,7 +1481,7 @@ function studioClearSource(){
 }
 function studioUseWork(work){
  if(memberBusy)return;
- studioClearSource();studioWork=work;if(work.kind==='logo'){$('studio-logo-count').value='1';$('studio-logo-name').value=work.brand||'';$('studio-logo-action').value='edit';$('studio-logo-edit-scope').value='text';$('studio-logo-edit-name').value='';$('studio-logo-edit-bg').value='preserve';$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('logo');}else studioModeSet('custom');studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ studioClearSource();studioWork=work;if(work.kind==='logo'){$('studio-logo-count').value='1';$('studio-logo-name').value=work.brand||'';$('studio-logo-action').value='edit';$('studio-logo-edit-scope').value='text';$('studio-logo-edit-name').value='';$('studio-logo-edit-bg').value='preserve';$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('logo');}else if(work.kind==='sticker'){$('studio-sticker-composition').value='illustration';$('studio-sticker-batch').checked=false;$('studio-sticker-phrase').value=work.phrase||'';$('studio-prompt').value='';$('studio-extras').replaceChildren();$('studio-prompt-count').textContent='0 / 500';studioModeSet('sticker');}else studioModeSet('custom');studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
  studioStatus('Выбрана готовая работа. Опиши, что нужно доработать.');
 }
 function studioDetails(){

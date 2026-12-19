@@ -37,7 +37,7 @@ test('custom request never applies an author style or intensity defaults; identi
  assert.match(buildPrompt('magic','','wolf','high'),/Spectacular full transformation/);
 });
 
-import {refinementDraft,RETOUCH_BRIEF} from './tgcloud/lib/photoFlow.js';
+import {refinementDraft,RETOUCH_BRIEF,stickerRefinementPrompt} from './tgcloud/lib/photoFlow.js';
 test('retouch uses custom edit, explicit confirmation and original photo; refinement uses delivered PNG',()=>{
  const d=selectPhotoMode(newPhotoDraft(file),'retouch');
  assert.equal(d.step,'confirm');assert.equal(d.style,'custom');assert.deepEqual(d.details,[RETOUCH_BRIEF]);
@@ -284,4 +284,20 @@ test('editor keeps batch input and does not inject templates into ordinary free-
  const batch=batchDraft('batch_abc123',[{mid:'1',fileId:'a',mime:'image/jpeg'},{mid:'2',fileId:'b',mime:'image/jpeg'}]);const editor=selectEditorTool(selectPhotoMode(batch,'editor'),'remove');assert.deepEqual(editor.batchItems,batch.batchItems);
  const text='Удали фонарь из правой руки';assert.equal(buildRefinementPrompt([text]),text);assert.doesNotMatch(buildPrompt('custom',[text]),/EXPLICITLY SELECTED PHOTO EDITING TOOL/);
  const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');assert.match(worker,/if\(s.mode==='editor'\)prompt=scopedEditorPrompt\(s,prompt\)/);assert.match(worker,/await submitBackground\(/);
+});
+
+test('delivered sticker refinement keeps sticker mode instead of portrait custom mode',()=>{
+ const d=refinementDraft({kind:'sticker',mid:'sticker1',fileId:'original-sticker-png',phrase:'Идите во флудилку'},'123');
+ assert.equal(d.mode,'sticker');assert.equal(d.refinement,true);assert.equal(d.style,'custom');assert.equal(d.fileId,'original-sticker-png');assert.equal(d.mime,'image/png');assert.equal(d.step,'details');
+ assert.equal(d.sticker.phrase,'Идите во флудилку');assert.ok(acceptsFreeformDetails(d));
+ d.details=addDetail(d.details,'Текст в руке');
+ const p=stickerRefinementPrompt(d.sticker,d.details);
+ assert.match(p,/EDIT THE PROVIDED FINISHED STICKER/);
+ assert.match(p,/Текст в руке/);assert.match(p,/Идите во флудилку/);
+ assert.match(p,/True PNG alpha transparency/);assert.match(p,/Never add a photographic background/);
+ const payload=makePayload({imageModel:'gpt-image-test',size:'1024x1024',prompt:p,mime:d.mime,base64:'AQID',background:'transparent'});
+ assert.equal(payload.tools[0].action,'edit');assert.equal(payload.tools[0].size,'1024x1024');assert.equal(payload.tools[0].background,'transparent');
+ assert.equal(refinementDraft({fileId:'photo'},'123').mode,'custom');
+ const worker=readSource(new URL('./tgcloud/tasks/generate.js',import.meta.url),'utf8');
+ assert.match(worker,/refinement&&!textOnly\?stickerRefinementPrompt/);
 });

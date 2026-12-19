@@ -1,4 +1,4 @@
-import {scopedEditorPrompt,stickerPrompt,logoPrompt} from '../lib/photoFlow.js';
+import {scopedEditorPrompt,stickerPrompt,stickerRefinementPrompt,logoPrompt} from '../lib/photoFlow.js';
 import {generationCost} from '../lib/accountModel.js';
 import { api, fetch, kv, cache, db, FormData, InputFile } from 'sdk';
 import {runLabWorker} from '../lib/nativeAdminOps.js';
@@ -40,7 +40,7 @@ export default async function(s){
   stage='INPUT';if(!textOnly&&(!bytes||!Number.isSafeInteger(bytes.length)||bytes.length<1||bytes.length>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(s.mime)))return preflightFail('INVALID_INPUT');
   stage='PROMPT';const settings=await studioSettings(),definitions=withStyleSnapshot(styles,s.style,s.styleSpec),imageModel=effectiveImageModel(settings,cfg.model),refinement=isRefinement(s);let prompt=refinement?buildRefinementPrompt(s.details):buildPrompt(s.style,s.details,s.preset,s.intensity,settings.styleExtras[s.style],definitions);
   if(s.mode==='editor')prompt=scopedEditorPrompt(s,prompt);
-  if(s.mode==='sticker')prompt=stickerPrompt(s.sticker,s.details,!textOnly);
+  if(s.mode==='sticker')prompt=refinement&&!textOnly?stickerRefinementPrompt(s.sticker,s.details):stickerPrompt(s.sticker,s.details,!textOnly);
   if(s.mode==='logo')prompt=logoPrompt(s.logo,s.details,!textOnly);
   providerKey=cfg.openaiKey;
   if(!textOnly&&useVisionFile(bytes.length)){
