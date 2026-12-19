@@ -498,10 +498,7 @@ function openStyleEditor(id){
  $('style-name').value=row?.name||'';$('style-description').value=row?.description||'';$('style-prompt').value=row?.prompt||'';
  $('style-hidden').checked=row?.hidden===true;$('style-order').value=row?.order??1000;$('style-price').value=row?.price??1;$('style-exclusive').checked=row?.exclusive===true;
  styleVariants=(row?.variants||[{id:'auto',name:'✨ На усмотрение ИИ',prompt:'Follow the published style and user creative direction. Choose a coherent visual concept.',hidden:false}]).map(v=>({...v}));styleVariantsDirty=false;renderVariants();
- $('style-cover-section').hidden=!row?.published;$('style-cover-status').textContent='Статус обложки не проверен.';
- const pick=$('style-cover-select');pick.replaceChildren();for(const w of row?.coverChoices||[]){const o=el('option',new Date(w.at).toLocaleString('ru-RU')+' · '+w.mid);o.value=w.mid;pick.append(o);}
- $('style-cover-save').disabled=!row?.coverChoices?.length;$('style-cover-remove').disabled=!row?.published;
- if(row?.published&&$('style-cover-section').open)loadStyleCover();
+ setupStyleCovers(row);
  for(const key of ['style-test','style-publish','style-discard'])$(key).disabled=!row?.hasDraft;
 }
 function styleMutation(action,fields){
@@ -527,14 +524,101 @@ $('style-test').onclick=()=>{
  if(!labData?.collection?.some(x=>x.id===styleEditId&&x.hasDraft))return;
  $('lab-style').value=styleEditId;labStyleChanged();$('lab-catalog-draft').checked=true;$('lab-compare-style').checked=true;labPresetChanged();$('lab-style').scrollIntoView({block:'center',behavior:'smooth'});$('style-status').textContent='Выбран сохранённый черновик. Создай предпросмотр A/B.';
 };
-$('style-cover-save').onclick=()=>confirmStyle('Назначить эту фотографию публичной обложкой? Подтверди право показа и согласие изображённого человека.',()=>styleMutation('lab_style_cover',{mid:$('style-cover-select').value,confirmed:true}));
-$('style-cover-remove').onclick=()=>confirmStyle('Убрать опубликованную обложку?',()=>styleMutation('lab_style_cover_remove',{confirmed:true}));
+// Cover uploads are cheap local crops, not generation jobs.
+let coverSequence=0,coverSourceSequence=0,coverGallerySequence=0,coverImage=null,coverCursor=null,coverBusy=false;
+function coverContext(){return {id:styleEditId,preset:$('style-cover-target').value,version:styleEditVersion};}
+function sameCover(c){return !!data&&!!labData&&c.id===styleEditId&&c.preset===$('style-cover-target').value&&c.version===styleEditVersion&&!$('style-cover-section').hidden;}
+function resetCoverSource(){
+ coverSourceSequence++;coverImage=null;$('style-cover-file').value='';$('style-cover-source').replaceChildren();$('style-cover-crop').hidden=true;$('style-cover-save').disabled=true;
+ $('style-cover-x').value='50';$('style-cover-y').value='50';
+}
+function setupStyleCovers(row){
+ coverSequence++;coverGallerySequence++;resetCoverSource();
+ $('style-cover-section').hidden=!row?.published;
+ const target=$('style-cover-target');target.replaceChildren();const all=el('option','Общая обложка коллекции');all.value='';target.append(all);
+ const published=labData?.styles?.find(x=>x.id===row?.id)?.publishedPresets||[];
+ for(const v of published){const o=el('option',v.name);o.value=v.id;target.append(o);}
+ const pick=$('style-cover-select'),empty=el('option','Не выбрана');empty.value='';pick.replaceChildren(empty);
+ for(const w of row?.coverChoices||[]){const o=el('option',new Date(w.at).toLocaleString('ru-RU')+' · '+w.mid);o.value=w.mid;pick.append(o);}
+ coverCursor=null;$('style-cover-more').disabled=false;$('style-cover-more').textContent='Загрузить работы';
+ $('style-cover-current').hidden=true;$('style-cover-current').replaceChildren();$('style-cover-remove').disabled=true;
+ $('style-cover-status').textContent='Статус обложки не проверен.';
+ if(row?.published&&$('style-cover-section').open)loadStyleCover();
+}
 function loadStyleCover(){
- const id=styleEditId;if(!id||$('style-cover-section').hidden||labBusy)return;
+ const c=coverContext(),seq=++coverSequence,box=$('style-cover-current');
+ if(!c.id||$('style-cover-section').hidden)return;
+ const valid=()=>seq===coverSequence&&sameCover(c);
+ box.hidden=true;box.replaceChildren();$('style-cover-remove').disabled=true;
  $('style-cover-status').textContent='Проверяем обложку…';
- rpc('adminInsights',{action:'lab_style_cover_state',id},(e,x)=>{if(id!==styleEditId)return;$('style-cover-status').textContent=e||!x?'Не удалось проверить обложку.':x.coverAvailable?'Обложка опубликована.':'Обложка ещё не назначена.';});
+ rpc('adminInsights',{action:'lab_style_cover_state',id:c.id,preset:c.preset},(e,x)=>{
+  if(!valid())return;
+  $('style-cover-status').textContent=e||!x?'Не удалось проверить обложку.':x.coverAvailable?'Обложка опубликована.':'Обложка ещё не назначена.';
+  if(x?.coverAvailable){box.hidden=false;$('style-cover-remove').disabled=coverBusy;loadPrivatePreview({action:'lab_style_cover_preview',id:c.id,preset:c.preset},box,valid,()=>{},false,960,'adminInsights');}
+ });
 }
 $('style-cover-section').ontoggle=()=>{if($('style-cover-section').open)loadStyleCover();};
+$('style-cover-target').onchange=()=>{coverGallerySequence++;resetCoverSource();$('style-cover-select').value='';$('style-cover-more').disabled=false;loadStyleCover();};
+$('style-cover-more').onclick=()=>{
+ if(coverBusy||!labData)return;
+ const seq=++coverGallerySequence,c=coverContext(),button=$('style-cover-more');button.disabled=true;button.textContent='Загрузка…';
+ rpc('adminDashboard',{action:'member_gallery',cursor:coverCursor},(e,x)=>{
+  if(seq!==coverGallerySequence||!sameCover(c))return;
+  if(e||!Array.isArray(x?.items)){button.disabled=false;button.textContent='Повторить загрузку';return;}
+  const pick=$('style-cover-select');
+  for(const w of x.items){if(w.kind==='sticker_animation'||Array.from(pick.options).some(o=>o.value===w.mid))continue;const o=el('option',(w.title||'Работа')+' · '+new Date(w.at).toLocaleDateString('ru-RU'));o.value=w.mid;pick.append(o);}
+  coverCursor=x.cursor||null;button.disabled=!coverCursor;button.textContent=coverCursor?'Ещё работы':'Все работы загружены';
+ });
+};
+function paintCover(){
+ if(!coverImage)return;
+ const canvas=$('style-cover-canvas'),ctx=canvas.getContext('2d',{alpha:false}),w=coverImage.naturalWidth,h=coverImage.naturalHeight;
+ const scale=Math.max(canvas.width/w,canvas.height/h),sw=canvas.width/scale,sh=canvas.height/scale;
+ ctx.fillStyle='#201b29';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.drawImage(coverImage,(w-sw)*Number($('style-cover-x').value)/100,(h-sh)*Number($('style-cover-y').value)/100,sw,sh,0,0,canvas.width,canvas.height);
+ $('style-cover-x').disabled=w-sw<1;$('style-cover-y').disabled=h-sh<1;
+}
+function acceptCoverImage(img,valid){
+ if(!valid())return;
+ if(!img?.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>40000000){$('style-cover-status').textContent='Изображение повреждено или превышает 40 Мп.';return;}
+ coverImage=img;try{paintCover();$('style-cover-crop').hidden=false;$('style-cover-save').disabled=coverBusy;$('style-cover-status').textContent='Кадрируй и подтверди публикацию.';}catch{$('style-cover-status').textContent='Не удалось подготовить изображение.';}
+}
+$('style-cover-x').oninput=$('style-cover-y').oninput=paintCover;
+$('style-cover-file').onchange=()=>{
+ const file=$('style-cover-file').files?.[0],c=coverContext();resetCoverSource();$('style-cover-select').value='';
+ if(!file)return;
+ if(file.size>20*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type)){$('style-cover-status').textContent='Выбери JPG, PNG или WebP до 20 МБ.';return;}
+ const seq=coverSourceSequence,valid=()=>seq===coverSourceSequence&&sameCover(c),img=new Image(),url=URL.createObjectURL(file);
+ $('style-cover-status').textContent='Подготавливаем фото…';
+ img.onload=()=>{try{acceptCoverImage(img,valid);}finally{URL.revokeObjectURL(url);}};
+ img.onerror=()=>{URL.revokeObjectURL(url);if(valid())$('style-cover-status').textContent='Не удалось открыть фото.';};img.src=url;
+};
+$('style-cover-select').onchange=()=>{
+ const mid=$('style-cover-select').value,c=coverContext();resetCoverSource();if(!mid)return;
+ const seq=coverSourceSequence,valid=()=>seq===coverSourceSequence&&sameCover(c),target=$('style-cover-source');
+ $('style-cover-status').textContent='Загружаем работу…';
+ loadPrivatePreview({action:'member_preview',mid},target,valid,()=>{
+  if(!valid())return;const img=target.querySelector('img');if(img)acceptCoverImage(img,valid);else $('style-cover-status').textContent='Работа недоступна. Выбери другое фото.';
+ },true);
+};
+function coverMutation(action,c,fields={}){
+ if(coverBusy||labBusy||!sameCover(c))return;
+ coverBusy=true;$('style-cover-save').disabled=true;$('style-cover-remove').disabled=true;
+ $('style-cover-status').textContent='Сохраняем обложку…';
+ rpc('adminInsights',{action,id:c.id,preset:c.preset,expectedCatalogVersion:c.version,confirmed:true,coverOnly:true,...fields},(e,x)=>{
+  coverBusy=false;if(!sameCover(c))return;
+  if(e||!x){$('style-cover-status').textContent='Сохранение не подтверждено. Проверь текущую обложку перед повтором.';$('style-cover-save').disabled=!coverImage;loadStyleCover();return;}
+  resetCoverSource();$('style-cover-select').value='';loadStyleCover();
+ });
+}
+$('style-cover-save').onclick=()=>{
+ if(!coverImage||coverBusy||labBusy)return;
+ const c=coverContext(),seq=coverSourceSequence,canvas=$('style-cover-canvas');let body='';
+ try{for(const quality of [.9,.82,.72,.6,.48,.36]){const value=canvas.toDataURL('image/jpeg',quality);if(!value.startsWith('data:image/jpeg;base64,'))throw Error('JPEG');body=value.split(',')[1];if(body.length<=192*1024/3*4)break;}}catch{body='';}
+ if(!body||body.length>192*1024/3*4){$('style-cover-status').textContent='Не удалось сжать обложку. Попробуй другое фото.';return;}
+ confirmStyle('Опубликовать обложку для всех пользователей? Подтверди право показа и согласие изображённого человека.',()=>{if(seq===coverSourceSequence)coverMutation('lab_style_cover_upload',c,{body});});
+};
+$('style-cover-remove').onclick=()=>{const c=coverContext();confirmStyle('Убрать опубликованную обложку?',()=>coverMutation('lab_style_cover_remove',c));};
 function loadStyleStats(){
  const days=Number($('style-stats-days').value);$('style-stats-list').replaceChildren(el('p','Загрузка статистики…','detail'));
  labRequest('lab_style_stats',{days},x=>{
@@ -1004,7 +1088,7 @@ function resetMemberGallery(){
 // A thumbnail is loaded first; legacy PNGs may arrive in bounded chunks.
 const PREVIEW_TYPES=['image/png','image/jpeg','image/webp','image/gif'];
 const PREVIEW_MAX_BYTES=10*1024*1024,PREVIEW_ANIMATION_BYTES=20*1024*1024,PREVIEW_CHUNK_BYTES=192*1024;
-function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false,previewSize=768){
+function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false,previewSize=768,endpoint='adminDashboard'){
  let offset=0,total=null,mime=null,parts=[],finished=false,busyRetries=0;
  const limit=input.animation===true?PREVIEW_ANIMATION_BYTES:PREVIEW_MAX_BYTES;
  const finish=()=>{if(finished)return;finished=true;parts=[];done();};
@@ -1013,7 +1097,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
   const reason=target.dataset.previewError;
   const message=reason==='PREVIEW_TOO_LARGE'?'Файл превышает лимит предпросмотра. Получи его в чате.':reason==='PREVIEW_FORMAT'?'Не поддерживается формат предпросмотра.':reason==='TIMEOUT'?'Загрузка прервана. Попробуй ещё раз.':'Превью недоступно';
   const label=el('span',message,'detail'),retry=el('button','Повторить','preview-retry');
-  retry.type='button';retry.onclick=()=>loadPrivatePreview(input,target,isCurrent,()=>{},keepDecoded,previewSize);
+  retry.type='button';retry.onclick=()=>loadPrivatePreview(input,target,isCurrent,()=>{},keepDecoded,previewSize,endpoint);
   target.replaceChildren(label,retry);finish();
  }
  // Convert the assembled file to a stable data URL before decoding whenever
@@ -1048,7 +1132,7 @@ function loadPrivatePreview(input,target,isCurrent,done=()=>{},keepDecoded=false
  }
  function request(){
   if(!isCurrent()){finish();return;}
-  rpc('adminDashboard',{...input,offset},(e,x)=>{
+  rpc(endpoint,{...input,offset},(e,x)=>{
    if(!isCurrent()){finish();return;}
    if((e?.parameters?.code==='MEMBER_PREVIEW_BUSY'||e?.type==='TIMEOUT')&&busyRetries++<4){setTimeout(request,1500);return;}
    busyRetries=0;
@@ -1499,13 +1583,21 @@ function renderStyleCatalog(){
  const queue=[];
  for(const style of memberData.catalog||[]){
   const card=el('article','','catalog-card user'),cover=el('div','','catalog-cover catalog-'+style.id);
-  cover.append(el('span',catalogIcons[style.id]||'✦','catalog-symbol'),el('small',style.sampleAvailable?'Пример загружается…':'Пример ещё не опубликован','catalog-note'));
-  if(style.sampleAvailable)queue.push({style:style.id,cover});
+  let imageSeq=0;
+  function showCatalogCover(preset,enqueue=false){
+   const imageVersion=++imageSeq,variant=style.presets.find(p=>p.id===preset),target=variant?.sampleAvailable===true?preset:'',available=!!target||style.sampleAvailable;
+   cover.replaceChildren(el('span',catalogIcons[style.id]||'✦','catalog-symbol'),el('small',available?'Пример загружается…':'Пример ещё не опубликован','catalog-note'));
+   if(!available)return;
+   const valid=()=>seq===catalogSeq&&imageVersion===imageSeq&&cover.isConnected;
+   const input={action:'member_catalog_preview',style:style.id,...(target?{preset:target}:{})};
+   if(enqueue)queue.push({input,cover,valid});else loadPrivatePreview(input,cover,valid);
+  }
   const body=el('div','','catalog-body');
   body.append(el('h3',style.title),el('p',style.description,'detail'),el('p',(style.exclusive?'Эксклюзив · ':'')+(style.price??1)+' кр. за фото'+(style.exclusive?' · общий кошелёк':''),'catalog-price'));
   const select=el('select','');select.setAttribute('aria-label','Выбери образ: '+style.title);
   for(const p of style.presets){const opt=el('option',p.name);opt.value=p.id;select.append(opt);}
   if(style.presets.some(p=>p.id==='auto'))select.value='auto';
+  showCatalogCover(select.value,true);select.onchange=()=>showCatalogCover(select.value);
   const choose=el('button','Выбрать образ');choose.type='button';choose.onclick=()=>studioChooseCatalog(style.id,select.value);
   body.append(select,choose);
   if(memberData.catalogOwner){
@@ -1525,7 +1617,7 @@ function renderStyleCatalog(){
  function next(){
   if(seq!==catalogSeq||!queue.length)return;
   const item=queue.shift();
-  loadPrivatePreview({action:'member_catalog_preview',style:item.style},item.cover,()=>seq===catalogSeq&&item.cover.isConnected,next);
+  loadPrivatePreview(item.input,item.cover,item.valid,next);
  }
  next();memberButtons(memberBusy);
 }
