@@ -3107,7 +3107,7 @@ function heliModeOptions(){
 }
 function heliRender(s){
  const catalogChanged=heliState?.catalogAt!==s.catalogAt;heliState=s;renderHeliCatalog();shortsRender();if(catalogChanged&&!shortsDirty&&shortsDraft)shortsTimeline();const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
- $('heli-video-connection').textContent=s.connected?'Heli подключён'+(s.transport==='bridge'?' через n8n':'')+' · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
+ $('heli-video-connection').textContent=s.connected?'Heli подключён'+(s.transport==='bridge'?' через n8n (v'+(s.bridgeProtocol??1)+')':'')+' · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
  $('heli-video-source').textContent=s.source?'Исходник принят · сообщение '+s.source.messageId+' · '+new Date(s.source.at).toLocaleTimeString('ru-RU'):'Фото не выбрано или срок 1 час истёк.';
  heliModeOptions();
  heliOptions($('video-job-select'),allVideoJobs().length?allVideoJobs().map(x=>[x.requestId,(((s.models||[]).find(m=>m.id===x.model)||(s.audioModels||[]).find(m=>m.id===x.model))?.name||(x.mediaType==='render'?'Монтаж FFmpeg':x.model))+' · '+(heliLabels[x.status]||x.status)]):[['','Задач пока нет']],j?.requestId??'');
@@ -3322,7 +3322,7 @@ $('render-start').onclick=()=>{if($('render-start').disabled)return;const payloa
 
 function renderHeliCatalog(){
  const all=heliState?.models??[],live=!!heliState?.catalogAt,total=all.filter(m=>m.available).length,filter=$('heli-catalog-filter').value,q=$('heli-catalog-search').value.trim().toLowerCase();
- $('heli-catalog-summary').textContent=live?'Моделей в реестре '+all.length+' · готовы к тесту '+total+' · требуют проверки '+(all.length-total):'Подключи прямой ключ Heli и обнови официальный каталог.';
+ $('heli-catalog-summary').textContent=live?'Моделей в реестре '+all.length+' · готовы к тесту '+total+' · требуют проверки '+(all.length-total):'Подключи Heli или шлюз n8n и обнови официальный каталог.';
  const rows=all.filter(m=>(!q||[m.name,m.id,m.provider,m.category].some(x=>String(x??'').toLowerCase().includes(q)))&&(filter==='ready'?m.available:filter==='blocked'?!m.available:filter?((m.inputKind||'image')===filter):true));
  const pageCount=Math.max(1,Math.ceil(rows.length/24));heliCatalogPage=Math.min(heliCatalogPage,pageCount-1);
  const area=$('heli-catalog-list');area.replaceChildren();
