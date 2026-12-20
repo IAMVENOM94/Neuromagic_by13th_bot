@@ -242,3 +242,7 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #api-cost-list button{min-height:40px}
 #api-cost-rows{font-family:monospace}
 @media(min-width:640px){.studio-tool-group .studio-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+[data-panel="video"] #heli-video-preview{display:block;width:auto;max-width:100%;max-height:230px;border-radius:12px;margin:12px auto;object-fit:contain}
+[data-panel="video"] #heli-video-preview[hidden]{display:none}
+[data-panel="video"] #heli-video-job{white-space:pre-line;overflow-wrap:anywhere}

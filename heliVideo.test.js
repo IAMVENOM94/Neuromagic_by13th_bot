@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {videoSpec,providerJob,HELI_MODELS,publicVideo} from './tgcloud/lib/heliVideoModel.js';
+const key='sk-heli-fixture-12345678',owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
+const spec={model,duration:5,aspect:'9:16',resolution:'',audio:false,prompt:'Slow camera',confirmed:true,requestId,sourceMessage:20};
+test('video model allowlist and explicit confirmation',()=>{
+ assert.equal(videoSpec(spec,[model]).model,model);
+ assert.throws(()=>videoSpec({...spec,confirmed:false},[model]));
+ assert.throws(()=>videoSpec({...spec,duration:30},[model]));
+ assert.throws(()=>videoSpec({...spec,audio:true},[model]));
+ assert.throws(()=>videoSpec(spec,[]));
+ assert.equal(providerJob({id:'video_ok',status:'completed',cost_rub:'12.5'}).cost,12.5);
+ assert.throws(()=>providerJob({id:'https://evil',status:'completed'}));
+ assert.equal(publicVideo({requestId,model,status:'queued',key,source:{fileId:'secret'},spec}).key,undefined);
+});
+const mapStore=()=>{const m=new Map();return {get:async k=>structuredClone(m.get(k)),set:async(k,v)=>m.set(k,structuredClone(v)),delete:async k=>m.delete(k),add:async(k,v)=>{if(m.has(k))return false;m.set(k,v);return true;}};};
+const fixture=()=>({kv:mapStore(),cache:mapStore(),jobs:[],sent:[],calls:[],postMode:'ok',pause:false});
+let f;
+export const kv={get:(...x)=>f.kv.get(...x),set:(...x)=>f.kv.set(...x),delete:(...x)=>f.kv.delete(...x)};
+export const cache={get:(...x)=>f.cache.get(...x),add:(...x)=>f.cache.add(...x),delete:(...x)=>f.cache.delete(...x)};
+export const tasks={enqueue:async(name,input,options)=>f.jobs.push({name,input,options})};
+export class InputFile{constructor(bytes,name,options){Object.assign(this,{bytes,name,options});}}
+export class FormData{append(){}}
+export class EndpointError extends Error{constructor(message,parameters){super(message);this.parameters=parameters;}}
+const jpeg=new Uint8Array([255,216,255,1,2,3,4,5,6,7,8,9]);
+export const api={getFileContent:async()=>jpeg,sendDocument:async input=>{f.sent.push(input);return {message_id:42,document:{file_id:'fixture-file'}};}};
+export const authorizedAdmin=(cfg,ctx)=>cfg?.allowedIds.includes(ctx?.initData?.user?.id)&&ctx.initData.user.is_bot!==true;
+export const memberPreviewMime=b=>b?.[0]===255?'image/jpeg':null;
+export const imageDimensions=()=>({width:540,height:960});
+export const economyPolicy=async()=>({paused:f.pause,cap:100});
+export async function fetch(url,options){
+ const path=new URL(url).pathname;assert.equal(new URL(url).origin,'https://getheli.ru');assert.equal(options.headers.Authorization,'Bearer '+key);
+ f.calls.push({path,method:options.method??'GET',body:options.body});
+ const ok=data=>({ok:true,status:200,json:async()=>data});
+ if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
+ if(path==='/v1/models')return ok({data:HELI_MODELS});
+ if(path==='/v1/files')return ok({id:'file_fixture'});
+ if(path==='/v1/videos'){
+  if(f.postMode==='unknown')throw Error('network');
+  if(f.postMode==='reject')return {ok:false,status:402};
+  return ok({id:'video_fixture',status:'queued'});
+ }
+ if(path.endsWith('/content'))return {ok:true,body:[new Uint8Array([0,0,0,20,102,116,121,112,0,0,0,0])]};
+ if(path.endsWith('/cancel'))return ok({id:'video_fixture',status:'cancelled'});
+ if(path==='/v1/videos/video_fixture')return ok({id:'video_fixture',model,status:'completed',cost_rub:50});
+ throw Error('unexpected path '+path);
+}
+test('owner-only integration; source, key check, exactly one paid submission, poll and MP4',async()=>{
+ const hook=registerHooks({resolve(s,c,next){
+  if(c.parentURL?.endsWith('/heliVideo.js')&&['sdk','./nativeAdminModel.js','./photoFlow.js','./economy.js'].includes(s))return {url:import.meta.url,shortCircuit:true};
+  return next(s,c);
+ }});
+ try{
+  const {videoAdmin,runHeliVideo}=await import('./tgcloud/lib/heliVideo.js');
+  const ctx=id=>({initData:{user:{id}}});
+  const setup=async()=>{
+   f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
+   await assert.rejects(videoAdmin({action:'video_connect',key,confirmed:true},ctx(99)),e=>e.parameters.code==='ADMIN_DENIED');
+   assert.equal(f.calls.length,0);
+   const s=await videoAdmin({action:'video_connect',key,confirmed:true},ctx(owner));assert.equal(s.connected,true);assert.equal(s.balance,1000);assert.ok(!JSON.stringify(s).includes(key));
+  };
+  await setup();
+  const start=()=>videoAdmin({action:'video_start',...spec},ctx(owner));
+  let s=await start();assert.equal(s.job.status,'local_queued');
+  await start();assert.equal(f.jobs.length,1);
+  await runHeliVideo({id:owner,requestId});
+  assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
+  assert.equal(JSON.parse(f.calls.find(x=>x.path==='/v1/videos').body).image_url,'file_fixture');
+  await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+  s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.status,'completed');assert.equal(s.job.cost,50);assert.equal(s.job.delivery,'sent');assert.equal(f.sent.length,1);
+  assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
+  await setup();f.postMode='unknown';await start();await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+  s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.status,'unknown');assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
+  await assert.rejects(videoAdmin({action:'video_start',...spec,requestId:'b'.repeat(32)},ctx(owner)),e=>e.parameters.code==='VIDEO_ACTIVE');
+  await videoAdmin({action:'video_recover',requestId,providerId:'video_fixture',confirmed:true},ctx(owner));
+  await runHeliVideo({id:owner,requestId});s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.delivery,'sent');
+  await setup();f.pause=true;await assert.rejects(start(),e=>e.parameters.code==='VIDEO_PAUSED');
+  await setup();f.postMode='reject';await start();await runHeliVideo({id:owner,requestId});s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.status,'failed');assert.equal(s.job.code,'HELI_HTTP_402');
+ }finally{hook.deregister();}
+});

@@ -13,7 +13,7 @@ const server=createServer(async (req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 const roles={
- owner:['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework'],
+ owner:['overview','members','finance','marketing','technical','settings','lab','video','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework'],
  support:['quality','technical','casework']
 };
 let browser;
@@ -42,6 +42,7 @@ try{
   const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
+  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',job:null,paused:false};
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
    const {action}=input;
    actions.push(action??endpoint);
@@ -49,6 +50,12 @@ try{
     if(mode==='denied')return {error:{parameters:{code:'ADMIN_DENIED'}}};
     return {body:{access:{role:mode,rights:roles[mode]},users:[],page:0,pages:1,userCount:0,stars:0,rubMinor:0,
      starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
+   }
+   if(endpoint==='adminVideo'){
+    assert.equal(mode,'owner');
+    if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;heli.models[0].available=true;}
+    if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture'};}
+    return {body:heli};
    }
    if(endpoint==='adminInsights'){
     if(action==='cost_missing')return {body:{items:[{id:'31:sample',style:'magic',status:'completed',created_at:Date.now(),base_tokens:6,image_tokens:8}],cursor:null}};
@@ -244,6 +251,22 @@ try{
   await page.close();
   console.log('Cost reconciliation: owner preview, invalidation and confirmed commit passed');
  }
+ {
+  const {page,actions}=await open(390,'owner');
+  await page.locator('[data-tab="video"]').click();
+  await page.getByText('Heli не подключён',{exact:true}).waitFor();
+  assert.equal(await page.locator('#heli-video-start').isDisabled(),true);
+  await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');
+  await page.locator('#heli-video-connect').click();
+  await page.getByText(/Heli подключён/).waitFor();
+  await page.getByText('Ориентировочная стоимость: 50 ₽').waitFor();
+  await page.locator('#heli-video-start').click();
+  await page.getByText(/ID: video_fixture/).waitFor();
+  assert.equal(await page.locator('#heli-video-start').isDisabled(),true);
+  assert.equal(actions.filter(a=>a==='video_start').length,1);
+  await page.close();
+  console.log('Heli Video: owner connect, estimate, confirmed start passed');
+ }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);
   if(role==='denied')await page.getByText('Доступ только администраторам.').waitFor();
@@ -251,6 +274,7 @@ try{
    const tab=page.locator('[data-tab="casework"]');
    await tab.waitFor();
    assert.equal(await page.locator('[data-tab="finance"]').isVisible(),role==='owner');
+   assert.equal(await page.locator('[data-tab="video"]').isVisible(),role==='owner');
    if(role!=='owner')assert.equal(await page.locator('#api-cost-reconcile').isVisible(),false);
    await tab.click();
    await page.getByText('Обращений пока нет.').waitFor();
@@ -263,3 +287,4 @@ try{
  await browser?.close();
  await new Promise(resolve=>server.close(resolve));
 }
+

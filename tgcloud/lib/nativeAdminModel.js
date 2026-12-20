@@ -15,7 +15,7 @@ export function adminPage(requested,total){
 
 export const STAFF_ROLES=Object.freeze(['administrator','moderator','support','none']);
 export const ROLE_RIGHTS=Object.freeze({
- owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework']),
+ owner:Object.freeze(['overview','members','finance','marketing','technical','settings','lab','video','quality','quality_close','quality_compensate','notices','staff','gift','pause','export','casework']),
  administrator:Object.freeze(['overview','members','finance','marketing','technical','quality','quality_close','quality_compensate','casework']),
  moderator:Object.freeze(['quality','quality_close']),
  support:Object.freeze(['quality','technical','casework'])
@@ -254,3 +254,4 @@ export function decodeCatalogCover(body){
  if(memberPreviewMime(bytes,COVER_MAX)!=='image/jpeg'||size?.width!==540||size?.height!==960||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)throw Error('COVER_INVALID');
  return bytes;
 }
+
