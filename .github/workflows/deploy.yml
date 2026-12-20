@@ -72,7 +72,7 @@ jobs:
           # Targeted pushes do not delete modules. For this approved replacement,
           # verify the only retired remote JS module before atomic full deployment.
           NO_COLOR=1 npx --no-install tgcloud status | tee /tmp/nm-deploy-status
-          retired=$(sed -nE 's#.*(tgcloud/[^[:space:]]+\.js).*([Dd]eleted|[Rr]emoved).*#\1#p' /tmp/nm-deploy-status | sort -u)
+          retired=$(awk '/^Deleted locally \(still in snapshot\):$/ {capture=1; next} capture && NF==0 {capture=0} capture {sub(/^[[:space:]]+/, ""); print}' /tmp/nm-deploy-status | sort -u)
           if grep -Fq 'tgcloud/lib/generationErrorLog.js' /tmp/nm-deploy-status; then
             test "$retired" = 'tgcloud/lib/generationErrorLog.js' || { echo "::error::Unexpected retired modules. Review status before full push."; exit 1; }
             test ! -f tgcloud/lib/generationErrorLog.js
