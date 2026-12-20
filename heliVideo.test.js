@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService} from './tgcloud/lib/nativeAdminModel.js';
+import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES} from './tgcloud/lib/nativeAdminModel.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
 const key='sk-heli-fixture-12345678',bridgeKey='nmbridge-'+ 'b'.repeat(64),owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
@@ -31,16 +31,17 @@ export const memberPreviewMime=b=>b?.[0]===255?'image/jpeg':null;
 export const imageDimensions=()=>({width:540,height:960});
 export const economyPolicy=async()=>({paused:f.pause,cap:100});
 export async function fetch(url,options){
- let path=new URL(url).pathname,body=options.body,method=options.method??'GET';
+ let path=new URL(url).pathname,body=options.body,method=options.method??'GET',range;
  if(new URL(url).origin==='https://neuromagic.app.n8n.cloud'){
   assert.equal(path,'/webhook/neuromagic-heli-bridge-v1');assert.equal(method,'POST');
   assert.equal(options.headers['X-Neuromagic-Bridge'],bridgeKey);assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,'error');
-  const b=JSON.parse(body);assert.ok(['key_status','catalog','start','status','cancel','content'].includes(b.action));
+  const b=JSON.parse(body);assert.ok(['key_status','catalog','start','status','cancel','content','content_range'].includes(b.action));
   f.bridgeActions??=[];f.bridgeActions.push(b.action);
-  path=({key_status:'/v1/key/status',catalog:'/v1/models',start:'/v1/videos',status:'/v1/videos/'+b.id,cancel:'/v1/videos/'+b.id+'/cancel',content:'/v1/videos/'+b.id+'/content'})[b.action];
+  path=({key_status:'/v1/key/status',catalog:'/v1/models',start:'/v1/videos',status:'/v1/videos/'+b.id,cancel:'/v1/videos/'+b.id+'/cancel',content:'/v1/videos/'+b.id+'/content',content_range:'/v1/videos/'+b.id+'/content'})[b.action];
+  if(b.action==='content_range')range={start:b.start,end:b.end};
   method=['start','cancel'].includes(b.action)?'POST':'GET';body=b.payload?JSON.stringify(b.payload):undefined;
  }else{assert.equal(new URL(url).origin,'https://getheli.ru');assert.equal(options.headers.Authorization,'Bearer '+key);}
- f.calls.push({path,method,body});
+ f.calls.push({path,method,body,range});
  const ok=data=>({ok:true,status:200,json:async()=>data});
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
@@ -52,7 +53,16 @@ export async function fetch(url,options){
   if(f.postMode==='reject')return {ok:false,status:402};
   return ok({id:'video_fixture',status:'queued'});
  }
- if(path.endsWith('/content'))return {ok:true,body:[new Uint8Array([0,0,0,20,102,116,121,112,0,0,0,0])]};
+ if(path.endsWith('/content')){
+  if(!range)return {ok:true,body:[new Uint8Array([0,0,0,20,102,116,121,112,0,0,0,0])]};
+  const size=f.rangeSize??12,last=Math.min(range.end,size-1);
+  assert.ok(range.end-range.start+1<=VIDEO_CHUNK_BYTES);
+  const bytes=new Uint8Array(Math.max(0,last-range.start+1));
+  if(range.start===0)bytes.set([0,0,0,20,102,116,121,112,0,0,0,0]);
+  else bytes[0]=range.start/VIDEO_CHUNK_BYTES;
+  const h='bytes '+(f.badRange?range.start+1:range.start)+'-'+last+'/'+size;
+  return {ok:true,status:206,headers:{get:n=>n==='content-range'?h:null},body:[bytes]};
+ }
  if(path.endsWith('/cancel'))return ok({id:'video_fixture',status:'cancelled'});
  if(path==='/v1/videos/video_fixture')return ok({id:'video_fixture',model,status:'completed',cost_rub:50});
  throw Error('unexpected path '+path);
@@ -109,9 +119,28 @@ test('n8n bridge: separate token, data URL, fixed paths, successful MP4 and no r
  assert.equal(JSON.parse(posted.body).image_url,'data:image/jpeg;base64,'+encodeBase64(jpeg));
  assert.equal(f.calls.some(x=>x.path==='/v1/files'),false);
  await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
- assert.deepEqual(f.bridgeActions,['key_status','catalog','start','status','content']);
+ assert.deepEqual(f.bridgeActions,['key_status','catalog','start','status','content_range']);
  assert.equal((await videoAdmin({action:'video_state'},ctx)).job.delivery,'sent');assert.equal(f.sent.length,1);
  await setup();f.postMode='unknown';await videoAdmin({action:'video_start',...spec},ctx);
  await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
  assert.equal((await videoAdmin({action:'video_state'},ctx)).job.status,'unknown');assert.equal(f.bridgeActions.filter(x=>x==='start').length,1);
+});
+
+test('large completed video: assemble authenticated ranges, retry delivery only and block oversized files',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}},run=()=>runHeliVideo({id:owner,requestId});
+ const setup=async()=>{
+  f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
+  await videoAdmin({action:'video_connect',key:bridgeKey,confirmed:true},ctx);await videoAdmin({action:'video_catalog'},ctx);
+  await videoAdmin({action:'video_start',...spec},ctx);await run();
+ };
+ await setup();f.rangeSize=30300301;f.badRange=true;await run();
+ let s=await videoAdmin({action:'video_state'},ctx);assert.equal(s.job.status,'completed');assert.equal(s.job.delivery,'failed');assert.equal(s.job.code,'HELI_VIDEO_CONTENT');assert.equal(f.sent.length,0);
+ f.badRange=false;await videoAdmin({action:'video_resume',requestId},ctx);await run();await run();
+ s=await videoAdmin({action:'video_state'},ctx);assert.equal(s.job.delivery,'sent');assert.equal(f.sent.length,1);assert.equal(f.sent[0].document.bytes.length,30300301);
+ assert.equal(f.sent[0].document.bytes[VIDEO_CHUNK_BYTES],1);assert.equal(f.sent[0].document.bytes[2*VIDEO_CHUNK_BYTES],2);
+ const gets=f.calls.filter(x=>x.range);assert.deepEqual(gets.slice(-3).map(x=>x.range.start),[0,VIDEO_CHUNK_BYTES,2*VIDEO_CHUNK_BYTES]);
+ assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
+ await setup();f.rangeSize=MAX_VIDEO_BYTES+1;await run();
+ s=await videoAdmin({action:'video_state'},ctx);assert.equal(s.job.delivery,'failed');assert.equal(s.job.code,'HELI_VIDEO_SIZE');assert.equal(f.calls.filter(x=>x.range).length,1);assert.equal(f.sent.length,0);
 });

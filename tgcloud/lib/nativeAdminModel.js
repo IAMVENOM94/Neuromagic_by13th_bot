@@ -273,7 +273,9 @@ export const REQUEST_ID=/^[a-f0-9]{32}$/;
 export const PROVIDER_STATES=['queued','in_progress','completed','failed','expired','cancelled'];
 export const CLOSED=['completed','failed','expired','cancelled','resolved'];
 export const activeVideo=j=>!!j&&!CLOSED.includes(j.status);
-export const SOURCE_TTL=3600, RUN_TTL=172800, KEY_TTL=172800, MAX_VIDEO_BYTES=25*1024*1024;
+export const SOURCE_TTL=3600, RUN_TTL=172800, KEY_TTL=172800, MAX_VIDEO_BYTES=49000000;
+export const VIDEO_CHUNK_BYTES=12*1024*1024;
+const DIRECT_VIDEO_BYTES=25*1024*1024;
 const num=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number(v):NaN;
 export const money=v=>Number.isFinite(num(v))&&num(v)>=0?num(v):null;
 export function videoSpec(input,available){
@@ -304,7 +306,7 @@ const keyValid=k=>typeof k==='string'&&(HELI_KEY.test(k)||isBridge(k));
 async function owner(ctx){if(!authorizedAdmin(await read('private:config'),ctx))fail('ADMIN_DENIED','Видеотесты доступны только владельцу.');return ctx.initData.user.id;}
 async function lock(id,fn){
  const k='heli-video:lock:'+id,token=String(Date.now())+':'+Math.random();
- if(!await cache.add(k,token,{ttl:120}))fail('VIDEO_BUSY','Операция уже выполняется. Обнови статус.');
+ if(!await cache.add(k,token,{ttl:240}))fail('VIDEO_BUSY','Операция уже выполняется. Обнови статус.');
  try{return await fn();}finally{try{if(await cache.get(k)===token)await cache.delete(k);}catch{}}
 }
 function bridgeBody(path,init){
@@ -313,7 +315,16 @@ function bridgeBody(path,init){
  if(method==='GET'&&path==='/models?kind=video')return {action:'catalog'};
  if(method==='POST'&&path==='/videos')return {action:'start',payload:JSON.parse(init.body)};
  const m=/^\/videos\/(video_[A-Za-z0-9_-]{1,150})(?:\/(cancel|content))?$/.exec(path);
- if(m&&method===(m[2]==='cancel'?'POST':'GET'))return {action:m[2]||'status',id:m[1]};
+ if(m&&method===(m[2]==='cancel'?'POST':'GET')){
+  if(m[2]==='content'&&init.headers?.Range){
+   const range=/^bytes=(\d+)-(\d+)$/.exec(init.headers.Range);
+   if(!range)throw Error('HELI_VIDEO_CONTENT');
+   const start=Number(range[1]),end=Number(range[2]);
+   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=MAX_VIDEO_BYTES||end-start+1>VIDEO_CHUNK_BYTES)throw Error('HELI_VIDEO_CONTENT');
+   return {action:'content_range',id:m[1],start,end};
+  }
+  return {action:m[2]||'status',id:m[1]};
+ }
  throw Error('HELI_BAD_RESPONSE');
 }
 async function request(key,path,init={}){
@@ -436,18 +447,44 @@ async function videoAdmin(input,ctx){
   fail('VIDEO_INVALID','Неизвестная операция.');
  });
 }
-async function contentBytes(r){
+async function contentBytes(r,limit=DIRECT_VIDEO_BYTES){
  if(!r.ok)throw Error('HELI_HTTP_'+r.status);
  if(!r.body)throw Error('HELI_VIDEO_CONTENT');
  const chunks=[];let total=0;
- for await(const part of r.body){if(!(part instanceof Uint8Array))throw Error('HELI_VIDEO_CONTENT');total+=part.length;if(total>MAX_VIDEO_BYTES)throw Error('HELI_VIDEO_SIZE');chunks.push(part);}
+ for await(const part of r.body){if(!(part instanceof Uint8Array))throw Error('HELI_VIDEO_CONTENT');total+=part.length;if(total>limit)throw Error('HELI_VIDEO_SIZE');chunks.push(part);}
  const b=new Uint8Array(total);let offset=0;for(const p of chunks){b.set(p,offset);offset+=p.length;}
- if(b.length<12||String.fromCharCode(...b.subarray(4,8))!=='ftyp')throw Error('HELI_VIDEO_CONTENT');return b;
+ return b;
+}
+function checkedMp4(bytes){
+ if(bytes.length<12||String.fromCharCode(...bytes.subarray(4,8))!=='ftyp')throw Error('HELI_VIDEO_CONTENT');return bytes;
+}
+async function downloadVideo(key,id){
+ const path='/videos/'+id+'/content';
+ if(!isBridge(key))return checkedMp4(await contentBytes(await request(key,path)));
+ // Each protected response stays below Telegram Serverless's 30 MB request limit.
+ // Assemble the original MP4, verify every range and never submit a new generation.
+ let video=null,total=null,start=0;
+ while(total===null||start<total){
+  const end=Math.min((total??MAX_VIDEO_BYTES)-1,start+VIDEO_CHUNK_BYTES-1);
+  const r=await request(key,path,{headers:{Range:'bytes='+start+'-'+end}});
+  if(!r.ok)throw Error('HELI_HTTP_'+r.status);
+  if(r.status!==206)throw Error('HELI_VIDEO_CONTENT');
+  const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers?.get?.('content-range')??'');
+  if(!match)throw Error('HELI_VIDEO_CONTENT');
+  const [first,last,size]=match.slice(1).map(Number);
+  if(![first,last,size].every(Number.isSafeInteger)||size<12||first!==start||last!==Math.min(end,size-1)||last<first||total!==null&&size!==total)throw Error('HELI_VIDEO_CONTENT');
+  if(size>MAX_VIDEO_BYTES)throw Error('HELI_VIDEO_SIZE');
+  if(total===null){total=size;video=new Uint8Array(total);}
+  const bytes=await contentBytes(r,last-first+1);
+  if(bytes.length!==last-first+1)throw Error('HELI_VIDEO_CONTENT');
+  video.set(bytes,first);start=last+1;
+ }
+ return checkedMp4(video);
 }
 async function deliver(id,j,c){
  if(j.delivery==='sent'||j.delivery==='unknown')return;
  if(j.delivery==='sending'){await save(id,j,{delivery:'unknown',code:'DELIVERY_UNKNOWN'});return;}
- let bytes;try{bytes=await contentBytes(await request(c.key,'/videos/'+j.providerId+'/content'));}catch(e){await save(id,j,{delivery:'failed',code:errCode(e)});return;}
+ let bytes;try{bytes=await downloadVideo(c.key,j.providerId);}catch(e){await save(id,j,{delivery:'failed',code:errCode(e)});return;}
  j=await save(id,j,{delivery:'sending'});
  try{
   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'heli-'+j.providerId+'.mp4',{type:'video/mp4'}),caption:'🎬 '+(HELI_MODELS.find(m=>m.id===j.model)?.name||'Heli')+' · '+j.duration+' с\n'+(j.cost===null?'Стоимость в Heli':j.cost+' ₽')+'\n'+j.providerId});
