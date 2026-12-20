@@ -88,6 +88,43 @@ export function apiEconomics(row,rubMinor,wallet,stars=0){
  return {measuredCalls:row.measured_calls,pricedCalls:row.priced_calls,knownRubMinor:row.known_rub_minor??null,
   rubBeforeFees:cost!==null&&!stars&&!wallet.some(w=>w.kind==='payment_refund')?rubMinor-cost:null};
 }
+// Reconciled costs are entered in RUB, not estimated from tokens.
+// Bounded CSV-like rows are already matched by the owner to recorded generation IDs.
+export function parseApiCostImport(text,source){
+ if(typeof text!=='string'||text.length>10000||typeof source!=='string')throw Error('COST_INVALID');
+ source=source.trim();
+ if(!source||source.length>80||/[\u0000-\u001f\u007f]/.test(source))throw Error('COST_INVALID');
+ const rows=text.replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(rows[0]?.toLowerCase()==='id;rub')rows.shift();
+ if(rows.length<1||rows.length>50)throw Error('COST_INVALID');
+ const seen=new Set(),entries=[];
+ for(const line of rows){
+  const m=/^([1-9]\d{0,15}:[A-Za-z0-9_-]{1,100});\s*(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(line);
+  if(!m||!Number.isSafeInteger(Number(m[1].split(':')[0]))||seen.has(m[1]))throw Error('COST_INVALID');
+  const rubMinor=Number(m[2])*100+Number((m[3]||'').padEnd(2,'0'));
+  if(!Number.isSafeInteger(rubMinor)||rubMinor>100000000)throw Error('COST_INVALID');
+  seen.add(m[1]);entries.push({id:m[1],rubMinor,source});
+ }
+ return entries;
+}
+export function apiCostImportSql(entries){
+ if(!Array.isArray(entries)||!entries.length||entries.length>50)throw Error('COST_INVALID');
+ const params={},values=entries.map((e,i)=>{
+  params[':id'+i]=e.id;params[':cost'+i]=e.rubMinor;params[':source'+i]=e.source;
+  return '(:id'+i+',:cost'+i+',:source'+i+')';
+ });
+ const withRows='WITH incoming(id,rub_minor,source) AS (VALUES '+values.join(',')+') ';
+ // A conflicting or unknown ID blocks the entire single SQLite statement.
+ // Existing identical records are safe to replay; never overwrite a settled cost.
+ const flags="SELECT i.id,i.rub_minor,i.source,CASE WHEN m.id IS NULL THEN 'unknown' WHEN c.id IS NULL THEN 'new' WHEN c.rub_minor=i.rub_minor AND c.source=i.source THEN 'same' ELSE 'conflict' END AS state FROM incoming i LEFT JOIN generation_metrics m ON m.id=i.id LEFT JOIN generation_costs c ON c.id=i.id";
+ return {params,preview:withRows+flags+' ORDER BY i.id',
+  commit:withRows+", checked AS ("+flags+") INSERT INTO generation_costs(id,rub_minor,source) SELECT id,rub_minor,source FROM checked WHERE state='new' AND NOT EXISTS (SELECT 1 FROM checked WHERE state IN ('unknown','conflict')) ON CONFLICT(id) DO NOTHING"};
+}
+export const API_COST_MISSING_SQL=`SELECT m.id,m.style,m.status,m.created_at,m.base_tokens,m.image_tokens
+ FROM generation_metrics m LEFT JOIN generation_costs c ON c.id=m.id
+ WHERE c.id IS NULL AND m.created_at BETWEEN :since AND :until
+ AND (:at IS NULL OR m.created_at<:at OR (m.created_at=:at AND m.id<:id))
+ ORDER BY m.created_at DESC,m.id DESC LIMIT 51`;
 const ref=purchases+" , cohort AS (SELECT r.user_id,r.referrer_id,r.created_at,CASE WHEN EXISTS(SELECT 1 FROM commercial c WHERE c.user_id=r.user_id AND c.credited_at>=r.created_at) THEN 1 ELSE 0 END AS buyer FROM referral_users r WHERE r.created_at BETWEEN :since AND :until), bonuses AS (SELECT user_id,sum(delta) AS earned FROM wallet_events WHERE kind='referral_bonus' AND source='referral' AND created_at BETWEEN :since AND :until GROUP BY user_id) ";
 export const REF_SUMMARY_SQL=ref+"SELECT count(*) AS registered,coalesce(sum(CASE WHEN referrer_id>0 THEN 1 ELSE 0 END),0) AS invited,coalesce(sum(CASE WHEN referrer_id>0 THEN buyer ELSE 0 END),0) AS buyers,(SELECT coalesce(sum(earned),0) FROM bonuses) AS bonuses FROM cohort";
 export const REF_LEADERS_SQL=ref+"SELECT c.referrer_id,count(*) AS invited,sum(c.buyer) AS buyers,coalesce((SELECT b.earned FROM bonuses b WHERE b.user_id=c.referrer_id),0) AS bonuses FROM cohort c WHERE c.referrer_id>0 GROUP BY c.referrer_id ORDER BY buyers DESC,invited DESC,c.referrer_id LIMIT 20";
