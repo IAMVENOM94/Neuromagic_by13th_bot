@@ -2,7 +2,7 @@ import {batchItems,validBatchId,BATCH_INPUT_CLEAR,editorTool} from './photoFlow.
 import { api, kv, cache, db } from 'sdk';
 import {deleteUiMessage,clearNavigation} from './chatCleanup.js';
 import {balanceLines} from './balanceModel.js';
-import { account, balanceText, isAdmin, tryWelcome } from './accounts.js';
+import { account, balanceText, hasUnlimitedGeneration, tryWelcome } from './accounts.js';
 import { economyPolicy,studioAccess,publishedStyles } from './economy.js';
 import {paidBalance} from './wallet.js';
 import { getPreset, normalizeDetails, normalizeIntensity, intensities, MAX_DETAILS, isRefinement,stylePrice } from './styles.js';
@@ -51,7 +51,7 @@ export async function confirm(id,s,styleName,forceNew=false,suffix=''){
  const lines=details.length?details.map((d,i)=>(i+1)+'. '+d).join('\n'):'Нет дополнительных уточнений';
  const mid=s.messageId;
  await tryWelcome(id);
- const a=await account(id),admin=await isAdmin(id),remaining=balanceText(a,admin),economy=await economyPolicy();
+ const a=await account(id),admin=await hasUnlimitedGeneration(id),remaining=balanceText(a,admin),economy=await economyPolicy();
  const paid=!admin?await paidBalance(id).catch(()=>null):0;
  const batch=batchItems(s.batchItems),count=batch?.length||1,{price,exclusive}=stylePrice(s.style,definitions),total=price*count;
  const free=exclusive?0:Math.min(a.testCredits,total),paidNeeded=total-free;
