@@ -3,7 +3,7 @@ import { cache, kv, api, db, fetch, tasks, InputFile } from 'sdk';
 import {qualityRows,qualityMid} from './accountModel.js';
 import {qualityReviewGate} from './generationMetrics.js';
 import {recordMetric,markMetricDelivered} from './generationMetrics.js';
-import {recordGenerationError} from './generationErrorLog.js';
+import {errorEntry,ERROR_INSERT_SQL,ERROR_PRUNE_SQL,ERROR_TTL_MS} from './adminOpsModel.js';
 import {activeJob,resetRows,batchParent,isBatchParent,batchChildIds,batchRunKey,batchDoneKey,resetKey} from './resetModel.js';
 import {deleteUiMessage} from './chatCleanup.js';
 import { styles,withStyleSnapshot,stylePrice } from './styles.js';
@@ -14,6 +14,15 @@ import {queueArchive} from './archive.js';
 import {batchDeliveryReceipt,deliveryRecoveryAllowed} from './pollRecovery.js';
 import { settleBudget } from './economy.js';
 import {diagnosticCode,responseCode,errorHint,providerCode,imageResult,confirmedTechnicalFailure,confirmedInvalidPng,isGeneratedGif} from './generationDiagnostics.js';
+// Best-effort logging must never prevent unlock, delivery, or refund.
+// No raw exceptions, photos, prompts, file IDs or provider IDs are stored.
+async function recordGenerationError(uid,mid,code){
+ const entry=errorEntry(uid,String(mid),code);
+ if(!entry)return;
+ try{await db.run(ERROR_INSERT_SQL,entry);}catch{}
+ try{await db.run(ERROR_PRUNE_SQL,{':since':Date.now()-ERROR_TTL_MS});}catch{}
+}
+
 export const jobKey=(id,mid)=>'job:'+id+':'+mid;
 export const responseKey=(id,mid)=>'response:'+id+':'+mid;
 export const progressKey=(id,mid)=>'progress:'+id+':'+mid;

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES,normalizeVideoRates,videoCreditQuote,videoCreditSettlement,videoCreditsForCost,VIDEO_STYLES} from './tgcloud/lib/nativeAdminModel.js';
+import {DatabaseSync} from 'node:sqlite';
+import {audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
+import {BALANCE_SQL} from './tgcloud/lib/walletSql.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
 const key='sk-heli-fixture-12345678',bridgeKey='nmbridge-'+ 'b'.repeat(64),owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
@@ -46,7 +49,7 @@ export async function fetch(url,options){
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
  if(path==='/v1/models'&&f.catalogRejected)return {ok:false,status:503};
- if(path==='/v1/models')return ok({data:HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min,per_second_max:m.max,per_input_image:null}}))});
+ if(path==='/v1/models')return ok({data:[...HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min??5,per_second_max:m.max??5,per_input_image:null}})),...AUDIO_MODELS.map(m=>({id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10,per_second:2,per_generation:20}}))]});
  if(path==='/v1/files')return ok({id:'file_fixture'});
  if(path==='/v1/videos'){
   if(f.postMode==='unknown')throw Error('network');
@@ -64,7 +67,10 @@ export async function fetch(url,options){
   return {ok:true,status:206,headers:{get:n=>n==='content-range'?h:null},body:[bytes]};
  }
  if(path.endsWith('/cancel'))return ok({id:'video_fixture',status:'cancelled'});
- if(path==='/v1/videos/video_fixture')return ok({id:'video_fixture',model,status:'completed',cost_rub:50});
+ if(path==='/v1/jobs')return ok({id:'job_fixture',status:'queued'});
+ if(path==='/v1/jobs/job_fixture')return ok({id:'job_fixture',status:'completed',cost_rub:1});
+ if(path==='/v1/jobs/job_fixture/files/0')return {ok:true,body:[new Uint8Array([73,68,51,0,0,0,0,0,0,0,0,0])]};
+ if(path==='/v1/videos/video_fixture')return ok({id:'video_fixture',model,status:'completed',cost_rub:f.missingCost?null:50});
  throw Error('unexpected path '+path);
 }
 test('owner-only integration; source, key check, exactly one paid submission, poll and MP4',async()=>{
@@ -158,7 +164,7 @@ test('live catalog prices and approved whole-credit settlement',()=>{
  assert.equal(videoCreditSettlement(14,'completed',500).overQuote,true);
  assert.throws(()=>videoCreditQuote({model,duration:10},{}));
  assert.equal(normalizeVideoRates([{id:model,pricing:{currency:'USD',per_second:1}}])[model],undefined);
- assert.ok(VIDEO_STYLES.length>=12);assert.ok(VIDEO_STYLES.every(x=>x.prompt.length<=3000));
+ assert.deepEqual(VIDEO_STYLES,[]);
 });
 
 test('text-to-video needs no source and posts no image',async()=>{
@@ -180,12 +186,12 @@ test('Shorts projects save versions and link each paid scene without charging us
  const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
  const ctx={initData:{user:{id:owner}}},projectId='c'.repeat(32);
  f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});
- const create={action:'video_project_create',projectId,template:'magic_ad',duration:30};
+ const create={action:'video_project_create',projectId,template:'custom',duration:30};
  await assert.rejects(videoAdmin(create,{initData:{user:{id:99}}}),e=>e.parameters.code==='ADMIN_DENIED');
  let result=await videoAdmin(create,ctx),p=result.projects.selected;
- assert.equal(f.calls.length,0);assert.equal(p.scenes.length,3);assert.equal(p.scenes.reduce((n,s)=>n+s.duration,0),30);assert.ok(p.description.includes('https://t.me/Neuromagic_by13th_bot'));
+ assert.equal(f.calls.length,0);assert.equal(p.scenes.length,3);assert.equal(p.scenes.reduce((n,s)=>n+s.duration,0),30);assert.equal(p.description,'');assert.ok(p.scenes.every(s=>!s.prompt&&!s.voice&&!s.caption));
  assert.equal((await videoAdmin(create,ctx)).projects.items.length,1);
- p.scenes[0].caption='Новый титр';p.scenes[0].runs=[{requestId:'fake',cost:9000}];
+ p.scenes[0].caption='Новый титр';p.scenes[0].prompt='A slow dolly over a moonlit forest';p.scenes[0].runs=[{requestId:'fake',cost:9000}];
  const edit={action:'video_project_save',projectId,version:p.version,name:p.name,title:p.title,description:p.description,scenes:p.scenes};
  result=await videoAdmin(edit,ctx);p=result.projects.selected;assert.equal(p.version,2);assert.equal(p.scenes[0].caption,'Новый титр');assert.deepEqual(p.scenes[0].runs,[]);
  await assert.rejects(videoAdmin(edit,ctx),e=>e.parameters.code==='SHORTS_STALE');
@@ -197,4 +203,48 @@ test('Shorts projects save versions and link each paid scene without charging us
  assert.equal(run.status,'completed');assert.equal(run.delivery,'sent');assert.equal(run.telegramMessageId,42);assert.equal(run.cost,50);assert.equal(result.job.projectId,projectId);assert.equal(result.job.sceneId,scene.id);
  assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);assert.equal(result.projects.selected.scenes[1].runs.length,0);
  await videoAdmin({action:'video_project_delete',projectId,confirmed:true},ctx);assert.equal((await videoAdmin({action:'video_state'},ctx)).projects.items.length,0);
+});
+
+test('owner wallet holds once, reconciles delayed cost, never posts twice, rejection restores',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec("CREATE TABLE wallet_events(id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,kind TEXT NOT NULL,delta INTEGER NOT NULL,source TEXT NOT NULL,reference TEXT NOT NULL,created_at INTEGER NOT NULL); INSERT INTO wallet_events VALUES('initial',31,'credit',20,'paid','order',1)");
+ const db={get:async(s,p)=>sql.prepare(s).get(p),run:async(s,p)=>sql.prepare(s).run(p)};
+ const balance=()=>sql.prepare(BALANCE_SQL).get({uid:owner}).balance;
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64,db});
+ const ctx={initData:{user:{id:owner}}},run=rid=>runHeliVideo({id:owner,requestId:rid});
+ f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
+ await videoAdmin({action:'video_connect',key,confirmed:true},ctx);const c=await videoAdmin({action:'video_catalog'},ctx);
+ const rate=c.models.find(m=>m.id===model).rate,q=videoCreditQuote(spec,{[model]:rate});
+ const inpt={action:'video_start',...spec,billingMode:'wallet',expectedMaxMinor:q.maxMinor,expectedCredits:q.reserveCredits,parallel:true};
+ await assert.rejects(videoAdmin({...inpt,expectedCredits:0},ctx),e=>e.parameters.code==='VIDEO_PRICE_CHANGED');
+ await videoAdmin(inpt,ctx);await run(requestId);assert.equal(balance(),20-q.reserveCredits);
+ f.missingCost=true;await run(requestId);let status=await videoAdmin({action:'video_state'},ctx);assert.equal(status.job.walletSettled,false);assert.equal(status.job.walletError,'VIDEO_WALLET_COST_UNKNOWN');
+ f.missingCost=false;await videoAdmin({action:'video_resume',requestId},ctx);await run(requestId);await run(requestId);
+ status=await videoAdmin({action:'video_state'},ctx);assert.equal(status.job.walletSettled,true);assert.equal(balance(),16);assert.equal(f.sent.length,1);assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
+ const second='d'.repeat(32);f.postMode='reject';await videoAdmin({...inpt,requestId:second},ctx);await run(second);assert.equal(balance(),16);
+ sql.close();
+});
+
+test('direct audio job uses confirmed model price, sends MP3, exposes no raw file identifier',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}};f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});
+ await videoAdmin({action:'video_connect',key,confirmed:true},ctx);const s=await videoAdmin({action:'video_audio_catalog'},ctx);
+ const m=AUDIO_MODELS[0],input={requestId,model:m.id,voice:'Sarah',text:'Привет!',confirmed:true},q=audioSpec(input,{[m.id]:s.audioModels.find(x=>x.id===m.id).rate}).quote;
+ await videoAdmin({action:'video_audio_start',...input,expectedMaxMinor:q.maxMinor,expectedCredits:q.reserveCredits},ctx);
+ await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+ const out=await videoAdmin({action:'video_state'},ctx);assert.equal(out.job.mediaType,'audio');assert.equal(out.job.delivery,'sent');assert.equal(f.sent[0].document.options.type,'audio/mpeg');assert.equal(out.job.assetReady,true);assert.ok(!JSON.stringify(out).includes('fixture-file'));
+ assert.equal(f.calls.filter(x=>x.path==='/v1/jobs').length,1);
+});
+
+test('advanced inputs, custom voice permission and private render selection',()=>{
+ const transition=HELI_MODELS.find(m=>m.inputKind==='keyframes');
+ assert.deepEqual(videoInputPayload(transition,{first:'file_one',last:'file_two'}),{first_image_url:'file_one',end_image_url:'file_two'});assert.throws(()=>videoInputPayload(transition,{first:'file_one'}));
+ const msg={message_id:1,chat:{type:'private',id:owner},from:{id:owner},video:{file_id:'video_file',file_size:100,duration:5,mime_type:'video/mp4'}};
+ assert.equal(videoMediaSpec(msg,'video').duration,5);assert.equal(videoMediaSpec({...msg,from:{id:99}},'video'),null);
+ const m=AUDIO_MODELS.find(x=>x.customVoice),rates=normalizeAudioRates([{id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10}}]);
+ const audio={requestId,model:m.id,voice:'vh_abc',text:'Hello',confirmed:true};
+ assert.throws(()=>audioSpec(audio,rates,[{id:'vh_abc'}]));assert.ok(audioSpec({...audio,consent:true},rates,[{id:'vh_abc'}]).quote.reserveCredits>0);
+ const input={requestId,confirmed:true,aspect:'9:16',resolution:720,fit:'contain',clips:[{requestId,start:0,end:5,caption:'test',volume:1}],tracks:[]};
+ assert.throws(()=>renderSpec(input,[]));assert.equal(renderSpec(input,[{requestId,status:'completed',delivery:'sent',assetFileId:'verified'}]).clips[0].fileId,'verified');
+ const p=createShortsProject(requestId,'custom',15);const scenes=[p.scenes[1],{...p.scenes[0],id:'s_'+'e'.repeat(16)}];assert.equal(editShortsProject(p,{...p,scenes}).scenes.length,2);
 });

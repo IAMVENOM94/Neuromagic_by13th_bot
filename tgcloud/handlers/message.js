@@ -3,7 +3,7 @@ import {publishedStyles} from '../lib/economy.js';
 import {batchOverview} from '../lib/generation.js';
 import {isBatchParent} from '../lib/resetModel.js';
 import { cache, kv, fetch, db } from 'sdk';
-import {receiveLabPhoto,qualityCommand} from '../lib/nativeAdminOps.js';
+import {receiveLabPhoto,receiveVideoMedia,qualityCommand} from '../lib/nativeAdminOps.js';
 import {redeemPromo,newsPreference} from '../lib/campaigns.js';
 import {groupPromo,publishPromo} from '../lib/promo.js';
 import {registerReferral,showReferrals,showReferralAdmin} from '../lib/referrals.js';
@@ -50,6 +50,7 @@ async function handleMessage(m) {
  if(m.successful_payment)return recordReceipt(m);
  if(/^\/complaint(?:\s|$)/.test(m.text||''))return qualityCommand(id,m.text);
  if(m.caption?.trim()==='/lab_photo')return receiveLabPhoto(m);
+ if(['/video_first','/video_last','/video_reference','/video_audio'].includes(m.caption?.trim()))return receiveVideoMedia(m);
  if(await bannerInput(m))return;
  if(/^\/publish_bot(?:\s|$)/.test(m.text||''))return publishPromo(id,m.text,m.message_id);
  if(m.text==='/news_on'||m.text==='/news_off')return newsPreference(id,m.text==='/news_on');
