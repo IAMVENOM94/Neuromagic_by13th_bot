@@ -191,3 +191,53 @@ test('editor signs only owned references and keeps role order in a single Respon
   'pose','data:image/png;base64,png-pose','clothing','data:image/png;base64,png-dress'
  ]);
 });
+
+
+test('staff administrator has zero-price generation without owner authorization; revocation re-quotes',async t=>{
+ const app=await serverless();t.after(app.close);
+ const {call,kv,db,account,jobs}=app;
+ await kv.set('private:config',{openaiKey:'fixture',allowedIds:[31,32,33,34],adminIds:[31]});
+ await kv.set('economy:policy:v1',{creditMode:true,publicAccess:true});
+ const {staffChangeSpec,STAFF_CHANGE_SQL,roleAllows,unlimitedGenerationForRole}=await import('./tgcloud/lib/nativeAdminModel.js');
+ const {registerReferral}=await import('./tgcloud/lib/referrals.js');
+ const {adminStaff}=await import('./tgcloud/lib/nativeAdminOps.js');
+ const ctx=id=>({initData:{user:{id}}});
+ for(const id of [32,33,34])assert.ok(await registerReferral(id));
+ const request=(target,role,expectedVersion,n)=>({action:'staff_change',target,role,expectedVersion,requestId:n.repeat(32),confirmed:true});
+ await adminStaff(request(32,'administrator',0,'a'),ctx(31));
+ await adminStaff(request(33,'moderator',0,'b'),ctx(31));
+ await adminStaff(request(34,'support',0,'c'),ctx(31));
+ assert.equal(await account.isAdmin(32),false);
+ assert.deepEqual(await account.generationAccessFor(32),{role:'administrator',unlimited:true});
+ for(const id of [33,34])assert.equal(await account.hasUnlimitedGeneration(id),false);
+ assert.equal(await account.hasUnlimitedGeneration(31),true);
+ assert.equal(unlimitedGenerationForRole('none'),false);
+ assert.equal(unlimitedGenerationForRole('owner'),true);
+ assert.equal(roleAllows('administrator','staff'),false);assert.equal(roleAllows('administrator','settings'),false);
+ await assert.rejects(adminStaff(request(33,'administrator',1,'d'),ctx(32)));
+ assert.throws(()=>staffChangeSpec(request(31,'administrator',0,'d'),31,[31]));
+ await kv.set('account:v1:32',{testCredits:7,welcomeGranted:true});
+ const profile=await call(32,{action:'member_profile'});
+ assert.equal(profile.teamRole,'administrator');assert.equal(profile.balance.admin,true);assert.equal(profile.catalogOwner,false);
+ await assert.rejects(call(32,{action:'member_catalog_publish',confirmed:true,style:'magic',preset:'auto',mid:'private'}));
+ const prep={action:'member_studio_prepare',session:'a'.repeat(32),mode:'logo',sources:[],logo,logoCount:2};
+ const q=await call(32,prep);
+ assert.equal(q.quote.total,0);assert.equal(q.quote.charged,false);assert.equal(q.quote.count,2);
+ assert.equal((await account.reserveGeneration(32,'single1',3,true,false)).ok,true);
+ assert.equal((await account.reserveBatchGeneration(32,['batch1','batch2'],5,true,false)).ok,true);
+ assert.equal((await account.account(32)).testCredits,7);
+ const a=await account.account(32);
+ assert.ok(a.jobs.every(j=>j.admin===true&&!j.paid&&!j.credit));
+ assert.equal((await db.get('SELECT count(*) AS n FROM wallet_events')).n,0);
+ const info=await adminStaff({action:'staff_lookup',target:32},ctx(31));
+ assert.equal(info.unlimited,true);assert.equal(info.usage.started,3);assert.equal(info.usage.knownRubMinor,null);
+ await adminStaff(request(32,'none',1,'e'),ctx(31));
+ assert.deepEqual(await account.generationAccessFor(32),{role:null,unlimited:false});
+ assert.equal((await account.reserveGeneration(32,'stale1',1,false,false)).reason,'price_changed');
+ assert.equal((await account.reserveBatchGeneration(32,['stale2','stale3'],1,false,false)).reason,'price_changed');
+ const old=await call(32,{action:'member_studio_start',session:prep.session,confirmed:true});
+ assert.equal(old.started,false);assert.equal(old.quote.charged,true);assert.ok(old.quote.total>0);
+ assert.equal(jobs.filter(j=>j.name==='generate').length,0);
+ assert.equal((await account.account(32)).testCredits,7);
+ const updated=await call(32,{action:'member_profile'});assert.equal(updated.balance.admin,false);assert.equal(updated.teamRole,null);
+});
