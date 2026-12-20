@@ -20,12 +20,21 @@ export const ROLE_RIGHTS=Object.freeze({
  moderator:Object.freeze(['quality','quality_close']),
  support:Object.freeze(['quality','technical','casework'])
 });
-export function staffRole(cfg,ctx,record){
- const u=ctx?.initData?.user;
- if(!Number.isSafeInteger(u?.id)||u.id<=0||u.is_bot===true)return null;
- if(authorizedAdmin(cfg,ctx))return 'owner';
+// The caller must supply a trusted server-side identity and the latest role event.
+export function staffRoleForId(cfg,id,record){
+ if(!Number.isSafeInteger(id)||id<=0)return null;
+ if(adminIds(cfg).includes(id))return 'owner';
  return ['administrator','moderator','support'].includes(record?.role)?record.role:null;
 }
+export function staffRole(cfg,ctx,record){
+ const u=ctx?.initData?.user;
+ if(u?.is_bot===true)return null;
+ return staffRoleForId(cfg,u?.id,record);
+}
+// Financial entitlement only; never use this to authorize an admin command.
+export function unlimitedGenerationForRole(role){return role==='owner'||role==='administrator';}
+export const STAFF_USAGE_SQL="SELECT count(*) AS measured,count(c.id) AS priced,sum(c.rub_minor) AS known_rub_minor FROM generation_metrics m LEFT JOIN generation_costs c ON c.id=m.id WHERE m.id>=:min AND m.id<:max";
+
 export function roleAllows(role,right){return Object.hasOwn(ROLE_RIGHTS,role)&&ROLE_RIGHTS[role].includes(right);}
 export const STAFF_LATEST_SQL="SELECT role,version,actor_id,created_at FROM staff_role_events WHERE target_id=:uid ORDER BY version DESC LIMIT 1";
 export const STAFF_LIST_SQL="SELECT e.target_id,e.role,e.version,e.actor_id,e.created_at FROM staff_role_events e WHERE e.version=(SELECT max(x.version) FROM staff_role_events x WHERE x.target_id=e.target_id) ORDER BY e.created_at DESC LIMIT 200";

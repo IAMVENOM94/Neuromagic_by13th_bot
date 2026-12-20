@@ -13,7 +13,7 @@ export async function readAdminDashboard(input,ctx){
  const access=await resolveStaff(ctx,cfg);
  if(!access)throw new EndpointError('Доступ только администраторам.',{code:'ADMIN_DENIED'});
  if(!roleAllows(access.role,'overview'))return {access,generatedAt:Date.now(),users:[],page:0,pages:1};
- const admins=adminIds(cfg),p=policy(await kv.get('economy:policy:v1',{consistent:true}));
+ const p=policy(await kv.get('economy:policy:v1',{consistent:true}));
  const q=userDirectoryQueries(configuredUsers(cfg,p));
  const [total,stars,rub]=await Promise.all([db.get(q.count),db.get(ADMIN_STARS_SQL),db.get(ADMIN_RUB_SQL)]);
  const {page,pages,offset}=adminPage(input?.page,total.n);
@@ -23,7 +23,7 @@ export async function readAdminDashboard(input,ctx){
   try{raw=(await kv.get('account:v1:'+row.user_id,{consistent:true}))??null;}catch{}
   try{identity=await kv.get('user:identity:v1:'+row.user_id,{consistent:true});}catch{}
   try{active=(await cache.get('busy:'+row.user_id))!=null;}catch{}
-  return snapshotUser(row,raw,identity,admins.includes(row.user_id),active);
+  return snapshotUser(row,raw,identity,(await generationAccessFor(row.user_id,cfg)).unlimited,active);
  }));
  for(const n of [stars?.amount,stars?.purchases,rub?.amount,rub?.purchases])if(!Number.isSafeInteger(n)||n<0)throw Error('ADMIN_TOTALS_INVALID');
  return {access,generatedAt:Date.now(),userCount:total.n,paused:p.paused,control:pauseView(p),stars:stars.amount,rubMinor:rub.amount,starsPurchases:stars.purchases,rubPurchases:rub.purchases,page,pages,users};
@@ -70,6 +70,7 @@ async function requireMember(ctx){
 import {memberFavoriteIds,memberComparisonFile} from './nativeAdminModel.js';
 export async function readMemberCabinet(input,ctx){
  const {id,admin,p}=await requireMember(ctx);
+ const access=await generationAccessFor(id);
  // All data keys are derived exclusively from verified Telegram context.
  const [raw,paid,operations,purchases,active,last,favorites]=await Promise.all([
   kv.get('account:v1:'+id,{consistent:true}),
@@ -83,7 +84,7 @@ export async function readMemberCabinet(input,ctx){
  const lastId=active||last;
  const job=typeof lastId==='string'||Number.isSafeInteger(lastId)?safeLastJob(await cache.get('job:'+id+':'+String(lastId))):null;
  return {profile:{id,name:typeof u.first_name==='string'?u.first_name.slice(0,80):'',username:typeof u.username==='string'&&/^[A-Za-z0-9_]{1,32}$/.test(u.username)?u.username:''},
- balance:balanceSummary(a,paid.balance,admin),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
+ teamRole:access.role,balance:balanceSummary(a,paid.balance,access.unlimited),started:a.started,completed:a.completed,paused:p.paused,active:active!=null,lastJob:job,
  catalog:await memberCatalog(definitions),catalogOwner:admin,photoFormats:await memberPhotoFormats(),personalStyles:await db.all(PERSONAL_LIST_SQL,{':uid':id}),
  favorites:memberFavoriteIds(a,favorites),history:memberHistory(a).map(w=>({mid:w.mid,style:w.style,...(['sticker','logo','sticker_animation'].includes(w.kind)?{kind:w.kind}:{}),...(w.brand?{brand:w.brand}:{}),rootMid:w.rootMid||w.mid,parentMid:w.parentMid||null,version:w.version||null,previewAvailable:w.previewAvailable===true,title:(w.kind==='sticker'?'Стикер'+(w.phrase?' · '+w.phrase:''):w.kind==='sticker_animation'?'Анимация · GIF':w.kind==='logo'?'Логотип'+(w.brand?' · '+w.brand:'')+(w.mid.startsWith('batch_')?' · Концепция '+w.mid.split('-p').pop():''):Object.hasOwn(definitions,w.style)?definitions[w.style].name:'Портрет')+(getPreset(w.style,w.preset,definitions)?.[1]?' · '+getPreset(w.style,w.preset,definitions)[1]:''),at:w.at})),
  operations:operations.map(r=>({kind:r.kind,delta:r.delta,source:r.source,created_at:r.created_at})),purchases:safePurchases(purchases)};
@@ -580,7 +581,7 @@ export async function managePersonalStyle(input,ctx){
 }
 
 import {studioSessionId,studioSources,studioChunkInfo,studioQuote,sameStudioPrice,studioSavedDraft,STUDIO_UPLOAD_CHUNK,STUDIO_UPLOAD_MAX,STUDIO_SESSION_TTL,STUDIO_CHUNK_WRITE,STUDIO_CHUNK_READ,STUDIO_CHUNK_ONE,STUDIO_CHUNK_DELETE,STUDIO_CHUNK_SLOT_DELETE,STUDIO_CHUNK_PRUNE} from './nativeAdminModel.js';
-import {reserveGeneration,releaseGeneration,tryWelcome,account,ownedGalleryWork,backfillGallery,favoriteKey} from './accounts.js';
+import {reserveGeneration,releaseGeneration,tryWelcome,account,ownedGalleryWork,backfillGallery,favoriteKey,generationAccessFor} from './accounts.js';
 import {startBatch,batchOverview,jobKey,mark,noteStudioJob,batchDeliveryCandidate,batchRetryCandidate} from './generation.js';
 import {activeJob,isBatchParent} from './resetModel.js';
 import {markArchiveNotice,queueArchive} from './archive.js';
@@ -702,7 +703,10 @@ export async function memberStudio(input,ctx){
   }
   return {received:input.offset+count};
  }
- const {id,admin,p}=await requireMember(ctx);
+ const {id,p}=await requireMember(ctx);
+ // Only price-sensitive operations need a fresh entitlement. Administrative
+ // member actions continue to use requireMember's owner-only flag.
+ const admin=['member_studio_prepare','member_studio_start','member_studio_retry_prepare','member_studio_retry_start'].includes(action)?(await generationAccessFor(id)).unlimited:false;
  if(action==='member_studio_draft_get'){
   const stored=await kv.get(savedDraftKey(id),{consistent:true});
   const pending=await kv.get(studioLatestLaunch(id),{consistent:true});

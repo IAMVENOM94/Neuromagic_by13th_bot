@@ -1,7 +1,8 @@
+import {normalizeAccount} from './accountModel.js';
 import {METRIC_VARIANT_GROUP} from './generationMetricsModel.js';
 import {styleInfo} from './uiModel.js';
 import {db,kv,api,cache,InputFile,EndpointError,fetch,FormData,tasks} from 'sdk';
-import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL} from './nativeAdminModel.js';
+import {authorizedAdmin,staffChangeSpec,STAFF_LATEST_SQL,STAFF_LIST_SQL,STAFF_CHANGE_SQL,STAFF_EVENT_SQL,STAFF_AUDIT_SQL,ACTION_LIST_SQL,ROLE_RIGHTS,unlimitedGenerationForRole,STAFF_USAGE_SQL} from './nativeAdminModel.js';
 import {requireStaff,auditAction,manageCatalogSample,catalogWork,readCatalogPreview} from './nativeAdminData.js';
 import {autoReviewAdminView,saveAutoReviewSettings} from './generationMetrics.js';
 import {AUTO_COMP_STATS_SQL,AUTO_COMP_RECENT_SQL} from './walletSql.js';
@@ -490,7 +491,7 @@ export async function adminStaff(input,ctx){
  const actor=(await requireStaff(ctx,'staff')).id,cfg=await kv.get('private:config',{consistent:true}),owners=adminIds(cfg);
  if(input?.action==='staff_list'){
   const [staff,roles,audit]=await Promise.all([db.all(STAFF_LIST_SQL),db.all(STAFF_AUDIT_SQL),db.all(ACTION_LIST_SQL)]);
-  return {owners,staff:staff.filter(r=>!owners.includes(r.target_id)),roles,audit};
+  return {owners,staff:staff.filter(r=>!owners.includes(r.target_id)).map(r=>({...r,unlimited:unlimitedGenerationForRole(r.role)})),roles,audit};
  }
  if(input?.action==='staff_lookup'){
   const target=input.target;
@@ -498,7 +499,15 @@ export async function adminStaff(input,ctx){
   const known=await db.get('SELECT user_id FROM referral_users WHERE user_id=:uid',{':uid':target});
   const old=await db.get(STAFF_LATEST_SQL,{':uid':target});
   if(!known&&!old)throw labError('STAFF_UNKNOWN_USER','Сотрудник должен сначала открыть бота и нажать /start.');
-  return {target,role:old?.role||'none',version:old?.version||0};
+  const role=old?.role||'none';
+  const [raw,usage]=await Promise.all([
+   kv.get('account:v1:'+target,{consistent:true}),
+   db.get(STAFF_USAGE_SQL,{':min':String(target)+':',':max':String(target)+';'})
+  ]);
+  const a=normalizeAccount(raw);
+  return {target,role,version:old?.version||0,unlimited:unlimitedGenerationForRole(role),rights:[...(ROLE_RIGHTS[role]||[])],
+   usage:{started:a.started,completed:a.completed,giftCredits:a.testCredits,measured:usage.measured,priced:usage.priced,knownRubMinor:usage.known_rub_minor}};
+
  }
  if(input?.action!=='staff_change')throw labError('STAFF_INVALID');
  let p;try{p=staffChangeSpec(input,actor,owners);}catch{throw labError('STAFF_INVALID','Нельзя изменить владельца или назначить неизвестную роль.');}

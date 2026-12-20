@@ -22,7 +22,7 @@ import {showAdminUsers} from '../lib/adminUsers.js';
 import {openAdminMiniApp} from '../lib/adminMiniApp.js';
 import {rememberUser} from '../lib/userIdentity.js';
 import {issueRubInvoice} from '../lib/rubTelegram.js';
-import { account, ownedGalleryWork, isAdmin, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
+import { account, ownedGalleryWork, hasUnlimitedGeneration, reserveGeneration, showProfile, showHistory, showBalance, showAdmin, resendWork, confirmClearHistory, clearHistory, giftHelp, tryWelcome, showWelcome } from '../lib/accounts.js';
 export default async function(q){
  const ack=text=>api.answerCallbackQuery({callback_query_id:q.id,...(text?{text}:{})});
  if(!q.message||q.message.chat.type!=='private')return ack('Нет доступа');
@@ -216,7 +216,7 @@ export default async function(q){
   if((s.style==='custom'||s.customConcept)&&!normalizeDetails(s.details).length)return ack('Сначала опиши свой образ');
   const livePolicy=await economyPolicy();
   if(livePolicy.paused)return ack('Генерация временно приостановлена администратором.');
-  const pricing=stylePrice(s.style,definitions),charged=!await isAdmin(id)&&(livePolicy.creditMode||pricing.exclusive);
+  const pricing=stylePrice(s.style,definitions),charged=!await hasUnlimitedGeneration(id)&&(livePolicy.creditMode||pricing.exclusive);
   if(!s.priceQuote||s.priceQuote.price!==pricing.price||s.priceQuote.exclusive!==pricing.exclusive||s.priceQuote.charged!==charged){await ack('Проверь актуальную стоимость.');return confirm(id,s,definitions[s.style].name);}
   if(s.style!=='custom')s.styleSpec={...definitions[s.style],description:definitions[s.style].description||''};
   else delete s.styleSpec;

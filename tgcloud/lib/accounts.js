@@ -1,4 +1,4 @@
-import {MEMBER_WEB_URL} from './nativeAdminModel.js';
+import {MEMBER_WEB_URL,ADMIN_WEB_URL,staffRoleForId,unlimitedGenerationForRole,STAFF_LATEST_SQL} from './nativeAdminModel.js';
 import {api,db,kv,cache} from 'sdk';
 import {styles,getPreset} from './styles.js';
 import {registerReferral} from './referrals.js';
@@ -66,7 +66,7 @@ export async function ensureWelcome(id,{force=false,notify=true}={}){
  const seen='welcome:confirmed:v2:'+id;
  if(!force&&await cache.get(seen))return false;
  const cfg=await kv.get('private:config');
- if(adminIds(cfg).includes(id)||!await studioAccess(id))return false;
+ if((await generationAccessFor(id,cfg)).unlimited||!await studioAccess(id))return false;
  const result=await grantWelcomeStored({kv,cache},key(id),'account:mutex:'+id);
  try{await cache.set(seen,'1',{ttl:86400});}catch{}
  if(result.granted&&notify)try{await api.sendMessage({chat_id:id,text:'🎁 Добро пожаловать! Тебе начислено '+WELCOME_CREDITS+' бесплатных генераций. Бонус выдаётся один раз и не сгорает. /bonus — проверить.'});}catch{}
@@ -78,7 +78,7 @@ export async function tryWelcome(id){
 }
 export async function showWelcome(id){
  try{
-  if(await isAdmin(id))return api.sendMessage({chat_id:id,text:'👑 У администратора генерации бесплатны без личного лимита; отдельные 5 приветственных кредитов не требуются.'});
+  if(await hasUnlimitedGeneration(id))return api.sendMessage({chat_id:id,text:'👑 У администратора генерации бесплатны без личного лимита; отдельные 5 приветственных кредитов не требуются.'});
   await ensureWelcome(id,{force:true,notify:false});
   const a=await account(id);
   if(!a.welcomeGranted)return api.sendMessage({chat_id:id,text:'Приветственный бонус пока не подтверждён. Попробуй /bonus ещё раз.'});
@@ -86,14 +86,14 @@ export async function showWelcome(id){
  }catch(e){const code=String(e?.type||e?.message||'UNKNOWN');console.warn('Welcome status failed',code.slice(0,100));return api.sendMessage({chat_id:id,text:'Не удалось подтвердить бонус. Попробуй /bonus ещё раз. Код: '+(/^[A-Z_]{1,60}$/.test(code)?code:'WELCOME_STORAGE')});}
 }
 export async function reserveGeneration(id,mid,price=1,exclusive=false,expectedCharge){
- let result;const p=await economyPolicy(),admin=await isAdmin(id);
+ let result;const p=await economyPolicy(),admin=await hasUnlimitedGeneration(id);
  if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&(p.creditMode||exclusive)))return {ok:false,reason:'price_changed'};
  const available=(p.creditMode||exclusive)&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{const welcome=!admin&&p.creditMode?grantWelcome(a):{ok:false,account:a};result=reserveAccount(welcome.account,mid,Date.now(),p.creditMode,admin,available,price,exclusive);return result.ok?result.account:welcome.ok?welcome.account:null;});
  return result;
 }
 export async function reserveBatchGeneration(id,mids,price=1,exclusive=false,expectedCharge){
- let result;const p=await economyPolicy(),admin=await isAdmin(id);
+ let result;const p=await economyPolicy(),admin=await hasUnlimitedGeneration(id);
  if(typeof expectedCharge==='boolean'&&expectedCharge!==(!admin&&(p.creditMode||exclusive)))return {ok:false,reason:'price_changed'};
  const available=(p.creditMode||exclusive)&&!admin?await paidBalance(id):0;
  await mutate(id,a=>{
@@ -152,20 +152,30 @@ export async function recordDelivered(id,mid,doc,style,recipe,previewFileId){
  });
 }
 export const balanceText=(a,admin=false)=>admin?'Без личного лимита (админ)':'Генерации доступны по балансу';
-export async function isAdmin(id){return adminIds(await kv.get('private:config')).includes(id);}
+// Protected owner authorization is intentionally unchanged.
+export async function isAdmin(id){return adminIds(await kv.get('private:config',{consistent:true})).includes(id);}
+export async function generationAccessFor(id,cfg){
+ if(!Number.isSafeInteger(id)||id<=0)return {role:null,unlimited:false};
+ const config=cfg??await kv.get('private:config',{consistent:true});
+ const record=adminIds(config).includes(id)?null:await db.get(STAFF_LATEST_SQL,{':uid':id});
+ const role=staffRoleForId(config,id,record);
+ return {role,unlimited:unlimitedGenerationForRole(role)};
+}
+export async function hasUnlimitedGeneration(id){return (await generationAccessFor(id)).unlimited;}
 const btn=(text,callback_data)=>({text,callback_data});
 const send=(id,text,rows)=>api.sendMessage({chat_id:id,text,...(rows?{reply_markup:{inline_keyboard:rows}}:{})});
 export async function showProfile(id,mid){
- const a=await account(id),admin=await isAdmin(id),paid=await paidBalance(id).catch(()=>null);
+ const a=await account(id),access=await generationAccessFor(id),admin=access.unlimited,paid=await paidBalance(id).catch(()=>null);
  const rows=[[{text:'📱 Открыть личный кабинет',web_app:{url:MEMBER_WEB_URL}}],[btn('✨ Создать портрет','create')],[btn('🖼 Мои работы','history'),btn('📊 Остаток','balance')],[btn('💎 Баланс','wallet'),btn('📋 Заявки','my_orders')],[btn('💎 Тарифы','shop')]];
  rows.push([btn('🎁 Проверить бонус','welcome_bonus'),btn('🎁 Пригласить друзей','referral')]);
- if(!admin)rows.push([btn('🔒 Конфиденциальность','archive')]);
- if(admin)rows.push([btn('⚙️ Админ-панель','admin')]);
+ if(access.role!=='owner')rows.push([btn('🔒 Конфиденциальность','archive')]);
+ if(access.role==='owner')rows.push([btn('⚙️ Админ-панель','admin')]);
+ else if(access.role)rows.push([{text:'⚙️ Панель команды',web_app:{url:ADMIN_WEB_URL}}]);
  rows.push(homeRow());
- return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',(admin?'👑 Администратор':'Пользователь')+'\nTelegram ID: '+id+'\n\n'+balanceLines(a,paid,admin)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
+ return screen(id,section('✦  ЛИЧНЫЙ КАБИНЕТ',({owner:'👑 Владелец',administrator:'🛡 Администратор',moderator:'Модератор',support:'Поддержка'}[access.role]||'Пользователь')+'\nTelegram ID: '+id+'\n\n'+balanceLines(a,paid,admin)+'\n\nПодтверждённых запусков: '+a.started+'\nГотовых портретов: '+a.completed+'\nВ истории: '+a.history.length),rows,mid);
 }
 export async function showBalance(id,mid){
- const a=await account(id),admin=await isAdmin(id);
+ const a=await account(id),admin=await hasUnlimitedGeneration(id);
  const paid=await paidBalance(id).catch(()=>null);
  return screen(id,'📊 Остаток генераций\n\n'+balanceLines(a,paid,admin)+'\n\n'+(admin?'Генерации администратора бесплатны.':'Используй весь доступный баланс без ожидания следующего дня.')+' Бесплатные, подарочные и купленные кредиты не сгорают. Скачивание готовых работ не расходует генерации. При подтверждённом техническом сбое попытка возвращается на общий баланс. При неизвестном результате нужна ручная проверка; повтор не запускается.',[[btn('💎 Пополнить баланс','shop')],[btn('👤 Профиль','profile')],homeRow()],mid);
 }

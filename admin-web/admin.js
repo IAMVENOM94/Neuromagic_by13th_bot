@@ -948,6 +948,11 @@ $('notice-save').onclick=()=>{
 
 let staffSeq=0,staffLookupSeq=0,staffBusy=false,staffTarget=null;
 const roleNames={owner:'Владелец',administrator:'Администратор',moderator:'Модератор',support:'Поддержка',none:'Нет доступа'};
+const roleHints={administrator:'∞ генераций; пользователи, продажи, маркетинг, технические ошибки, жалобы и компенсации.',moderator:'Генерации по балансу; просмотр отзывов и закрытие жалоб без компенсации.',support:'Генерации по балансу; обращения, отзывы и диагностика.',none:'Обычный баланс и личный кабинет. Сотрудник лишится доступа к панели.'};
+const rightLabels={overview:'Сводка',members:'Пользователи',finance:'Финансы',marketing:'Маркетинг',technical:'Диагностика',quality:'Отзывы',quality_close:'Закрытие жалоб',quality_compensate:'Компенсации',casework:'Обращения'};
+function staffRoleHint(){$('staff-role-hint').textContent=roleHints[$('staff-role').value]||'';}
+function clearStaffDetails(){$('staff-details').hidden=true;$('staff-bonus').hidden=true;}
+
 function can(right){return Array.isArray(data?.access?.rights)&&data.access.rights.includes(right);}
 function applyRole(){
  const name=data?.access?.role;
@@ -982,7 +987,7 @@ function loadStaff(){
   if(e||!x){$('staff-status').textContent='Список недоступен.';return;}
   $('staff-owners').replaceChildren(el('p','Защищённые владельцы: '+x.owners.join(', '),'detail'));
   for(const id of ['staff-list','staff-roles-log','staff-action-log'])$(id).replaceChildren();
-  for(const r of x.staff){const row=logLine('ID '+r.target_id,roleNames[r.role]+' · версия '+r.version);const b=el('button','Изменить','secondary');b.type='button';b.onclick=()=>{$('staff-target').value=String(r.target_id);lookupStaff();};row.append(b);$('staff-list').append(row);}
+  for(const r of x.staff){const row=logLine('ID '+r.target_id,roleNames[r.role]+' · '+(r.unlimited?'∞ генераций':'по балансу')+' · версия '+r.version);const b=el('button','Изменить','secondary');b.type='button';b.onclick=()=>{$('staff-target').value=String(r.target_id);lookupStaff();};row.append(b);$('staff-list').append(row);}
   if(!x.staff.length)$('staff-list').append(el('p','Сотрудники ещё не назначены.','detail'));
   for(const r of x.roles)$('staff-roles-log').append(logLine('ID '+r.target_id+' → '+roleNames[r.role],'Владелец '+r.actor_id+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
   for(const r of x.audit)$('staff-action-log').append(logLine(r.action+(r.target?' · '+r.target:''),'ID '+r.actor_id+' · '+new Date(r.created_at).toLocaleString('ru-RU')));
@@ -991,7 +996,7 @@ function loadStaff(){
 function lookupStaff(){
  if(!can('staff')||staffBusy)return;
  const target=Number($('staff-target').value.trim());
- staffTarget=null;$('staff-save').disabled=true;
+ staffTarget=null;$('staff-save').disabled=true;clearStaffDetails();
  if(!Number.isSafeInteger(target)||target<=0){$('staff-status').textContent='Укажи Telegram ID.';return;}
  const seq=++staffLookupSeq;
  rpc('adminInsights',{action:'staff_lookup',target},(e,x)=>{
@@ -999,9 +1004,18 @@ function lookupStaff(){
   if(e||!x){$('staff-status').textContent='Пользователь не найден или является защищённым владельцем. Сначала /start.';return;}
   if(Number($('staff-target').value)!==target)return;
   staffTarget=x;$('staff-current').textContent='Текущая роль: '+roleNames[x.role]+' · версия '+x.version;$('staff-role').value=x.role;$('staff-save').disabled=false;
+  $('staff-details').hidden=false;
+  $('staff-benefit').textContent=x.unlimited?'Генерации: ∞ без личных списаний':'Генерации: по балансу · бесплатные/подарочные '+number(x.usage?.giftCredits);
+  $('staff-rights').textContent='Права: '+((x.rights||[]).map(r=>rightLabels[r]||r).join(', ')||'нет');
+  const u=x.usage;
+  $('staff-usage').textContent=u?'За всё время: '+number(u.started)+' запусков · '+number(u.completed)+' готово. Сверенные расходы: '+(u.knownRubMinor==null?'нет данных':money('rub',u.knownRubMinor))+' ('+number(u.priced)+' из '+number(u.measured)+' учтённых API-ответов).':'Статистика недоступна.';
+  $('staff-bonus').hidden=x.unlimited||x.role==='none'||!can('gift');staffRoleHint();
  });
 }
-$('staff-target').oninput=()=>{staffLookupSeq++;staffTarget=null;$('staff-save').disabled=true;$('staff-current').textContent='';};
+$('staff-target').oninput=()=>{staffLookupSeq++;staffTarget=null;$('staff-save').disabled=true;$('staff-current').textContent='';clearStaffDetails();};
+$('staff-role').onchange=staffRoleHint;
+$('staff-bonus').onclick=()=>{if(!can('gift')||staffBusy||!staffTarget||staffTarget.unlimited||staffTarget.role==='none')return;const target=staffTarget.target;selectTab('members');openUserCard(target);};
+
 $('staff-lookup').onclick=lookupStaff;
 $('staff-save').onclick=()=>{
  if(!can('staff')||staffBusy||!staffTarget)return;
@@ -1015,7 +1029,7 @@ $('staff-save').onclick=()=>{
    loadStaff();lookupStaff();
   });
  };
- const text='ID '+target+': '+roleNames[role]+'?';
+ const text='ID '+target+': '+roleNames[role]+'? '+(roleHints[role]||'');
  if(typeof tg?.showConfirm==='function')tg.showConfirm(text,ok=>{if(ok)start();});else if(window.confirm(text))start();
 };
 
@@ -2325,7 +2339,8 @@ function renderMember(x){
  memberData=x;
  studioPopulate();
  restoreStudioFields(x.profile.id);
- $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
+ $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id,x.teamRole?roleNames[x.teamRole]:''].filter(Boolean).join(' · ');
+ $('member-team-open').hidden=!x.teamRole;
  $('member-total').textContent=x.balance.admin?'∞':number(x.balance.total);
  $('member-balance').textContent='Бесплатные и подарочные: '+number(x.balance.free)+' · Общий кошелёк: '+number(x.balance.paid);
  $('member-job').textContent=x.paused?'Студия временно приостановлена.':x.active?'Обработка: '+(x.lastJob?.stage||'выполняется'):'Готов к новой обработке';
@@ -2620,6 +2635,7 @@ function initMember(){
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);
  $('member-chat-profile').onclick=()=>memberSend({action:'member_menu',menu:'profile'},true);
+ $('member-team-open').onclick=()=>{if(memberData?.teamRole&&!memberBusy)location.assign(location.pathname);};
  initStudio();initWalletShop();initPersonal();initMemberGrowth();initMemberPreferences();initGalleryFilters();initGalleryViewer();initStickerPacks();$('member-refresh').onclick=loadMember;$('member-back').onclick=()=>tg?.close();
  $('member-cabinet').hidden=false;memberButtons(true);const tab=new URLSearchParams(location.search).get('tab');memberTab(['home','catalog','works','wallet','more'].includes(tab)?tab:'home');loadMember();
 }
