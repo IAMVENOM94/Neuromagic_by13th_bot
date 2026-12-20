@@ -266,6 +266,7 @@ export const HELI_MODELS=Object.freeze([
 ]);
 export const VIDEO_PRESET='Cinematic dark fantasy, one continuous shot. Slow camera push in. Preserve exact identity, expression, facial features, anatomy, outfit and hands. The glowing owl spreads its wings gently; golden sparks drift. The black raven turns its head as violet magic flows around its feathers. Fabric moves gently, mist drifts through the moonlit forest. Natural movement, no cuts, no face morphing, no extra limbs, no flicker.';
 export const HELI_KEY=/^sk-heli-[A-Za-z0-9._-]{8,240}$/;
+export const HELI_BRIDGE_KEY=/^nmbridge-[A-Za-z0-9_-]{32,120}$/;
 export const VIDEO_ID=/^video_[A-Za-z0-9_-]{1,150}$/;
 export const FILE_ID=/^file_[A-Za-z0-9_-]{1,150}$/;
 export const REQUEST_ID=/^[a-f0-9]{32}$/;
@@ -291,21 +292,36 @@ export function publicVideo(j){
  return {requestId,model,status,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null};
 }
 
-export function createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64}){
+export function createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64}){
 const BASE='https://getheli.ru/v1';
+const BRIDGE='https://neuromagic.app.n8n.cloud/webhook/neuromagic-heli-bridge-v1';
 const read=k=>kv.get(k,{consistent:true});
 const keyId=id=>'private:heli-video:key:'+id, headId=id=>'heli-video:current:'+id, sourceId=id=>'heli-video:source:'+id, runId=(id,r)=>'heli-video:run:'+id+':'+r;
 const error=(code,message)=>new EndpointError(message,{code});
 const fail=(code,message)=>{throw error(code,message);};
-const keyValid=k=>typeof k==='string'&&HELI_KEY.test(k);
+const isBridge=k=>typeof k==='string'&&HELI_BRIDGE_KEY.test(k);
+const keyValid=k=>typeof k==='string'&&(HELI_KEY.test(k)||isBridge(k));
 async function owner(ctx){if(!authorizedAdmin(await read('private:config'),ctx))fail('ADMIN_DENIED','Видеотесты доступны только владельцу.');return ctx.initData.user.id;}
 async function lock(id,fn){
  const k='heli-video:lock:'+id,token=String(Date.now())+':'+Math.random();
  if(!await cache.add(k,token,{ttl:120}))fail('VIDEO_BUSY','Операция уже выполняется. Обнови статус.');
  try{return await fn();}finally{try{if(await cache.get(k)===token)await cache.delete(k);}catch{}}
 }
+function bridgeBody(path,init){
+ const method=init.method??'GET';
+ if(method==='GET'&&path==='/key/status')return {action:'key_status'};
+ if(method==='GET'&&path==='/models?kind=video')return {action:'catalog'};
+ if(method==='POST'&&path==='/videos')return {action:'start',payload:JSON.parse(init.body)};
+ const m=/^\/videos\/(video_[A-Za-z0-9_-]{1,150})(?:\/(cancel|content))?$/.exec(path);
+ if(m&&method===(m[2]==='cancel'?'POST':'GET'))return {action:m[2]||'status',id:m[1]};
+ throw Error('HELI_BAD_RESPONSE');
+}
 async function request(key,path,init={}){
- try{return await fetch(BASE+path,{...init,headers:{Authorization:'Bearer '+key,...init.headers}});}
+ const bridged=isBridge(key),body=bridged?bridgeBody(path,init):null;
+ try{
+  if(bridged)return await fetch(BRIDGE,{method:'POST',headers:{'X-Neuromagic-Bridge':key,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error'});
+  return await fetch(BASE+path,{...init,headers:{Authorization:'Bearer '+key,...init.headers}});
+ }
  catch(e){
   const detail=String(e?.message??'')+' '+String(e?.name??'');
   const kind=/timeout|timed out|abort/i.test(detail)?'TIMEOUT':/certificate|tls|ssl/i.test(detail)?'TLS':/dns|enotfound|getaddrinfo/i.test(detail)?'DNS':/forbidden|blocked|not allowed|denied|allowlist/i.test(detail)?'BLOCKED':'';
@@ -327,7 +343,7 @@ async function source(id){
 }
 async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
- return {connected:!!c,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,available:c?.available?.includes(m.id)===true})),preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
+ return {connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,available:c?.available?.includes(m.id)===true})),preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');
@@ -350,10 +366,10 @@ async function videoAdmin(input,ctx){
   const j=await current(id);
   if(action==='video_connect'){
    const key=typeof input.key==='string'?input.key.trim():'';
-   if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ sk-heli-… и подтверди хранение на сервере на 48 часов.');
+   if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ Heli или отдельный секрет моста nmbridge-… и подтверди хранение на 48 часов.');
    let c;try{c=await verify(key);}catch(e){fail('KEY_'+errCode(e),'Проверка ключа Heli: '+errCode(e));}
    if(activeVideo(j)&&j.keyId!==c.keyId)fail('VIDEO_ACTIVE','Нельзя сменить ключ во время активной или неопределённой задачи.');
-   const prev=await config(id);if(prev?.keyId===c.keyId){c.available=prev.available??[];c.catalogAt=prev.catalogAt??null;}
+   const prev=await config(id);if(prev?.keyId===c.keyId&&isBridge(prev.key)===isBridge(c.key)){c.available=prev.available??[];c.catalogAt=prev.catalogAt??null;}
    await kv.set(keyId(id),c,{ttl:KEY_TTL});return state(id);
   }
   if(action==='video_disconnect'){
@@ -450,16 +466,19 @@ async function runHeliVideo(x){
   if(j.status==='local_queued'){
    const p=await economyPolicy();if(p.paused||p.cap===0||Date.now()-j.createdAt>=SOURCE_TTL*1000){await save(id,j,{status:'failed',code:'START_EXPIRED_OR_PAUSED'});return;}
    j=await save(id,j,{status:'uploading'});
-   let file;try{
+   let imageUrl;try{
     const bytes=await downloadSource(api,j.source.fileId);
     if(memberPreviewMime(bytes,10*1024*1024)!==j.source.mime)throw Error('HELI_BAD_FILE');
-    const form=new FormData(),ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[j.source.mime];
-    form.append('file',new InputFile(bytes,'source.'+ext,{type:j.source.mime}));
-    file=await json(c.key,'/files',{method:'POST',body:form});if(!FILE_ID.test(file?.id??''))throw Error('HELI_BAD_FILE');
+    if(isBridge(c.key))imageUrl='data:'+j.source.mime+';base64,'+encodeBase64(bytes);
+    else{
+     const form=new FormData(),ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[j.source.mime];
+     form.append('file',new InputFile(bytes,'source.'+ext,{type:j.source.mime}));
+     const file=await json(c.key,'/files',{method:'POST',body:form});if(!FILE_ID.test(file?.id??''))throw Error('HELI_BAD_FILE');imageUrl=file.id;
+    }
    }catch(e){await save(id,j,{status:'failed',code:errCode(e)});return;}
    // Commit the paid POST claim before calling Heli. Never retry a submission.
    j=await save(id,j,{status:'submitting'});
-   try{j=await save(id,j,providerJob(await json(c.key,'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...j.spec,image_url:file.id})}))); }
+   try{j=await save(id,j,providerJob(await json(c.key,'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...j.spec,image_url:imageUrl})}))); }
    catch(e){const code=errCode(e);await save(id,j,{status:/^HELI_HTTP_(400|401|402|403|404|413|422|429)$/.test(code)?'failed':'unknown',code});return;}
   }else if(['queued','in_progress'].includes(j.status)&&VIDEO_ID.test(j.providerId??'')){
    try{j=await save(id,j,providerJob(await json(c.key,'/videos/'+j.providerId),j.providerId));}

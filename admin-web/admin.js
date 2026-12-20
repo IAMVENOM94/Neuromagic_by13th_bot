@@ -2811,7 +2811,7 @@ const heliLabels={local_queued:'Принято сервером',uploading:'За
 const heliClosed=['completed','failed','expired','cancelled','resolved'];
 const heliActive=()=>!!heliState?.job&&!heliClosed.includes(heliState.job.status);
 function heliExplain(code){
- const labels={VIDEO_KEY_FORMAT:'Неверный формат ключа. Нужен ключ sk-heli-… из кабинета Heli.',ADMIN_DENIED:'Видеотесты доступны только владельцу бота.',VIDEO_BUSY:'Предыдущий запрос ещё выполняется. Дождись ответа или обнови статус.',VIDEO_ACTIVE:'Сначала заверши текущий тест.',VIDEO_KEY:'Подключи действующий ключ Heli.',HELI_HTTP_401:'Heli отклонил ключ (401). Проверь, что он активен.',HELI_HTTP_403:'Heli отказал в доступе (403). Проверь настройки ключа.',HELI_HTTP_429:'Heli ограничил частоту запросов (429). Повтори проверку позже.',HELI_HTTP_402:'Недостаточный баланс Heli (402).',HELI_NETWORK:'Сервер Telegram не смог связаться с Heli.',HELI_NETWORK_TIMEOUT:'Heli не ответил вовремя.',HELI_NETWORK_TLS:'Ошибка защищённого соединения с Heli.',HELI_NETWORK_DNS:'Не удалось разрешить адрес Heli.',HELI_NETWORK_BLOCKED:'Сервер заблокировал внешний запрос к Heli.',HELI_BAD_RESPONSE:'Heli вернул неожиданный ответ API.'};
+ const labels={VIDEO_KEY_FORMAT:'Проверь формат: nmbridge-… для n8n или sk-heli-… для прямого подключения.',ADMIN_DENIED:'Видеотесты доступны только владельцу бота.',VIDEO_BUSY:'Предыдущий запрос ещё выполняется. Дождись ответа или обнови статус.',VIDEO_ACTIVE:'Сначала заверши текущий тест.',VIDEO_KEY:'Подключи действующий ключ Heli.',HELI_HTTP_401:'Доступ отклонён (401). Проверь ключ Heli или секрет моста n8n.',HELI_HTTP_404:'Адрес не найден (404). Для n8n проверь публикацию workflow.',HELI_HTTP_403:'Heli отказал в доступе (403). Проверь настройки ключа.',HELI_HTTP_429:'Heli ограничил частоту запросов (429). Повтори проверку позже.',HELI_HTTP_402:'Недостаточный баланс Heli (402).',HELI_NETWORK:'Сервер Telegram не смог связаться с выбранным сервисом.',HELI_NETWORK_TIMEOUT:'Heli не ответил вовремя.',HELI_NETWORK_TLS:'Ошибка защищённого соединения с Heli.',HELI_NETWORK_DNS:'Не удалось разрешить адрес Heli.',HELI_NETWORK_BLOCKED:'Сервер заблокировал внешний запрос к Heli.',HELI_BAD_RESPONSE:'Heli вернул неожиданный ответ API.'};
  const phase=code.startsWith('KEY_')?'Проверка ключа: ':code.startsWith('CATALOG_')?'Каталог моделей: ':'';
  const inner=code.replace(/^(KEY_|CATALOG_)/,'');
  return phase+(labels[inner]||'Операция не подтверждена.')+' Код: '+code;
@@ -2833,7 +2833,12 @@ function heliControls(){
  const price=m?number(m.min*d)+(m.min!==m.max?'–'+number(m.max*d):'')+' ₽':'—';
  $('heli-video-price').textContent='Ориентировочная стоимость: '+price;
  $('heli-video-start').disabled=heliBusy||!s?.connected||!s.source||!m?.available||active||s.paused||!$('heli-video-prompt').value.trim();
- $('heli-video-connect').disabled=heliBusy||!$('heli-video-key').value.trim();
+ const bridge=$('heli-video-transport').value==='bridge',key=$('heli-video-key').value.trim();
+ $('heli-video-connect').disabled=heliBusy||!(bridge?/^nmbridge-[A-Za-z0-9_-]{32,120}$/.test(key):/^sk-heli-[A-Za-z0-9._-]{8,240}$/.test(key));
+ $('heli-video-transport').disabled=heliBusy;
+ $('heli-video-generate').disabled=heliBusy;
+ $('heli-video-copy').disabled=heliBusy||!bridge||!/^nmbridge-[A-Za-z0-9_-]{32,120}$/.test(key);
+ $('heli-video-reveal').disabled=$('heli-video-copy').disabled;
  $('heli-video-balance').disabled=heliBusy||!s?.connected;
  $('heli-video-catalog').disabled=heliBusy||!s?.connected;
  $('heli-video-disconnect').hidden=!s?.connected;$('heli-video-disconnect').disabled=heliBusy||active;
@@ -2847,7 +2852,7 @@ function heliControls(){
 }
 function heliRender(s){
  heliState=s;const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
- $('heli-video-connection').textContent=s.connected?'Heli подключён · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
+ $('heli-video-connection').textContent=s.connected?'Heli подключён'+(s.transport==='bridge'?' через n8n':'')+' · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
  $('heli-video-source').textContent=s.source?'Исходник принят · сообщение '+s.source.messageId+' · '+new Date(s.source.at).toLocaleTimeString('ru-RU'):'Фото не выбрано или срок 1 час истёк.';
  heliOptions($('heli-video-model'),s.models.map(m=>[m.id,m.name+(s.connected&&!m.available?(s.catalogAt?' · недоступна':' · проверяем') :''),s.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
  if(!$('heli-video-prompt').value)$('heli-video-prompt').value=s.preset;
@@ -2887,7 +2892,30 @@ async function heliPhoto(file){
  }catch(e){URL.revokeObjectURL(url);$('heli-video-status').textContent=e?.message||'Ошибка загрузки. Используй /lab_photo.';}
  finally{heliBusy=false;heliControls();}
 }
+function heliTransportChanged(){
+ const bridge=$('heli-video-transport').value==='bridge',field=$('heli-video-key');
+ field.type='password';field.value='';field.placeholder=bridge?'nmbridge-…':'sk-heli-…';
+ $('heli-video-key-label').textContent=bridge?'Секрет моста n8n':'Ключ Heli';
+ $('heli-video-bridge-setup').hidden=!bridge;
+ $('heli-video-key-help').textContent=bridge?'Секрет моста сохраняется на сервере на 48 часов. Ключ Heli остаётся в Credentials n8n.':'Ключ Heli сохраняется на сервере на 48 часов. Не отправляй ключ в сообщения.';
+ $('heli-video-reveal').textContent='Показать секрет';$('heli-video-key-status').textContent='';heliControls();
+}
+$('heli-video-transport').onchange=heliTransportChanged;
 $('heli-video-key').oninput=heliControls;
+$('heli-video-generate').onclick=()=>{
+ if(heliBusy||$('heli-video-transport').value!=='bridge')return;
+ const field=$('heli-video-key');field.value='nmbridge-'+Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');field.type='password';$('heli-video-reveal').textContent='Показать секрет';
+ $('heli-video-key-status').textContent='Секрет создан. Скопируй его в Header Auth в n8n, затем подключи мост.';heliControls();
+};
+$('heli-video-copy').onclick=async()=>{
+ if($('heli-video-copy').disabled)return;
+ try{await navigator.clipboard.writeText($('heli-video-key').value);$('heli-video-key-status').textContent='Секрет скопирован.';}
+ catch{$('heli-video-key-status').textContent='Копирование недоступно. Нажми «Показать секрет» и скопируй вручную.';}
+};
+$('heli-video-reveal').onclick=()=>{
+ if($('heli-video-reveal').disabled)return;
+ const field=$('heli-video-key');field.type=field.type==='password'?'text':'password';$('heli-video-reveal').textContent=field.type==='password'?'Показать секрет':'Скрыть секрет';
+};
 async function heliCatalog(){
  const s=await heliAction('video_catalog',{},'Каталог обновлён.');
  if(s){const count=s.models.filter(m=>m.available).length;$('heli-video-key-status').textContent=count?'Ключ подтверждён. Доступно моделей: '+count+' из '+s.models.length+'.':'Ключ подтверждён, но ни одна из выбранных моделей не найдена в каталоге Heli.';}
@@ -2895,9 +2923,9 @@ async function heliCatalog(){
 $('heli-video-connect').onclick=async()=>{
  if(heliBusy||!can('video'))return;
  const key=$('heli-video-key').value.trim();
- if(!key.startsWith('sk-heli-')){$('heli-video-key-status').textContent=heliExplain('VIDEO_KEY_FORMAT');return;}
+ if(!($('heli-video-transport').value==='bridge'?/^nmbridge-[A-Za-z0-9_-]{32,120}$/.test(key):/^sk-heli-[A-Za-z0-9._-]{8,240}$/.test(key))){$('heli-video-key-status').textContent=heliExplain('VIDEO_KEY_FORMAT');return;}
  const s=await heliAction('video_connect',{key,confirmed:true},'Ключ подтверждён, проверяем модели…');
- if(s?.connected){$('heli-video-key').value='';heliControls();await heliCatalog();}
+ if(s?.connected){$('heli-video-key').type='password';$('heli-video-key').value='';$('heli-video-reveal').textContent='Показать секрет';heliControls();await heliCatalog();}
 };
 $('heli-video-catalog').onclick=()=>heliCatalog();
 $('heli-video-disconnect').onclick=()=>catalogConfirm('Удалить сохранённый ключ Heli?',()=>heliAction('video_disconnect',{},'Ключ удалён.'));

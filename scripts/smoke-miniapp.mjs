@@ -257,6 +257,14 @@ try{
   await page.locator('[data-tab="video"]').click();
   await page.getByText('Heli не подключён',{exact:true}).waitFor();
   assert.equal(await page.locator('#heli-video-start').isDisabled(),true);
+  await page.locator('#heli-video-generate').click();
+  assert.match(await page.locator('#heli-video-key').inputValue(),/^nmbridge-[a-f0-9]{64}$/);
+  await page.locator('#heli-video-reveal').click();
+  assert.equal(await page.locator('#heli-video-key').getAttribute('type'),'text');
+  await page.locator('#heli-video-reveal').click();
+  assert.equal(await page.locator('#heli-video-key').getAttribute('type'),'password');
+  await page.locator('#heli-video-transport').selectOption('direct');
+  assert.equal(await page.locator('#heli-video-key').inputValue(),'');
   await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');
   await page.locator('#heli-video-connect').click();
   await page.getByText(/Heli подключён/).waitFor();

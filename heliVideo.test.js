@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService} from './tgcloud/lib/nativeAdminModel.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
-import {decodeBase64} from './tgcloud/lib/base64.js';
-const key='sk-heli-fixture-12345678',owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
+import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
+const key='sk-heli-fixture-12345678',bridgeKey='nmbridge-'+ 'b'.repeat(64),owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
 const spec={model,duration:5,aspect:'9:16',resolution:'',audio:false,prompt:'Slow camera',confirmed:true,requestId,sourceMessage:20};
 test('video model allowlist and explicit confirmation',()=>{
  assert.equal(videoSpec(spec,[model]).model,model);
@@ -31,8 +31,16 @@ export const memberPreviewMime=b=>b?.[0]===255?'image/jpeg':null;
 export const imageDimensions=()=>({width:540,height:960});
 export const economyPolicy=async()=>({paused:f.pause,cap:100});
 export async function fetch(url,options){
- const path=new URL(url).pathname;assert.equal(new URL(url).origin,'https://getheli.ru');assert.equal(options.headers.Authorization,'Bearer '+key);
- f.calls.push({path,method:options.method??'GET',body:options.body});
+ let path=new URL(url).pathname,body=options.body,method=options.method??'GET';
+ if(new URL(url).origin==='https://neuromagic.app.n8n.cloud'){
+  assert.equal(path,'/webhook/neuromagic-heli-bridge-v1');assert.equal(method,'POST');
+  assert.equal(options.headers['X-Neuromagic-Bridge'],bridgeKey);assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,'error');
+  const b=JSON.parse(body);assert.ok(['key_status','catalog','start','status','cancel','content'].includes(b.action));
+  f.bridgeActions??=[];f.bridgeActions.push(b.action);
+  path=({key_status:'/v1/key/status',catalog:'/v1/models',start:'/v1/videos',status:'/v1/videos/'+b.id,cancel:'/v1/videos/'+b.id+'/cancel',content:'/v1/videos/'+b.id+'/content'})[b.action];
+  method=['start','cancel'].includes(b.action)?'POST':'GET';body=b.payload?JSON.stringify(b.payload):undefined;
+ }else{assert.equal(new URL(url).origin,'https://getheli.ru');assert.equal(options.headers.Authorization,'Bearer '+key);}
+ f.calls.push({path,method,body});
  const ok=data=>({ok:true,status:200,json:async()=>data});
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
@@ -50,7 +58,7 @@ export async function fetch(url,options){
  throw Error('unexpected path '+path);
 }
 test('owner-only integration; source, key check, exactly one paid submission, poll and MP4',async()=>{
- const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64});
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
   const ctx=id=>({initData:{user:{id}}});
   const setup=async()=>{
    f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
@@ -82,4 +90,28 @@ test('owner-only integration; source, key check, exactly one paid submission, po
   await setup();f.pause=true;await assert.rejects(start(),e=>e.parameters.code==='VIDEO_PAUSED');
   await setup();f.postMode='reject';await start();await runHeliVideo({id:owner,requestId});s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.status,'failed');assert.equal(s.job.code,'HELI_HTTP_402');
 
+});
+
+test('n8n bridge: separate token, data URL, fixed paths, successful MP4 and no repeated paid request',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}};
+ const setup=async()=>{
+  f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
+  await assert.rejects(videoAdmin({action:'video_connect',key:'nmbridge-short',confirmed:true},ctx),e=>e.parameters.code==='VIDEO_KEY_FORMAT');
+  const s=await videoAdmin({action:'video_connect',key:bridgeKey,confirmed:true},ctx);
+  assert.equal(s.transport,'bridge');assert.equal(s.balance,1000);assert.ok(!JSON.stringify(s).includes(bridgeKey));
+  await videoAdmin({action:'video_catalog'},ctx);
+ };
+ await setup();
+ await videoAdmin({action:'video_start',...spec},ctx);
+ await runHeliVideo({id:owner,requestId});
+ const posted=f.calls.find(x=>x.path==='/v1/videos');
+ assert.equal(JSON.parse(posted.body).image_url,'data:image/jpeg;base64,'+encodeBase64(jpeg));
+ assert.equal(f.calls.some(x=>x.path==='/v1/files'),false);
+ await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+ assert.deepEqual(f.bridgeActions,['key_status','catalog','start','status','content']);
+ assert.equal((await videoAdmin({action:'video_state'},ctx)).job.delivery,'sent');assert.equal(f.sent.length,1);
+ await setup();f.postMode='unknown';await videoAdmin({action:'video_start',...spec},ctx);
+ await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+ assert.equal((await videoAdmin({action:'video_state'},ctx)).job.status,'unknown');assert.equal(f.bridgeActions.filter(x=>x==='start').length,1);
 });
