@@ -225,7 +225,7 @@ test('upload fragments are replay-safe, scoped to user and session and can be ex
 });
 test('studio routes through verified user context, confirms quote before reservation and does not take arbitrary file IDs',()=>{
  const source=readFileSync(new URL('./tgcloud/lib/nativeAdminData.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('export async function memberStudio'),source.indexOf('import {nativeStarsShop'));
- assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,admin,p\}=await requireMember\(ctx\)/);
+ assert.match(code,/const id=verifiedMemberId\(ctx\)/);assert.match(code,/const \{id,p\}=await requireMember\(ctx\)/);assert.match(code,/await generationAccessFor\(id\)\)\.unlimited/);assert.doesNotMatch(code,/input\.(role|admin|unlimited)/);
  assert.match(code,/ownedGalleryWork\(id,sources\[0\]\.mid\)/);
  assert.match(code,/if\(input.confirmed!==true\)/);
  const start=code.slice(code.indexOf("if(action==='member_studio_start')"));
