@@ -25,7 +25,7 @@ export async function changeAdminPause(input,ctx){
  catch(e){const code=['PAUSE_STALE','PAUSE_INVALID','ECONOMY_BUSY','ADMIN_DENIED'].includes(e?.message)?e.message:'PAUSE_UNKNOWN';throw new EndpointError('Состояние не подтверждено. Обнови данные перед новой операцией.',{code});}
 }
 
-import {reportWindow,normalizeTrend,ratio,TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,METRIC_START_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,analyticsWorkbook,ACTIVATION_SQL,SERVICE_USAGE_SQL,COMMERCIAL_WALLET_SQL,PAYMENT_RECONCILIATION_SQL,API_COST_SQL,apiEconomics} from './adminOpsModel.js';
+import {reportWindow,normalizeTrend,ratio,TREND_SQL,MONTH_TREND_SQL,REPEAT_PURCHASE_SQL,REPEAT_GENERATION_SQL,D7_SQL,METRIC_START_SQL,REF_SUMMARY_SQL,REF_LEADERS_SQL,analyticsWorkbook,ACTIVATION_SQL,SERVICE_USAGE_SQL,COMMERCIAL_WALLET_SQL,PAYMENT_RECONCILIATION_SQL,API_COST_SQL,apiEconomics,parseApiCostImport,apiCostImportSql,API_COST_MISSING_SQL} from './adminOpsModel.js';
 import {METRIC_GROUP_SQL} from './generationMetricsModel.js';
 async function collect(days){
  const now=Date.now();let w;try{w=reportWindow(days,now);}catch{throw new EndpointError('Некорректный период.',{code:'INVALID_PERIOD'});}
@@ -38,6 +38,31 @@ async function collect(days){
   economics:{from:w.since,to:w.until,activation:activation.firsts,services,wallet,payments,cost:apiEconomics(cost,rubMinor,wallet,values.reduce((sum,row)=>sum+row.stars,0))}};
 }
 export async function readAnalytics(input,ctx){await requireStaff(ctx,'finance');return collect(input?.days??7);}
+// Owner-only reconciliation. Cannot charge, refund or call a provider.
+export async function adminApiCosts(input,ctx){
+ const admin=await requireAdmin(ctx);
+ if(input?.action==='cost_missing'){
+  let w;try{w=reportWindow(input.days??7);}catch{throw new EndpointError('Некорректный период.',{code:'INVALID_PERIOD'});}
+  const cursor=input.cursor??null;
+  if(cursor&&(!Number.isSafeInteger(cursor.at)||cursor.at<0||typeof cursor.id!=='string'||!/^[1-9]\d{0,15}:[A-Za-z0-9_-]{1,100}$/.test(cursor.id)))throw new EndpointError('Обнови список затрат.',{code:'COST_INVALID'});
+  const args={':since':w.since,':until':w.until,':at':cursor?.at??null,':id':cursor?.id??null};
+  const rows=await db.all(API_COST_MISSING_SQL,args),items=rows.slice(0,50),last=items.at(-1);
+  return {items,cursor:rows.length>50?{at:last.created_at,id:last.id}:null};
+ }
+ if(!['cost_preview','cost_commit'].includes(input?.action))throw new EndpointError('Неизвестная операция.',{code:'COST_INVALID'});
+ let spec;try{spec=apiCostImportSql(parseApiCostImport(input.rows,input.source));}catch{throw new EndpointError('Проверь формат ID;рубли, источник и лимит 50 строк.',{code:'COST_INVALID'});}
+ const result=async()=>await db.all(spec.preview,spec.params);
+ const summarize=rows=>({rows,ready:rows.every(r=>['new','same'].includes(r.state)),newCount:rows.filter(r=>r.state==='new').length,sameCount:rows.filter(r=>r.state==='same').length,newRubMinor:rows.filter(r=>r.state==='new').reduce((n,r)=>n+r.rub_minor,0)});
+ const before=summarize(await result());
+ if(input.action==='cost_preview')return before;
+ if(input.confirmed!==true)throw new EndpointError('Подтверди запись сверенных затрат.',{code:'COST_CONFIRM'});
+ if(!before.ready)return {...before,saved:false};
+ const written=await db.run(spec.commit,spec.params);
+ const after=summarize(await result());
+ if(!after.ready||after.newCount!==0)return {...after,saved:false};
+ if(written.rowsAffected>0)await auditAction(admin,'api_cost_reconcile',String(written.rowsAffected));
+ return {...after,saved:true,inserted:written.rowsAffected};
+}
 export async function exportAnalytics(input,ctx){
  const id=await requireAdmin(ctx);
  if(input?.confirmed!==true||typeof input?.requestId!=='string'||!/^[a-f0-9]{32}$/.test(input.requestId))throw new EndpointError('Подтверди экспорт.',{code:'EXPORT_INVALID'});

@@ -207,8 +207,8 @@ function renderAdvanced(x){
  if(e){
   const rub=v=>v==null?'неизвестно':money('rub',v);
   root.append(logLine('Первая доставка PNG: '+number(e.activation),'Первые зарегистрированные доставки за период по МСК.'),
-   logLine('Учтённая себестоимость API: '+rub(e.cost.knownRubMinor),'Тарифицировано записей: '+e.cost.pricedCalls+' из '+e.cost.measuredCalls+'. Источник — сверенный учёт затрат.'),
-   logLine('Приблизительная рублёвая маржа до комиссий: '+rub(e.cost.rubBeforeFees),'По подтверждённой рублёвой выручке и учтённым расходам.'));
+   logLine('Сверенные затраты на генерации: '+rub(e.cost.knownRubMinor),'Учтено '+e.cost.pricedCalls+' из '+e.cost.measuredCalls+' терминальных записей; без стоимости: '+Math.max(0,e.cost.measuredCalls-e.cost.pricedCalls)+'. Не включает неподтверждённые или неучтённые расходы.'),
+   logLine('Разница рублёвой выручки и учтённых затрат: '+rub(e.cost.rubBeforeFees),'Не чистая прибыль: до комиссий, налогов и других расходов. При Stars, возвратах или неполной сверке не рассчитывается.'));
   const service={photo:'Фото',logo:'Логотипы',sticker:'Стикеры',editor:'Редактор',retouch:'Ретушь',shoot:'Фотосессии',unknown:'Тип не записан'};
   for(const s of e.services.slice(0,12))root.append(logLine(service[s.mode]+' · '+s.style,s.delivered+' доставлено · '+s.terminal+' завершено'));
   const operation={purchase:'Покупка',generation:'Расход',preflight_restore:'Возврат кредита',quality_compensation:'Компенсация',payment_refund:'Возврат платежа'};
@@ -217,6 +217,76 @@ function renderAdvanced(x){
   for(const p of e.payments)root.append(logLine((p.channel==='rub'?'Рубли':'Stars')+' · '+payment[p.state],p.count+' заказов'));
  }
 }
+// Owner-only UI for explicitly reconciled costs. No provider or wallet operations.
+let costBusy=false,costCursor=null,costPreview=null,costSeq=0,costListDays=null;
+function costInput(){return {rows:$('api-cost-rows').value.trim(),source:$('api-cost-source').value.trim()};}
+function costResetPreview(){costPreview=null;$('api-cost-save').disabled=true;$('api-cost-preview-list').replaceChildren();}
+function costControls(busy){
+ costBusy=busy;for(const id of ['api-cost-source','api-cost-rows','api-cost-preview','api-cost-missing','api-cost-next'])$(id).disabled=busy;
+ $('api-cost-save').disabled=busy||!costPreview?.result?.ready;
+}
+function costOwner(){return data?.access?.role==='owner';}
+function costRenderRows(result){
+ const holder=$('api-cost-preview-list'),labels={new:'Новая запись',same:'Уже учтено',unknown:'ID не найден',conflict:'Расход уже записан с другой суммой или источником'};
+ holder.replaceChildren(logLine('Новых: '+result.newCount+' · Уже учтено: '+result.sameCount,'Сумма новых записей: '+money('rub',result.newRubMinor)));
+ for(const row of result.rows)holder.append(logLine(row.id+' · '+money('rub',row.rub_minor),labels[row.state]||'Неизвестный статус'));
+}
+function costMissing(append=false){
+ if(!costOwner()||costBusy)return;
+ const days=Number($('sales-period').value);
+ if(append&&(!costCursor||costListDays!==days))return;
+ const seq=++costSeq;costControls(true);
+ if(!append){costCursor=null;$('api-cost-list').replaceChildren();$('api-cost-next').hidden=true;}
+ $('api-cost-status').textContent='Загружаем записи без стоимости…';
+ rpc('adminInsights',{action:'cost_missing',days,cursor:append?costCursor:null},(e,x)=>{
+  if(seq!==costSeq)return;
+  costControls(false);
+  if(!costOwner())return;
+  if(e||!Array.isArray(x?.items)){$('api-cost-status').textContent='Не удалось получить список. Повтори загрузку.';return;}
+  if(days!==Number($('sales-period').value)){$('api-cost-status').textContent='Период изменился. Обнови список затрат.';return;}
+  costCursor=x.cursor||null;costListDays=days;$('api-cost-next').hidden=!costCursor;
+  for(const row of x.items){
+   const line=logLine(row.id,(row.style||'Неизвестный стиль')+' · '+row.status+' · '+new Date(row.created_at).toLocaleDateString('ru-RU')+' · токены: '+(row.base_tokens<0?'—':row.base_tokens)+' / '+(row.image_tokens<0?'—':row.image_tokens));
+   const b=el('button','Добавить ID в список','secondary');b.type='button';b.onclick=()=>{
+    if(costBusy||!costOwner())return;const field=$('api-cost-rows');
+    if(field.value.split(/\r?\n/).some(s=>s.trim().startsWith(row.id+';')))return;
+    const value=(field.value.trim()?field.value.trim()+'\n':'')+row.id+';';
+    if(value.split('\n').length>50){$('api-cost-status').textContent='Максимум 50 строк за раз.';return;}
+    field.value=value;costResetPreview();field.focus();
+   };line.append(b);$('api-cost-list').append(line);
+  }
+  $('api-cost-status').textContent=x.items.length?'Выбери ID и введи сверенную сумму в рублях.':'Нет записей без стоимости на этой странице.';
+ });
+}
+$('api-cost-missing').onclick=()=>costMissing();
+$('api-cost-next').onclick=()=>costMissing(true);
+$('sales-period').addEventListener('change',()=>{costCursor=null;costListDays=null;$('api-cost-list').replaceChildren();$('api-cost-next').hidden=true;if(costOwner()&&!costBusy)$('api-cost-status').textContent='Выбран новый период. Обнови список затрат.';});
+$('api-cost-source').oninput=$('api-cost-rows').oninput=()=>{costResetPreview();$('api-cost-status').textContent='Проверь строки перед сохранением.';};
+$('api-cost-preview').onclick=()=>{
+ if(!costOwner()||costBusy)return;
+ const input=costInput();costResetPreview();costControls(true);$('api-cost-status').textContent='Проверяем строки…';
+ rpc('adminInsights',{action:'cost_preview',...input},(e,x)=>{
+  costControls(false);if(!costOwner())return;
+  if(e||!Array.isArray(x?.rows)){$('api-cost-status').textContent='Проверь формат ID;рубли, источник и лимит 50 строк.';return;}
+  costRenderRows(x);costPreview={input,result:x};costControls(false);
+  $('api-cost-status').textContent=x.ready?'Сверка готова. Подтверди запись.':'Исправь неизвестные ID или конфликты. Ничего не записано.';
+ });
+};
+$('api-cost-save').onclick=()=>{
+ if(!costOwner()||costBusy||!costPreview?.result?.ready)return;
+ const checked=costPreview,input=costInput();
+ if(JSON.stringify(input)!==JSON.stringify(checked.input)){costResetPreview();return;}
+ confirmStyle('Записать '+checked.result.newCount+' сверенных расходов на '+money('rub',checked.result.newRubMinor)+'? Это не платёж.',()=>{
+  if(costBusy||!costOwner()||costPreview!==checked||JSON.stringify(input)!==JSON.stringify(costInput()))return;
+  costControls(true);$('api-cost-status').textContent='Записываем сверенные затраты…';
+  rpc('adminInsights',{action:'cost_commit',...input,confirmed:true},(e,x)=>{
+   costResetPreview();costControls(false);if(!costOwner())return;
+   if(e||!x?.saved){if(x?.rows)costRenderRows(x);$('api-cost-status').textContent='Запись не подтверждена. Снова проверь строки; одинаковые записи безопасно повторить.';return;}
+   costRenderRows(x);$('api-cost-rows').value='';$('api-cost-list').replaceChildren();costCursor=null;$('api-cost-next').hidden=true;
+   $('api-cost-status').textContent='Сохранено новых записей: '+number(x.inserted)+'.';loadInsights();
+  });
+ });
+};
 function loadAdvancedAnalytics(seq){
  analyticsData=null;$('export-report').disabled=true;
  for(const id of ['trend-charts','retention','referral-metrics','referral-leaders','analytics-economics'])$(id).replaceChildren();
@@ -890,6 +960,7 @@ function applyRole(){
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==active?.dataset.tab;
  $('control-title').closest('section').hidden=!can('pause');
  $('export-report').closest('section').hidden=!can('export');
+ $('api-cost-reconcile').hidden=name!=='owner';
  if(active?.dataset.tab==='casework')loadCasework();
 }
 function loadTechnical(){
@@ -1070,6 +1141,8 @@ function memberTab(name){
 }
 function memberButtons(disabled){
  for(const b of document.querySelectorAll('#member-cabinet button'))if(b.id!=='member-back'&&!b.dataset.memberTab)b.disabled=disabled;
+ // A generic UI refresh must not re-enable a missing/stale quote or a paused job.
+ studioSyncAvailability();
 }
 function memberSend(input,closeAfter=false){
  if(!memberData||memberBusy)return;
@@ -1834,7 +1907,7 @@ async function restoreStudioFields(id){
  finally{studioDraftLoading=false;}
 }
 function studioInvalidate(){
- studioSession=null;studioQuoteData=null;studioSealed=new Set();$('studio-quote').hidden=true;
+ studioSession=null;studioQuoteData=null;studioSealed=new Set();$('studio-quote').hidden=true;studioSyncAvailability();
  if(studioDraftLoading)studioDraftEdited=true;
  if(studioDraftReady&&!studioBusy){
   clearTimeout(studioDraftTimer);studioDraftTimer=setTimeout(saveStudioFields,600);
@@ -1859,13 +1932,15 @@ function studioPopulate(){
  if(ratios.selectedOptions[0]?.disabled)ratios.value='9:16';
 }
 function studioSyncAvailability(){
- $('studio-prepare').disabled=studioBusy||!memberData||memberData.paused||memberData.active||studioUncertain;
- $('studio-start').disabled=studioBusy||!studioQuoteData?.affordable||memberData?.active||studioUncertain;
+ const unavailable=studioBusy||memberBusy||!memberData||memberData.paused||memberData.active||studioUncertain;
+ $('studio-prepare').disabled=!!unavailable;
+ $('studio-start').disabled=!!(unavailable||!studioSession||!studioQuoteData?.affordable);
+ $('studio-file').disabled=studioBusy||memberBusy||!memberData||studioFiles.length>=5;
 }
 function studioSetBusy(value){
  studioBusy=value;memberBusy=value;memberButtons(value);
  for(const field of document.querySelectorAll('#studio-home input,#studio-home select,#studio-home textarea'))field.disabled=value;
- $('studio-file').disabled=value||studioFiles.length>=5;
+ $('studio-file').disabled=value||!memberData||studioFiles.length>=5;
  studioSyncAvailability();
 }
 function studioLogoEditing(){return studioMode==='logo'&&$('studio-logo-action').value==='edit';}
@@ -1877,6 +1952,7 @@ function studioLogoEditRender(){
 }
 function studioModeSet(mode){
  if(studioBusy||!Object.hasOwn(studioLabels,mode))return;
+ if(['shoot','personal'].includes(mode))$('studio-more-tools').open=true;
  studioMode=mode;studioInvalidate();if(mode==='logo')studioBatch=false;studioRenderSources();studioStickerBatchRender();
  for(const button of document.querySelectorAll('[data-studio-mode]'))button.setAttribute('aria-pressed',String(button.dataset.studioMode===mode));
  for(const name of ['ready','editor','personal','sticker','logo','shoot'])$('studio-'+name).hidden=name!==mode;
@@ -1911,7 +1987,7 @@ function studioRenderSources(){
  }else{
   for(const [index,file] of studioFiles.entries()){
    const url=URL.createObjectURL(file);studioObjectUrls.push(url);
-   const card=el('div','','studio-source-card'),preview=el('div','','studio-source-preview'),img=el('img','');img.alt='Выбранное фото';img.src=url;preview.append(img);card.append(preview,el('small',file.name));const remove=el('button','× Убрать','secondary studio-source-remove');remove.type='button';remove.setAttribute('aria-label','Убрать фото '+(index+1));remove.disabled=studioBusy||memberBusy;remove.onclick=()=>{if(studioBusy||memberBusy)return;studioPhotoPhraseMap.delete(file);studioFiles=studioFiles.filter((_,i)=>i!==index);studioInvalidate();studioRenderSources();studioStatus('');};card.append(remove);if(studioPhotoPhraseBatch()){const label=el('label','Фраза для фото '+(index+1)),field=el('textarea','');field.rows=2;field.maxLength=80;field.placeholder='Текст этого стикера';field.value=studioPhotoPhraseMap.get(file)||'';field.disabled=studioBusy||memberBusy;field.setAttribute('aria-label','Фраза для фото '+(index+1));field.oninput=()=>{studioPhotoPhraseMap.set(file,field.value);studioInvalidate();};label.append(field);card.append(label);}root.append(card);
+   const card=el('div','','studio-source-card'),preview=el('div','','studio-source-preview'),img=el('img','');img.alt='Выбранное фото';img.src=url;preview.append(img);card.append(preview,el('small',file.name));const remove=el('button','× Убрать','secondary studio-source-remove');remove.type='button';remove.setAttribute('aria-label','Убрать фото '+(index+1));remove.disabled=studioBusy||memberBusy;remove.onclick=()=>{if(studioBusy||memberBusy)return;studioPhotoPhraseMap.delete(file);studioFiles=studioFiles.filter((_,i)=>i!==index);if(studioFiles.length<=1)studioBatch=false;studioInvalidate();studioRenderSources();studioStatus('');};card.append(remove);if(studioPhotoPhraseBatch()){const label=el('label','Фраза для фото '+(index+1)),field=el('textarea','');field.rows=2;field.maxLength=80;field.placeholder='Текст этого стикера';field.value=studioPhotoPhraseMap.get(file)||'';field.disabled=studioBusy||memberBusy;field.setAttribute('aria-label','Фраза для фото '+(index+1));field.oninput=()=>{studioPhotoPhraseMap.set(file,field.value);studioInvalidate();};label.append(field);card.append(label);}root.append(card);
   }
   $('studio-source-info').textContent=studioFiles.length?studioFiles.length+' фото · '+(studioFiles.reduce((sum,f)=>sum+f.size,0)/1048576).toFixed(1)+' МБ':'Одно фото или пакет до пяти снимков.';
  }
@@ -1919,7 +1995,7 @@ function studioRenderSources(){
  $('studio-upload-hint').textContent=studioMode==='logo'?(studioLogoEditing()?'Один исходный логотип · JPG/PNG/WEBP':'До 1 изображения · можно без фото'):studioMode==='sticker'?'Можно без фото · либо 1–5 снимков':'1–5 фото · добавляй по одному или сразу несколько';
  if(!studioWork&&!studioFiles.length&&['logo','sticker'].includes(studioMode))$('studio-source-info').textContent=studioMode==='logo'?(studioLogoEditing()?'Выбери исходный логотип.':'Логотип можно создать только по описанию.'):'Стикер можно создать по описанию или из одной фразы, без фото.';
  $('studio-upload-label').classList.toggle('studio-source-full',studioFiles.length>=5);
- $('studio-file').disabled=studioBusy||studioFiles.length>=5;
+ $('studio-file').disabled=studioBusy||memberBusy||!memberData||studioFiles.length>=5;
  $('studio-source-clear').hidden=!studioFiles.length&&!studioWork;
  $('member-batch').setAttribute('aria-pressed',String(studioBatch));studioStickerBatchRender();
 }
@@ -1961,7 +2037,7 @@ function studioQuoteRender(quote){
  studioSyncAvailability();
 }
 async function studioPrepare(){
- if(studioBusy||memberBusy||!memberData||memberData.active||studioUncertain)return;
+ if(studioBusy||memberBusy||!memberData||memberData.paused||memberData.active||studioUncertain)return;
  const count=studioResultCount();
  const phraseBatch=studioPhraseBatch(),paired=studioPhotoPhraseBatch(),phrases=phraseBatch?studioPhraseLines():null,photoPhrases=paired?studioPhotoPhrases():null;
  if(studioMode==='sticker'&&$('studio-sticker-batch').checked&&studioWork){studioStatus('Для разных фраз загрузи 2–5 новых фото или убери работу из галереи.');return;}
@@ -2003,7 +2079,7 @@ async function studioBase64(file,offset){
  let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);
 }
 async function studioStart(){
- if(studioBusy||memberBusy||!studioSession||!studioQuoteData?.affordable||studioUncertain)return;
+ if(studioBusy||memberBusy||!memberData||memberData.paused||memberData.active||!studioSession||!studioQuoteData?.affordable||studioUncertain)return;
  const session=studioSession,expectedCount=studioResultCount(),phraseBatch=studioPhraseBatch(),paired=studioPhotoPhraseBatch();
  if(expectedCount!==studioQuoteData.count){studioInvalidate();studioStatus('Список работ изменился. Рассчитай стоимость заново.');return;}
  studioSetBusy(true);studioStatus('Подготавливаем фото…');let launchAttempted=false;
