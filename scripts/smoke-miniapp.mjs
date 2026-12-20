@@ -30,7 +30,7 @@ try{
   operations:[],purchases:[],photoFormats:['9:16','1:1','4:5','16:9']};
  const prefs={archive:'disabled',news:false,supportAvailable:true,recommendations:{enabled:false}};
  const errors=[];
- async function open(width,mode='profile'){
+ async function open(width,mode='profile',opts={}){
   const page=await browser.newPage({viewport:{width,height:820},hasTouch:true,isMobile:true});
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>{
@@ -39,7 +39,7 @@ try{
    return route.fulfill({body:'',contentType:'text/javascript'});
   });
   let galleryCount=0,searchFailed=false,saved=null;
-  const covers=new Map();
+  const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
@@ -51,6 +51,13 @@ try{
      starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
    }
    if(endpoint==='adminInsights'){
+    if(action==='cost_missing')return {body:{items:[{id:'31:sample',style:'magic',status:'completed',created_at:Date.now(),base_tokens:6,image_tokens:8}],cursor:null}};
+    if(action==='cost_preview'||action==='cost_commit'){
+     assert.equal(mode,'owner');assert.match(input.rows,/^31:sample;12,50$/);assert.equal(input.source,'Тестовый отчёт');
+     const state=costs.has('31:sample')?'same':'new';
+     if(action==='cost_commit'){assert.equal(input.confirmed,true);costs.set('31:sample',1250);return {body:{saved:true,inserted:state==='new'?1:0,ready:true,newCount:0,sameCount:1,newRubMinor:0,rows:[{id:'31:sample',rub_minor:1250,state:'same'}]}};}
+     return {body:{ready:true,newCount:state==='new'?1:0,sameCount:state==='same'?1:0,newRubMinor:state==='new'?1250:0,rows:[{id:'31:sample',rub_minor:1250,state}]}};
+    }
     if(action==='lab_state')return {body:lab};
     if(action==='lab_style_cover_state')return {body:{coverAvailable:covers.has(input.preset)}};
     if(action==='lab_style_cover_upload'){
@@ -62,7 +69,7 @@ try{
     if(action==='lab_style_cover_preview')return {body:{available:covers.has(input.preset),mime:'image/jpeg',base64:covers.get(input.preset)}};
    }
    if(endpoint==='adminDashboard'){
-    if(action==='member_profile')return {body:profile};
+    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true}};
     if(action==='member_gallery'){
      if(++galleryCount===1)await new Promise(resolve=>setTimeout(resolve,900));
      if(input.search==='ошибка'&&!searchFailed){searchFailed=true;return {error:{type:'FIXTURE'}};}
@@ -72,6 +79,9 @@ try{
     if(action==='member_preview')return {body:{available:true,mime:'image/png',base64:png,source:input.original?'telegram_original':'telegram_preview',
      ...(input.original?{offset:0,total:pngBytes,nextOffset:null}:{})}};
     if(action==='member_pack_list')return {body:{packs:[]}};
+    if(action==='member_studio_prepare'){
+     assert.equal(input.sources.length,1);return {body:{session:input.session,quote:{count:1,total:1,affordable:true,charged:true,free:1,paid:0}}};
+    }
     if(action==='member_studio_draft_get')return {body:{draft:saved}};
     if(action==='member_studio_draft_save'){saved=input.draft;return {body:{saved:true}};}
     if(action==='member_preferences')return {body:prefs};
@@ -87,7 +97,7 @@ try{
     Serverless:{call(endpoint,input,done){window.fixtureRPC(endpoint,input).then(x=>done(x.error??null,x.body));}}}};
   });
   await page.goto(origin+(mode==='profile'?'/?view=profile&tab=works':'/'));
-  return {page,actions,covers};
+  return {page,actions,covers,costs};
  }
  for(const width of [360,390,430]){
   const {page,actions}=await open(width);
@@ -178,6 +188,62 @@ try{
   await page.close();
   console.log('Admin cover editor, '+width+' px: upload, crop, gallery, scopes and removal passed');
  }
+ // Safe quote-only path: no uploads or provider calls, even after an invalidation.
+ for(const width of [360,390,430]){
+  const {page,actions}=await open(width);
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  await page.locator('[data-member-tab="home"]').click();
+  assert.ok(await page.locator('#studio-more-tools').evaluate(x=>!x.open));
+  assert.equal(await page.locator('#studio-start').isDisabled(),true);
+  assert.ok(await page.locator('#studio-photo-format').evaluate(e=>!!(e.compareDocumentPosition(document.querySelector('#studio-prepare'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+  const upload=name=>page.locator('#studio-file').setInputFiles({name,mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await upload('one.png');await upload('two.png');
+  assert.equal(await page.locator('#studio-photos .studio-source-card').count(),2);
+  await page.getByRole('button',{name:'Убрать фото 2'}).click();
+  assert.equal(await page.locator('#studio-photos .studio-source-card').count(),1);
+  assert.equal(await page.locator('#member-batch').getAttribute('aria-pressed'),'false');
+  await page.locator('#studio-prepare').click();
+  await page.locator('#studio-quote').waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#studio-start').disabled);
+  await page.locator('#studio-ratio').selectOption('1:1');
+  assert.equal(await page.locator('#studio-start').isDisabled(),true);
+  assert.equal(await page.locator('#studio-quote').isVisible(),false);
+  assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend|member_studio_chunk|member_studio_seal/.test(action))));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.close();
+  console.log('Compact studio, '+width+' px: sequential files, safe single quote, invalidation and no paid action passed');
+ }
+ {
+  const {page,actions}=await open(390,'profile',{paused:true});
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  await page.locator('[data-member-tab="home"]').click();
+  assert.equal(await page.locator('#studio-prepare').isDisabled(),true);
+  assert.equal(await page.locator('#studio-start').isDisabled(),true);
+  assert.ok(!actions.includes('member_studio_prepare'));await page.close();
+ }
+ {
+  const {page,actions,costs}=await open(390,'owner');
+  await page.locator('[data-tab="finance"]').click();
+  await page.locator('#api-cost-reconcile summary').click();
+  await page.locator('#api-cost-missing').click();
+  await page.locator('#api-cost-list').getByRole('button',{name:'Добавить ID в список'}).click();
+  assert.equal(await page.locator('#api-cost-rows').inputValue(),'31:sample;');
+  await page.locator('#api-cost-rows').fill('31:sample;12,50');
+  await page.locator('#api-cost-source').fill('Тестовый отчёт');
+  await page.locator('#api-cost-preview').click();
+  await page.locator('#api-cost-status').getByText('Сверка готова. Подтверди запись.').waitFor();
+  await page.locator('#api-cost-rows').fill('31:sample;13');
+  assert.equal(await page.locator('#api-cost-save').isDisabled(),true);
+  await page.locator('#api-cost-rows').fill('31:sample;12,50');
+  await page.locator('#api-cost-preview').click();
+  await page.locator('#api-cost-status').getByText('Сверка готова. Подтверди запись.').waitFor();
+  await page.locator('#api-cost-save').click();
+  await page.locator('#api-cost-status').getByText('Сохранено новых записей: 1.').waitFor();
+  assert.equal(costs.get('31:sample'),1250);assert.equal(actions.filter(a=>a==='cost_commit').length,1);
+  assert.ok(actions.every(a=>!(/member_studio_start|apply_invoice|CampaignSend/.test(a))));
+  await page.close();
+  console.log('Cost reconciliation: owner preview, invalidation and confirmed commit passed');
+ }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);
   if(role==='denied')await page.getByText('Доступ только администраторам.').waitFor();
@@ -185,6 +251,7 @@ try{
    const tab=page.locator('[data-tab="casework"]');
    await tab.waitFor();
    assert.equal(await page.locator('[data-tab="finance"]').isVisible(),role==='owner');
+   if(role!=='owner')assert.equal(await page.locator('#api-cost-reconcile').isVisible(),false);
    await tab.click();
    await page.getByText('Обращений пока нет.').waitFor();
   }
