@@ -298,3 +298,15 @@ test('387 account models: chunked owner-only catalog, exact price confirmation, 
  assert.equal(posts.length,1);assert.deepEqual(JSON.parse(posts[0].body),{model:selected.id,duration:4,aspect_ratio:'16:9',prompt:'Slow camera',resolution:'720p'});
  s=await call({action:'video_state'});assert.equal(s.job.delivery,'sent');
 });
+
+test('documented root models use public card constraints only when live metadata is absent',()=>{
+ const rows=normalizeVideoCatalog([
+  catalogFixture('google/veo-3.1-fast',{category:'video',video:{}}),
+  catalogFixture('bytedance/seedance-2.6',{category:'video',video:{durations:[9],resolutions:['1080p'],aspect_ratios:['9:16'],supports_audio:false}}),
+  catalogFixture('runway/gen-4.5',{category:'video',video:{},pricing:{currency:'USD',per_second:2}}),
+  catalogFixture('fixture/root',{category:'video',video:{durations:[4],resolutions:['720p'],aspect_ratios:['9:16'],mode:'image-to-video'}})
+ ]);
+ assert.deepEqual(rows[0].durations,[4,6,8]);assert.equal(rows[0].inputKind,'text');assert.equal(rows[0].available,true);assert.equal(rows[0].requireResolution,true);
+ assert.deepEqual(rows[1].durations,[9]);assert.equal(rows[1].audio,false);assert.equal(rows[1].available,true);
+ assert.equal(rows[2].available,false);assert.equal(rows[3].inputKind,'image');assert.equal(rows[3].available,true);
+});

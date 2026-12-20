@@ -170,6 +170,14 @@ const MODEL_SLUG=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/;
 const listOf=(...values)=>values.find(Array.isArray)??[];
 const uniq=(values,valid,convert=x=>x)=>[...new Set(values.map(convert).filter(valid))];
 const ratio=x=>typeof x==='string'&&/^[1-9][0-9]?:[1-9][0-9]?$/.test(x);
+// Public Heli model cards (20 Dec 2026) explicitly document text prompts on these root slugs.
+const rootTextModels=Object.freeze({
+ 'bytedance/seedance-2.6':{durations:Array.from({length:27},(_,i)=>i+4),resolutions:['720p','1080p','4k'],aspects:['16:9','4:3','1:1','3:4','9:16','21:9'],audio:true},
+ 'black-forest-labs/flux-3-1-video':{durations:Array.from({length:16},(_,i)=>i+5),resolutions:['720p','1080p','2k','4k'],aspects:['21:9','16:9','4:3','1:1','3:4','9:16','2:1','9:21'],audio:true},
+ 'google/veo-3.1':{durations:[4,6,8],resolutions:['720p','1080p','4k'],aspects:['16:9','9:16'],audio:true},
+ 'google/veo-3.1-fast':{durations:[4,6,8],resolutions:['720p','1080p','4k'],aspects:['16:9','9:16'],audio:true},
+ 'runway/gen-4.5':{durations:[2,3,4,5,6,7,8,9,10],resolutions:['720p'],aspects:['16:9','9:16'],audio:false}
+});
 const utilityIds=new Set(['workflow-utilities/auto-subtitle']);
 export function normalizeVideoCatalog(rows){
  if(!Array.isArray(rows)||rows.length>1500)throw Error('HELI_BAD_RESPONSE');
@@ -178,7 +186,7 @@ export function normalizeVideoCatalog(rows){
   const id=row?.id,legacy=HELI_MODELS.find(m=>m.id===id);
   if(typeof id!=='string'||!MODEL_SLUG.test(id)||id.includes('..')||id==='constructor'||id==='prototype'||seen.has(id)||row.kind&&row.kind!=='video'||!row.kind&&!legacy)continue;
   seen.add(id);
-  const v=row.video&&typeof row.video==='object'?row.video:{},category=typeof row.category==='string'?row.category.slice(0,80):'';
+  const v=row.video&&typeof row.video==='object'?row.video:{},documented=Object.hasOwn(rootTextModels,id)?rootTextModels[id]:null,category=typeof row.category==='string'?row.category.slice(0,80):'';
   const label=typeof row.name==='string'?row.name:typeof row.display_name==='string'?row.display_name:legacy?.name??id;
   let mode=legacy?videoMode(legacy):null;
   const isUtility=utilityIds.has(id),isSoundtrack=id==='ffmpeg-api/merge-audio-video';
@@ -190,8 +198,8 @@ export function normalizeVideoCatalog(rows){
    else if(/motion-control/.test(id))mode='motion';
    else if(/first-last-frame-to-video|\/transition$/.test(id))mode='keyframes';
    else if(/\/reference-to-video$/.test(id)||category==='reference-to-video')mode='reference';
-   else if(/\/text-to-video$/.test(id)||category==='text-to-video')mode='text';
-   else if(/\/image-to-video$/.test(id)||category==='image-to-video')mode='image';
+   else if(/\/text-to-video$/.test(id)||category==='text-to-video'||v.mode==='text-to-video'||v.supports_text_to_video===true||documented)mode='text';
+   else if(/\/image-to-video$/.test(id)||category==='image-to-video'||v.mode==='image-to-video'||v.supports_image_to_video===true)mode='image';
    else if(/\/video-to-video(?:\/edit)?$|\/edit-video$|\/continue-video$|\/extend-video$/.test(id))mode='video';
   }
   // Utility schemas and cost units differ: do not treat these as generic AI transforms.
@@ -201,7 +209,7 @@ export function normalizeVideoCatalog(rows){
   const aspects=uniq(listOf(v.aspect_ratios,v.aspect_ratio_options,v.allowed_aspect_ratios,v.supported_aspect_ratios,v.aspect_ratio),ratio);
   // Source-duration operations use measured Telegram duration, not a guessed output size.
   const sourceDuration=isUtility||isSoundtrack;
-  const model={...legacy,id,name:label.trim().slice(0,100)||id,provider:typeof row.provider==='string'?row.provider.slice(0,60):id.split('/')[0],category,inputKind:mode??'catalog',durations:sourceDuration?Array.from({length:60},(_,i)=>i+1):durations.length?durations:legacy?.durations??[],resolutions:sourceDuration?[]:resolutions.length?resolutions:legacy?.resolutions??[],aspects:sourceDuration?['9:16','16:9','1:1']:aspects.length?aspects:legacy?['9:16','16:9','1:1']:[],audio:sourceDuration?false:typeof v.generate_audio==='boolean'?v.generate_audio:typeof v.supports_audio==='boolean'?v.supports_audio:legacy?.audio??false,directOnly:legacy?.directOnly??!legacy,promptOptional:legacy?.promptOptional??(sourceDuration||mode==='avatar'||mode==='lipsync'),sourceDuration,requireResolution:!legacy&&!sourceDuration&&resolutions.length>0};
+  const model={...legacy,id,name:label.trim().slice(0,100)||id,provider:typeof row.provider==='string'?row.provider.slice(0,60):id.split('/')[0],category,inputKind:mode??'catalog',durations:sourceDuration?Array.from({length:60},(_,i)=>i+1):durations.length?durations:legacy?.durations??documented?.durations??[],resolutions:sourceDuration?[]:resolutions.length?resolutions:legacy?.resolutions??documented?.resolutions??[],aspects:sourceDuration?['9:16','16:9','1:1']:aspects.length?aspects:legacy?['9:16','16:9','1:1']:documented?.aspects??[],audio:sourceDuration?false:typeof v.generate_audio==='boolean'?v.generate_audio:typeof v.supports_audio==='boolean'?v.supports_audio:legacy?.audio??documented?.audio??false,directOnly:legacy?.directOnly??!legacy,promptOptional:legacy?.promptOptional??(sourceDuration||mode==='avatar'||mode==='lipsync'),sourceDuration,requireResolution:!legacy&&!sourceDuration&&!!(resolutions.length||documented?.resolutions.length)};
   const rates=normalizeVideoRates([row],[model]),rate=Object.hasOwn(rates,id)?rates[id]:null;
   const endpointOK=!row.endpoint||typeof row.endpoint==='string'&&/^(?:POST )?(?:(?:https:\/\/getheli\.ru)?\/v1\/)?videos\/?$/.test(row.endpoint);
   const reason=!mode?'Требуется отдельная схема входных параметров':!endpointOK?'Другой эндпоинт':!model.durations.length||!model.aspects.length?'Нет подтверждённых длительностей или форматов':!rate?'Нет проверяемой верхней оценки цены':null;
