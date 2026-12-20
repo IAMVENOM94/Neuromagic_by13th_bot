@@ -1,6 +1,7 @@
 import {db,api,kv} from 'sdk';
 import {adminIds,normalizeAccount,compensationKind,generationCost} from './accountModel.js';
 import {balanceLines} from './balanceModel.js';
+import {generationAccessFor} from './accounts.js';
 import {screen} from './ui.js';
 import {homeRow} from './uiModel.js';
 import {BALANCE_SQL,CREDIT_STARS_SQL,CREDIT_EXTERNAL_SQL,DEBIT_SQL,RESTORE_SQL,EVENT_SQL,jobKeys,AUTO_COMP_SQL,AUTO_COMP_EVENT_SQL,AUTO_COMP_CASE_SQL,PRICED_DEBIT_SQL,PRICED_AUTO_COMP_SQL} from './walletSql.js';
@@ -55,7 +56,7 @@ export async function compensateTechnicalFailure(id,mid,reason){
 }
 export async function showWallet(id,mid){
  const [balance,raw,cfg]=await Promise.all([paidBalance(id),kv.get('account:v1:'+id,{consistent:true}),kv.get('private:config')]);
- const a=normalizeAccount(raw),admin=adminIds(cfg).includes(id);
+ const a=normalizeAccount(raw),admin=(await generationAccessFor(id,cfg)).unlimited;
  const rows=await db.all('SELECT kind,delta,source,created_at FROM wallet_events WHERE user_id=:uid ORDER BY created_at DESC,id DESC LIMIT 10',{':uid':id});
  const labels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Бонус по промокоду',quality_compensation:'Компенсация за обработку',generation:'Генерация',preflight_restore:'Возврат попытки до запроса'};
  return screen(id,'✦ БАЛАНС ГЕНЕРАЦИЙ\n━━━━━━━━━━━━━━━━\n\n'+balanceLines(a,balance,admin)+'\n\n📜 Последние операции общего баланса:\n'+(rows.length?rows.map(r=>(r.delta>0?'+':'')+r.delta+' · '+(r.source==='automatic_technical'?'Автовозврат за технический сбой':labels[r.kind]||r.kind)+(r.source==='stars'?' / Stars':r.source==='rub'?' / СБП':'')+' · '+new Date(r.created_at).toISOString().slice(0,10)).join('\n'):'Операций пока нет.')+'\n\nБесплатные и подарочные расходуются первыми. Кредиты не сгорают.',[[{text:'👤 Профиль',callback_data:'profile'}],[{text:'📜 История покупок',callback_data:'purchases'},{text:'💎 Пополнить',callback_data:'shop'}],homeRow()],mid);
