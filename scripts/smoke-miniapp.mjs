@@ -43,7 +43,7 @@ try{
   const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
-  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false},{id:'minimax/h3-max-turbo/text-to-video',name:'Hailuo H3 Max Turbo',inputKind:'text',durations:[5,10],resolutions:[],audio:false,rate:{min:349,max:349,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[{id:'totem',name:'Нейромагия',prompt:'Slow camera'},{id:'cinematic',name:'Кинопортрет',prompt:'Slow dolly'}],job:null,paused:false,projects:{items:[],selected:null,templates:SHORTS_TEMPLATES.map(({id,name})=>({id,name})),limit:12}};
+  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false},{id:'minimax/h3-max-turbo/text-to-video',name:'Hailuo H3 Max Turbo',inputKind:'text',durations:[5,10],resolutions:[],audio:false,rate:{min:349,max:349,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[],job:null,paused:false,projects:{items:[],selected:null,templates:SHORTS_TEMPLATES.map(({id,name})=>({id,name})),limit:12}};
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
    const {action}=input;
    actions.push(action??endpoint);
@@ -274,8 +274,8 @@ try{
   await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();await page.locator('#video-back').click();await page.locator('[data-video-quick="image"]').click();
   await page.getByText('Heli: 50 ₽',{exact:true}).waitFor();
   await page.getByText('Клиентский резерв: 4 кр.').waitFor();
-  await page.locator('#heli-video-style').selectOption('cinematic');
-  await page.locator('#heli-video-preset').click();
+  assert.equal(await page.locator('#heli-video-style').count(),0);
+  await page.locator('#heli-video-prompt').fill('Slow dolly');
   assert.equal(await page.locator('#heli-video-prompt').inputValue(),'Slow dolly');
   await page.locator('#heli-video-start').click();
   await page.getByText(/ID: video_fixture/).waitFor();
@@ -288,9 +288,9 @@ try{
   const {page,actions}=await open(390,'owner');await page.locator('[data-tab="video"]').click();
   await page.locator('[data-video-go="projects"]').first().click();await page.locator('#shorts-length').selectOption('15');await page.locator('#shorts-new').click();
   await page.locator('#shorts-status').getByText(/Проект создан/).waitFor();assert.equal(await page.locator('.shorts-scene').count(),3);
-  await page.locator('[data-shorts-summary="s1"]').click();await page.locator('.shorts-scene[data-scene="s1"] .video-details summary').click();await page.locator('#shorts-s1-caption').fill('Новый рекламный титр');await page.locator('#shorts-save').click();await page.locator('#shorts-status').getByText('Сценарий сохранён.').waitFor();
+  await page.locator('[data-shorts-summary="s1"]').click();await page.locator('.shorts-scene[data-scene="s1"] .video-details summary').click();await page.locator('#shorts-s1-caption').fill('Новый рекламный титр');await page.locator('#shorts-s1-prompt').fill('A cinematic forest');await page.locator('#shorts-save').click();await page.locator('#shorts-status').getByText('Сценарий сохранён.').waitFor();
   await page.locator('#video-home-button').click();await page.locator('#video-settings-open').click();await page.locator('#heli-video-transport').selectOption('direct');await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');await page.locator('#heli-video-connect').click();await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();await page.locator('#video-back').click();await page.locator('[data-video-go="projects"]').first().click();
-  if(!await page.locator('[data-shorts-generate="s1"]').isVisible())await page.locator('[data-shorts-summary="s1"]').click();await page.locator('[data-shorts-generate="s1"]').click();await page.locator('#shorts-linked').getByText(/Сцена: Хук/).waitFor();assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
+  if(!await page.locator('[data-shorts-generate="s1"]').isVisible())await page.locator('[data-shorts-summary="s1"]').click();await page.locator('[data-shorts-generate="s1"]').click();await page.locator('#shorts-linked').getByText(/Сцена: Сцена 1/).waitFor();assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
   await page.locator('#heli-video-start').click();await page.locator('#heli-video-job').getByText(/ID: video_fixture/).waitFor();assert.equal(actions.filter(a=>a==='video_start').length,1);
   assert.equal(await page.locator('#shorts-montage-start').isDisabled(),true);assert.equal(await page.locator('[data-video-view="result"]').isVisible(),true);assert.equal(await page.locator('[data-video-view="generate"]').isVisible(),false);await page.close();console.log('Shorts: project edit, linked scene and empty montage guard passed');
  }
