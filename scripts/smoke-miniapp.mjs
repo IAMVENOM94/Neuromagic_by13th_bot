@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import {createShortsProject,editShortsProject,SHORTS_TEMPLATES,recordShortsRun} from '../tgcloud/lib/nativeAdminModel.js';
 
 const assets=new Map([['/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']]]);
 const server=createServer(async (req,res)=>{
@@ -18,7 +19,7 @@ const roles={
 };
 let browser;
 try{
- browser=await chromium.launch(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{});
+ browser=await chromium.launch(process.env.PLAYWRIGHT_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE,args:["--no-sandbox"]}:process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{});
  const png='iVBORw0KGgoAAAANSUhEUgAAABgAAAAoCAYAAADkDTpVAAAALUlEQVR4nO3NIQ0AAAgAMEIQio6EhRQItovrR1bPpRAIBAKBQCAQCAQCgeBPsF9hWuon+3LYAAAAAElFTkSuQmCC';
  const pngBytes=Buffer.from(png,'base64').length;
  const work={mid:'sample',title:'Зимний портрет',style:'magic',kind:'photo',rootMid:'sample',version:1,
@@ -42,7 +43,7 @@ try{
   const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
-  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[{id:'totem',name:'Нейромагия',prompt:'Slow camera'},{id:'cinematic',name:'Кинопортрет',prompt:'Slow dolly'}],job:null,paused:false};
+  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false},{id:'minimax/h3-max-turbo/text-to-video',name:'Hailuo H3 Max Turbo',inputKind:'text',durations:[5,10],resolutions:[],audio:false,rate:{min:349,max:349,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[{id:'totem',name:'Нейромагия',prompt:'Slow camera'},{id:'cinematic',name:'Кинопортрет',prompt:'Slow dolly'}],job:null,paused:false,projects:{items:[],selected:null,templates:SHORTS_TEMPLATES.map(({id,name})=>({id,name})),limit:12}};
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
    const {action}=input;
    actions.push(action??endpoint);
@@ -54,8 +55,10 @@ try{
    if(endpoint==='adminInsights'&&action?.startsWith('video_')){
     assert.equal(mode,'owner');
     if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;}
-    if(action==='video_catalog'){heli.models[0].available=true;heli.catalogAt=Date.now();heli.pricing.catalogFresh=true;}
-    if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture'};}
+    if(action==='video_catalog'){for(const m of heli.models)m.available=true;heli.catalogAt=Date.now();heli.pricing.catalogFresh=true;}
+    if(action==='video_project_create'){const p=createShortsProject(input.projectId,input.template,input.duration);heli.projects.items=[{id:p.id,name:p.name}];heli.projects.selected=p;}
+    if(action==='video_project_save'){heli.projects.selected=editShortsProject(heli.projects.selected,input);}
+    if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture',projectId:input.projectId,sceneId:input.sceneId,projectVersion:input.projectVersion};if(input.projectId)heli.projects.selected=recordShortsRun(heli.projects.selected,heli.job);}
     return {body:heli};
    }
    if(endpoint==='adminInsights'){
@@ -268,7 +271,7 @@ try{
   await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');
   await page.locator('#heli-video-connect').click();
   await page.getByText(/Heli подключён/).waitFor();
-  await page.getByText('Ключ подтверждён. Доступно моделей: 1 из 1.').waitFor();
+  await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();
   await page.getByText('Себестоимость Heli по каталогу: 50 ₽').waitFor();
   await page.getByText('Клиентская цена: 100 ₽ · резерв 4 кр.').waitFor();
   await page.locator('#heli-video-style').selectOption('cinematic');
@@ -280,6 +283,16 @@ try{
   assert.equal(actions.filter(a=>a==='video_start').length,1);
   await page.close();
   console.log('Heli Video: owner connect, estimate, confirmed start passed');
+ }
+ {
+  const {page,actions}=await open(390,'owner');await page.locator('[data-tab="video"]').click();
+  await page.locator('#shorts-length').selectOption('15');await page.locator('#shorts-new').click();
+  await page.locator('#shorts-status').getByText(/Проект создан/).waitFor();assert.equal(await page.locator('.shorts-scene').count(),3);
+  await page.locator('#shorts-s1-caption').fill('Новый рекламный титр');await page.locator('#shorts-save').click();await page.locator('#shorts-status').getByText('Сценарий сохранён.').waitFor();
+  await page.locator('#heli-video-transport').selectOption('direct');await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');await page.locator('#heli-video-connect').click();await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();
+  await page.locator('[data-shorts-generate="s1"]').click();await page.locator('#shorts-linked').getByText(/Сцена: Хук/).waitFor();assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
+  await page.locator('#heli-video-start').click();await page.locator('#heli-video-job').getByText(/ID: video_fixture/).waitFor();assert.equal(actions.filter(a=>a==='video_start').length,1);
+  assert.equal(await page.locator('#shorts-montage-start').isDisabled(),true);await page.close();console.log('Shorts: project edit, linked scene and empty montage guard passed');
  }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);

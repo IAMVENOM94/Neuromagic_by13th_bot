@@ -345,6 +345,57 @@ export const REQUEST_ID=/^[a-f0-9]{32}$/;
 export const PROVIDER_STATES=['queued','in_progress','completed','failed','expired','cancelled'];
 export const CLOSED=['completed','failed','expired','cancelled','resolved'];
 export const activeVideo=j=>!!j&&!CLOSED.includes(j.status);
+// A Shorts project is a private storyboard. Generated files stay in the owner's chat.
+export const SHORTS_TEMPLATES=Object.freeze([
+ {id:'magic_ad',name:'Нейромагия · из фото в легенду',title:'Кем бы ты стал в другом мире?',description:'Открой свой магический образ в Нейромагии | by 13th. Попробуй создать свой образ: https://t.me/Neuromagic_by13th_bot\n#shorts #13th_magic #13th_video',scenes:[
+ ['Хук','А что, если обычное фото — это только начало?','Кем бы ты стал в другом мире?','Vertical cinematic close-up of an everyday person in a dark atmospheric portrait, a single golden spark reflects in their eyes, slow restrained camera approach. No text or logos, no cuts.'],
+ ['Преображение','Представь себя героем собственной легенды.','Твой другой мир','A majestic moonlit fantasy forest with a confident hero and a translucent animal spirit, flowing gold magic, subtle natural motion, premium cinematic portrait, slow camera push-in. No text or logos.'],
+ ['Призыв','Попробуй создать свой образ в Нейромагии.','@Neuromagic_by13th_bot','An elegant dark moonlit forest, swirling golden particles forming a subtle luminous ring in the center, calm cinematic motion, clean empty central space for an added title. No lettering, no logo.'] ]},
+ {id:'portrait_ad',name:'До / после · нейропортрет',title:'Одна фотография — целая новая история',description:'Нейропортреты, авторские стили и видео в Нейромагии. Попробуй создать свой образ: https://t.me/Neuromagic_by13th_bot\n#shorts #13th_art #13th_video',scenes:[
+ ['Хук','У тебя наверняка есть фото, которое ты любишь.','Обычное фото','An understated photorealistic portrait in simple natural light, close-up, subtle camera movement, cinematic vertical framing. No text or logos.'],
+ ['Результат','А теперь представь это фото в совершенно новом образе.','Новый образ','A sophisticated high-fashion fantasy portrait with sculpted lighting, rich editorial textures, a slow camera arc and elegant confident movement, premium cinematic aesthetic. No text or logos.'],
+ ['Призыв','Твой портрет может рассказать совсем другую историю. Попробуй Нейромагию.','@Neuromagic_by13th_bot','A dark violet and golden cinematic background with a delicate luminous dust trail, refined slow camera movement, empty space for an added call to action. No text or logos.'] ]},
+ {id:'video_ad',name:'Реклама видео · оживи фото',title:'А что, если фотография оживёт?',description:'Сделай первый шаг в мир AI-видео. Попробуй создать свой образ: https://t.me/Neuromagic_by13th_bot\n#shorts #13th_video #13th_magic',scenes:[
+ ['Хук','Фотография не обязана оставаться неподвижной.','Оживи своё фото','A beautiful still portrait in a moonlit landscape gradually coming to life with subtle natural breathing and eye movement, a gently drifting cloak, shallow depth of field. No text or logos.'],
+ ['Возможности','Движение камеры, магия и киноатмосфера — теперь твой кадр становится роликом.','От кадра к кино','A cinematic fantasy hero framed by glowing magical dust and a spirit animal, smooth camera orbit, realistic movement, dramatic light and atmospheric mist. No text or logos.'],
+ ['Призыв','Создай свой образ и оживи его в Нейромагии.','@Neuromagic_by13th_bot','A premium dark fantasy film end card background, golden light gently gathers at the center, dark clean space for a readable title and call to action. No generated lettering.'] ]},
+ {id:'custom',name:'Мой сценарий',title:'Новый короткий ролик',description:'',scenes:[
+ ['Хук','','',''],['Основная сцена','','',''],['Финал','','',''] ]}
+]);
+const SHORTS_MAX_PROJECTS=12,SHORTS_MAX_RUNS=12;
+const shortsStr=(v,max,required=false)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())throw Error('SHORTS_INVALID');return v.trim();};
+export function createShortsProject(id,template,duration,now=Date.now()){
+ const t=SHORTS_TEMPLATES.find(x=>x.id===template);
+ if(!REQUEST_ID.test(id??'')||!t||![15,30,60].includes(duration))throw Error('SHORTS_INVALID');
+ const count=duration===60?6:3,sec=duration/count,list=count===3?t.scenes:template==='custom'?Array.from({length:6},(_,i)=>['Сцена '+(i+1),'','','']):[t.scenes[0],['Завязка','Открой мир новых образов.','Представь невозможное',t.scenes[0][3]],t.scenes[1],['Детали','Каждый кадр — часть собственной истории.','Свет. Движение. Атмосфера.',t.scenes[1][3]],['Финальный образ','','',t.scenes[1][3]],t.scenes[2]];
+ return {id,template,name:t.name,title:t.title,description:t.description,aspect:'9:16',version:1,createdAt:now,updatedAt:now,scenes:list.map(([name,voice,caption,prompt],i)=>({id:'s'+(i+1),name,voice,caption,prompt,inputKind:'text',model:'minimax/h3-max-turbo/text-to-video',duration:sec,runs:[]}))};
+}
+export function editShortsProject(p,input,now=Date.now()){
+ if(!p||input?.version!==p.version||!Array.isArray(input.scenes)||input.scenes.length!==p.scenes.length)throw Error('SHORTS_STALE');
+ const old=new Map(p.scenes.map(s=>[s.id,s])),seen=new Set();
+ const scenes=input.scenes.map(s=>{
+  const prev=old.get(s?.id);if(!prev||seen.has(s.id)||![5,10].includes(s.duration)||!['text','image'].includes(s.inputKind))throw Error('SHORTS_INVALID');seen.add(s.id);
+  const model=HELI_MODELS.find(m=>m.id===s.model&&(m.inputKind||'image')===s.inputKind&&m.durations.includes(s.duration));if(!model)throw Error('SHORTS_INVALID');
+  return {id:s.id,name:shortsStr(s.name,80,true),voice:shortsStr(s.voice,240),caption:shortsStr(s.caption,120),prompt:shortsStr(s.prompt,2000),inputKind:s.inputKind,model:model.id,duration:s.duration,runs:prev.runs??[]};
+ });
+ return {...p,name:shortsStr(input.name,100,true),title:shortsStr(input.title,120,true),description:shortsStr(input.description,1600),scenes,version:p.version+1,updatedAt:now};
+}
+export function shortsProjectLink(p,input,spec){
+ if(!p||p.id!==input.projectId||p.version!==input.projectVersion)throw Error('SHORTS_STALE');
+ const s=p.scenes.find(x=>x.id===input.sceneId),m=HELI_MODELS.find(x=>x.id===spec.model);
+ if(!s||!m||s.duration!==spec.duration||s.model!==spec.model||s.prompt!==spec.prompt||s.inputKind!==(m.inputKind||'image')||spec.aspect_ratio!=='9:16'||(s.runs??[]).length>=SHORTS_MAX_RUNS)throw Error('SHORTS_INVALID');
+ return {projectId:p.id,sceneId:s.id,projectVersion:p.version};
+}
+export function recordShortsRun(p,j){
+ if(!p||p.id!==j.projectId||!REQUEST_ID.test(j.requestId??''))return p;
+ const scene=p.scenes.find(s=>s.id===j.sceneId);if(!scene)return p;
+ const runs=scene.runs??[],existing=runs.findIndex(r=>r.requestId===j.requestId);
+ if(existing<0&&runs.length>=SHORTS_MAX_RUNS)return p;
+ const r={requestId:j.requestId,model:j.model,duration:j.duration,status:j.status,providerId:j.providerId??null,cost:j.cost??null,delivery:j.delivery??null,telegramMessageId:j.telegramMessageId??null,updatedAt:j.updatedAt,sceneVersion:j.projectVersion};
+ const next=existing<0?[...runs,r]:runs.map((x,i)=>i===existing?r:x);
+ return {...p,scenes:p.scenes.map(s=>s.id===scene.id?{...s,runs:next}:s),updatedAt:j.updatedAt};
+}
+
 export const SOURCE_TTL=3600, RUN_TTL=172800, KEY_TTL=172800, MAX_VIDEO_BYTES=49000000;
 export const VIDEO_CHUNK_BYTES=12*1024*1024;
 const DIRECT_VIDEO_BYTES=25*1024*1024;
@@ -363,7 +414,7 @@ export function providerJob(data,expected){
 export function publicVideo(j){
  if(!j)return null;
  const {requestId,model,status,providerId,duration,createdAt,updatedAt,cost,expiresAt,code,delivery}=j;
- return {requestId,model,status,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null,quote:j.quote??null,clientCredits:status==='completed'&&toMinor(cost)!==null?videoCreditsForCost(toMinor(cost)):null};
+ return {requestId,model,status,projectId:j.projectId??null,sceneId:j.sceneId??null,telegramMessageId:j.telegramMessageId??null,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null,quote:j.quote??null,clientCredits:status==='completed'&&toMinor(cost)!==null?videoCreditsForCost(toMinor(cost)):null};
 }
 
 export function createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64}){
@@ -419,14 +470,21 @@ async function json(key,path,init={}){
 const errCode=e=>/^HELI_(HTTP_[1-5][0-9]{2}|NETWORK(?:_TIMEOUT|_TLS|_DNS|_BLOCKED)?|BAD_RESPONSE|BAD_FILE|BAD_MODEL|VIDEO_SIZE|VIDEO_CONTENT)$/.test(e?.message??'')?e.message:'VIDEO_INTERNAL';
 async function config(id){const c=await read(keyId(id));return keyValid(c?.key)?c:null;}
 async function current(id){const rid=await read(headId(id));return REQUEST_ID.test(rid??'')?read(runId(id,rid)):null;}
-async function save(id,j,patch={}){const next={...j,...patch,updatedAt:Date.now()};await kv.set(runId(id,j.requestId),next,{ttl:RUN_TTL});return next;}
+const projectIndexKey=id=>'private:heli-video:project-index:'+id,projectKey=(id,pid)=>'private:heli-video:project:'+id+':'+pid;
+async function projectIndex(id){const x=await read(projectIndexKey(id));return {selected:REQUEST_ID.test(x?.selected??'')?x.selected:null,items:Array.isArray(x?.items)?x.items.filter(p=>REQUEST_ID.test(p?.id??'')).slice(0,SHORTS_MAX_PROJECTS):[]};}
+async function getProject(id,pid){return REQUEST_ID.test(pid??'')?read(projectKey(id,pid)):null;}
+async function projectState(id,j){const i=await projectIndex(id);let selected=await getProject(id,i.selected);if(selected&&j?.projectId===selected.id)selected=recordShortsRun(selected,j);return {items:i.items,selected:selected??null,templates:SHORTS_TEMPLATES.map(({id,name})=>({id,name})),limit:SHORTS_MAX_PROJECTS};}
+async function writeProject(id,p,idx){await kv.set(projectKey(id,p.id),p);if(idx){idx.items=idx.items.filter(x=>x.id!==p.id);idx.items.unshift({id:p.id,name:p.name,updatedAt:p.updatedAt});idx.selected=p.id;await kv.set(projectIndexKey(id),idx);}}
+async function syncProjectRun(id,j){if(j.projectId){const p=await getProject(id,j.projectId);if(p){const next=recordShortsRun(p,j);if(next!==p)await writeProject(id,next);}}}
+async function save(id,j,patch={}){const next={...j,...patch,updatedAt:Date.now()};await kv.set(runId(id,j.requestId),next,{ttl:RUN_TTL});try{await syncProjectRun(id,next);}catch{}return next;}
 async function source(id){
  const [a,b]=await Promise.all([read(sourceId(id)),read('lab:source:'+id)]);
  return [a,b].filter(s=>s&&Number.isSafeInteger(s.messageId)&&typeof s.fileId==='string'&&['image/jpeg','image/png','image/webp'].includes(s.mime)&&Date.now()-s.at<SOURCE_TTL*1000).sort((x,y)=>y.at-x.at)[0]??null;
 }
 async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
- return {connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,rate:c?.rates?.[m.id]??null,available:c?.available?.includes(m.id)===true})),pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:VIDEO_STYLES,preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
+ const projects=await projectState(id,j);
+ return {projects,connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,rate:c?.rates?.[m.id]??null,available:c?.available?.includes(m.id)===true})),pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:VIDEO_STYLES,preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');
@@ -447,6 +505,22 @@ async function videoAdmin(input,ctx){
  if(action==='video_state')return state(id);
  return lock(id,async()=>{
   const j=await current(id);
+  if(action==='video_project_create'){
+   const idx=await projectIndex(id);let p;try{p=createShortsProject(input.projectId,input.template,input.duration);}catch{fail('SHORTS_INVALID','Проверь шаблон и длительность проекта.');}
+   const existing=await getProject(id,p.id);if(existing){if(!idx.items.some(x=>x.id===p.id))await writeProject(id,existing,idx);else {idx.selected=p.id;await kv.set(projectIndexKey(id),idx);}return state(id);}
+   if(idx.items.length>=SHORTS_MAX_PROJECTS)fail('SHORTS_LIMIT','Удали ненужный проект перед созданием нового.');
+   await writeProject(id,p,idx);return state(id);
+  }
+  if(action==='video_project_select'||action==='video_project_save'||action==='video_project_delete'){
+   const idx=await projectIndex(id),p=await getProject(id,input.projectId);if(!p||!idx.items.some(x=>x.id===p.id))fail('SHORTS_STALE','Проект не найден. Обнови данные.');
+   if(action==='video_project_select'){idx.selected=p.id;await kv.set(projectIndexKey(id),idx);return state(id);}
+   if(action==='video_project_save'){
+    let next;try{next=editShortsProject(p,input);}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Проверь поля проекта или обнови его с сервера.');}
+    await writeProject(id,next,idx);return state(id);
+   }
+   if(input.confirmed!==true||activeVideo(j)&&j.projectId===p.id)fail('SHORTS_INVALID','Сначала заверши активную сцену.');
+   await kv.delete(projectKey(id,p.id));idx.items=idx.items.filter(x=>x.id!==p.id);if(idx.selected===p.id)idx.selected=idx.items[0]?.id??null;await kv.set(projectIndexKey(id),idx);return state(id);
+  }
   if(action==='video_connect'){
    const key=typeof input.key==='string'?input.key.trim():'';
    if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ Heli или отдельный секрет моста nmbridge-… и подтверди хранение на 48 часов.');
@@ -485,6 +559,7 @@ async function videoAdmin(input,ctx){
    const previous=await read(runId(id,input.requestId));if(previous)return state(id);
    if(activeVideo(j))fail('VIDEO_ACTIVE','Сначала заверши текущую задачу.');
    const p=await economyPolicy();if(p.paused||p.cap===0)fail('VIDEO_PAUSED','Студия на паузе.');
+   let project={};if(input.projectId!=null||input.sceneId!=null){try{project=shortsProjectLink(await getProject(id,input.projectId),input,spec);}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Сохрани проект и заново выбери сцену.');}}
    const model=HELI_MODELS.find(m=>m.id===spec.model),s=model.inputKind==='text'?null:await source(id);if(model.inputKind!=='text'&&(!s||s.messageId!==input.sourceMessage))fail('VIDEO_SOURCE','Фото изменилось или истекло. Загрузи ещё раз.');
    const daily='heli-video:daily:'+id+':'+new Date(Date.now()+10800000).toISOString().slice(0,10),count=Number(await read(daily))||0;
    if(count>=6)fail('VIDEO_LIMIT','Лимит: 6 тестов в день.');
@@ -492,7 +567,7 @@ async function videoAdmin(input,ctx){
    let quote;try{quote=videoCreditQuote(spec,c.rates);}catch{fail('VIDEO_PRICE','Актуальная цена модели недоступна. Обнови каталог.');}
    if(c.balance!==null&&c.balance<quote.maxMinor/100)fail('VIDEO_BALANCE','Недостаточный остаток Heli по оценке. Обнови баланс.');
    await kv.set(daily,count+1,{ttl:172800});
-   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,duration:spec.duration,spec,quote,source:s,status:'local_queued',createdAt:now,updatedAt:now};
+   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,duration:spec.duration,spec,quote,...project,source:s,status:'local_queued',createdAt:now,updatedAt:now};
    await save(id,r);await kv.set(headId(id),r.requestId,{ttl:RUN_TTL});await enqueue(id,r.requestId);return state(id);
   }
   if(!j||input.requestId!==j.requestId)fail('VIDEO_STALE','Обнови текущую задачу.');
@@ -562,7 +637,7 @@ async function deliver(id,j,c){
  try{
   const sent=await api.sendDocument({chat_id:id,document:new InputFile(bytes,'heli-'+j.providerId+'.mp4',{type:'video/mp4'}),caption:'🎬 '+(HELI_MODELS.find(m=>m.id===j.model)?.name||'Heli')+' · '+j.duration+' с\n'+(j.cost===null?'Стоимость в Heli':j.cost+' ₽')+'\n'+j.providerId});
   if(!Number.isSafeInteger((sent?.result||sent)?.message_id))throw Error('DELIVERY_UNKNOWN');
-  await save(id,j,{delivery:'sent',code:null});
+  await save(id,j,{delivery:'sent',code:null,telegramMessageId:(sent?.result||sent).message_id});
  }catch{await save(id,j,{delivery:'unknown',code:'DELIVERY_UNKNOWN'});}
 }
 async function runHeliVideo(x){

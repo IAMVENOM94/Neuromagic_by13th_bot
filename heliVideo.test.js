@@ -175,3 +175,26 @@ test('text-to-video needs no source and posts no image',async()=>{
  assert.equal(body.model,textModel.id);assert.equal(body.image_url,undefined);
  assert.equal(f.calls.some(x=>x.path==='/v1/files'),false);
 });
+
+test('Shorts projects save versions and link each paid scene without charging user credits',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}},projectId='c'.repeat(32);
+ f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});
+ const create={action:'video_project_create',projectId,template:'magic_ad',duration:30};
+ await assert.rejects(videoAdmin(create,{initData:{user:{id:99}}}),e=>e.parameters.code==='ADMIN_DENIED');
+ let result=await videoAdmin(create,ctx),p=result.projects.selected;
+ assert.equal(f.calls.length,0);assert.equal(p.scenes.length,3);assert.equal(p.scenes.reduce((n,s)=>n+s.duration,0),30);assert.ok(p.description.includes('https://t.me/Neuromagic_by13th_bot'));
+ assert.equal((await videoAdmin(create,ctx)).projects.items.length,1);
+ p.scenes[0].caption='Новый титр';p.scenes[0].runs=[{requestId:'fake',cost:9000}];
+ const edit={action:'video_project_save',projectId,version:p.version,name:p.name,title:p.title,description:p.description,scenes:p.scenes};
+ result=await videoAdmin(edit,ctx);p=result.projects.selected;assert.equal(p.version,2);assert.equal(p.scenes[0].caption,'Новый титр');assert.deepEqual(p.scenes[0].runs,[]);
+ await assert.rejects(videoAdmin(edit,ctx),e=>e.parameters.code==='SHORTS_STALE');
+ await videoAdmin({action:'video_connect',key:bridgeKey,confirmed:true},ctx);await videoAdmin({action:'video_catalog'},ctx);
+ const scene=p.scenes[0],start={action:'video_start',...spec,model:scene.model,prompt:scene.prompt,duration:scene.duration,projectId,sceneId:scene.id,projectVersion:p.version};
+ await assert.rejects(videoAdmin({...start,prompt:'different'},ctx),e=>e.parameters.code==='SHORTS_INVALID');assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,0);
+ await videoAdmin(start,ctx);await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+ result=await videoAdmin({action:'video_state'},ctx);const run=result.projects.selected.scenes[0].runs[0];
+ assert.equal(run.status,'completed');assert.equal(run.delivery,'sent');assert.equal(run.telegramMessageId,42);assert.equal(run.cost,50);assert.equal(result.job.projectId,projectId);assert.equal(result.job.sceneId,scene.id);
+ assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);assert.equal(result.projects.selected.scenes[1].runs.length,0);
+ await videoAdmin({action:'video_project_delete',projectId,confirmed:true},ctx);assert.equal((await videoAdmin({action:'video_state'},ctx)).projects.items.length,0);
+});
