@@ -2811,7 +2811,7 @@ const heliLabels={local_queued:'Принято сервером',uploading:'За
 const heliClosed=['completed','failed','expired','cancelled','resolved'];
 const heliActive=()=>!!heliState?.job&&!heliClosed.includes(heliState.job.status);
 function heliExplain(code){
- const labels={VIDEO_KEY_FORMAT:'Проверь формат: nmbridge-… для n8n или sk-heli-… для прямого подключения.',ADMIN_DENIED:'Видеотесты доступны только владельцу бота.',VIDEO_BUSY:'Предыдущий запрос ещё выполняется. Дождись ответа или обнови статус.',VIDEO_ACTIVE:'Сначала заверши текущий тест.',VIDEO_KEY:'Подключи действующий ключ Heli.',HELI_HTTP_401:'Доступ отклонён (401). Проверь ключ Heli или секрет моста n8n.',HELI_HTTP_404:'Адрес не найден (404). Для n8n проверь публикацию workflow.',HELI_HTTP_403:'Heli отказал в доступе (403). Проверь настройки ключа.',HELI_HTTP_429:'Heli ограничил частоту запросов (429). Повтори проверку позже.',HELI_HTTP_402:'Недостаточный баланс Heli (402).',HELI_NETWORK:'Сервер Telegram не смог связаться с выбранным сервисом.',HELI_NETWORK_TIMEOUT:'Heli не ответил вовремя.',HELI_NETWORK_TLS:'Ошибка защищённого соединения с Heli.',HELI_NETWORK_DNS:'Не удалось разрешить адрес Heli.',HELI_NETWORK_BLOCKED:'Сервер заблокировал внешний запрос к Heli.',HELI_BAD_RESPONSE:'Heli вернул неожиданный ответ API.',HELI_VIDEO_SIZE:'Файл превышает лимит доставки. Скачай его в кабинете Heli по ID задачи.',HELI_VIDEO_CONTENT:'Скачивание MP4 не подтверждено. Повтори доставку, не запускай новую генерацию.'};
+ const labels={VIDEO_PRICE:'Обнови список моделей: актуальный тариф нужен перед запуском.',VIDEO_KEY_FORMAT:'Проверь формат: nmbridge-… для n8n или sk-heli-… для прямого подключения.',ADMIN_DENIED:'Видеотесты доступны только владельцу бота.',VIDEO_BUSY:'Предыдущий запрос ещё выполняется. Дождись ответа или обнови статус.',VIDEO_ACTIVE:'Сначала заверши текущий тест.',VIDEO_KEY:'Подключи действующий ключ Heli.',HELI_HTTP_401:'Доступ отклонён (401). Проверь ключ Heli или секрет моста n8n.',HELI_HTTP_404:'Адрес не найден (404). Для n8n проверь публикацию workflow.',HELI_HTTP_403:'Heli отказал в доступе (403). Проверь настройки ключа.',HELI_HTTP_429:'Heli ограничил частоту запросов (429). Повтори проверку позже.',HELI_HTTP_402:'Недостаточный баланс Heli (402).',HELI_NETWORK:'Сервер Telegram не смог связаться с выбранным сервисом.',HELI_NETWORK_TIMEOUT:'Heli не ответил вовремя.',HELI_NETWORK_TLS:'Ошибка защищённого соединения с Heli.',HELI_NETWORK_DNS:'Не удалось разрешить адрес Heli.',HELI_NETWORK_BLOCKED:'Сервер заблокировал внешний запрос к Heli.',HELI_BAD_RESPONSE:'Heli вернул неожиданный ответ API.',HELI_VIDEO_SIZE:'Файл превышает лимит доставки. Скачай его в кабинете Heli по ID задачи.',HELI_VIDEO_CONTENT:'Скачивание MP4 не подтверждено. Повтори доставку, не запускай новую генерацию.'};
  const phase=code.startsWith('KEY_')?'Проверка ключа: ':code.startsWith('CATALOG_')?'Каталог моделей: ':'';
  const inner=code.replace(/^(KEY_|CATALOG_)/,'');
  return phase+(labels[inner]||'Операция не подтверждена.')+' Код: '+code;
@@ -2828,11 +2828,18 @@ function heliModelChanged(){
  heliOptions($('heli-video-resolution'),[['','Авто'],...m.resolutions.map(r=>[r,r])],$('heli-video-resolution').value);
  $('heli-video-resolution-wrap').hidden=!m.resolutions.length;$('heli-video-audio-wrap').hidden=!m.audio;if(!m.audio)$('heli-video-audio').checked=false;heliControls();
 }
+function heliQuote(m,d){
+ const r=m?.rate,p=heliState?.pricing;
+ if(!p?.catalogFresh||!r||!m.durations.includes(d)||!Number.isSafeInteger(r.min)||!Number.isSafeInteger(r.max)||!Number.isSafeInteger(r.image))return null;
+ const res=$('heli-video-resolution').value,selected=r.resolutions?.[res],min=(Number.isSafeInteger(selected)?selected:r.min)*d+r.image,max=r.max*d+r.image;
+ return {min,max,credits:Math.ceil(max*p.multiplier/p.creditRubMinor)};
+}
 function heliControls(){
  const s=heliState,m=heliSelected(),j=s?.job,active=heliActive(),d=Number($('heli-video-duration').value);
- const price=m?number(m.min*d)+(m.min!==m.max?'–'+number(m.max*d):'')+' ₽':'—';
- $('heli-video-price').textContent='Ориентировочная стоимость: '+price;
- $('heli-video-start').disabled=heliBusy||!s?.connected||!s.source||!m?.available||active||s.paused||!$('heli-video-prompt').value.trim();
+ const q=heliQuote(m,d);
+ $('heli-video-price').textContent=q?'Себестоимость Heli по каталогу: '+number(q.min/100)+(q.min!==q.max?'–'+number(q.max/100):'')+' ₽':'Обнови список моделей для расчёта актуальной цены.';
+ $('heli-video-client-price').textContent=q?'Клиентская цена: '+number(q.min*2/100)+(q.min!==q.max?'–'+number(q.max*2/100):'')+' ₽ · резерв '+number(q.credits)+' кр.':'Клиентский тариф не рассчитан.';
+ $('heli-video-start').disabled=heliBusy||!s?.connected||(m?.inputKind!=='text'&&!s.source)||!m?.available||!q||active||s.paused||!$('heli-video-prompt').value.trim();
  const bridge=$('heli-video-transport').value==='bridge',key=$('heli-video-key').value.trim();
  $('heli-video-connect').disabled=heliBusy||!(bridge?/^nmbridge-[A-Za-z0-9_-]{32,120}$/.test(key):/^sk-heli-[A-Za-z0-9._-]{8,240}$/.test(key));
  $('heli-video-transport').disabled=heliBusy;
@@ -2850,14 +2857,23 @@ function heliControls(){
  $('heli-video-recover').disabled=heliBusy||!s?.connected;$('heli-video-resolve').disabled=heliBusy||!s?.connected;
  $('heli-video-refresh').disabled=heliBusy;$('heli-video-source-refresh').disabled=heliBusy;
 }
+function heliModeOptions(){
+ if(!heliState)return;
+ const mode=$('heli-video-input-mode').value,existing=$('heli-video-model').value;
+ $('heli-video-source-wrap').hidden=mode==='text';
+ heliOptions($('heli-video-model'),heliState.models.filter(m=>(m.inputKind||'image')===mode).map(m=>[m.id,m.name+(heliState.connected&&!m.available?(heliState.catalogAt?' · недоступна':' · проверяем') :''),heliState.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
+ const style=$('heli-video-style').value|| (mode==='text'?'text_fantasy':'totem');
+ heliOptions($('heli-video-style'),(heliState.styles||[]).filter(x=>x.id==='custom'||(x.mode||'image')===mode).map(x=>[x.id,x.name]),style);
+ heliModelChanged();
+}
 function heliRender(s){
  heliState=s;const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
  $('heli-video-connection').textContent=s.connected?'Heli подключён'+(s.transport==='bridge'?' через n8n':'')+' · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
  $('heli-video-source').textContent=s.source?'Исходник принят · сообщение '+s.source.messageId+' · '+new Date(s.source.at).toLocaleTimeString('ru-RU'):'Фото не выбрано или срок 1 час истёк.';
- heliOptions($('heli-video-model'),s.models.map(m=>[m.id,m.name+(s.connected&&!m.available?(s.catalogAt?' · недоступна':' · проверяем') :''),s.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
- if(!$('heli-video-prompt').value)$('heli-video-prompt').value=s.preset;
- heliModelChanged();
- $('heli-video-job').textContent=j?[heliLabels[j.status]||j.status,s.models.find(m=>m.id===j.model)?.name||j.model,j.duration+' сек.',j.providerId?'ID: '+j.providerId:'',j.cost!=null?'Списание Heli: '+number(j.cost)+' ₽':'',j.delivery==='sent'?'MP4 отправлен в Telegram':j.delivery==='unknown'?'Доставка не подтверждена: проверь чат':j.delivery==='failed'?'Доставка не удалась, можно повторить проверку':'',j.code?heliExplain(j.code):''].filter(Boolean).join('\n'):'Задач пока нет.';
+ heliModeOptions();
+ if(!$('heli-video-prompt').value&&$('heli-video-input-mode').value==='image')$('heli-video-prompt').value=s.styles?.find(x=>x.id==='totem')?.prompt||s.preset;
+ heliControls();
+ $('heli-video-job').textContent=j?[heliLabels[j.status]||j.status,s.models.find(m=>m.id===j.model)?.name||j.model,j.duration+' сек.',j.providerId?'ID: '+j.providerId:'',j.cost!=null?'Списание Heli: '+number(j.cost)+' ₽':'',j.clientCredits!=null?'Клиентский тариф: '+number(j.clientCredits)+' кр. (тест, без списания)':'',j.delivery==='sent'?'MP4 отправлен в Telegram':j.delivery==='unknown'?'Доставка не подтверждена: проверь чат':j.delivery==='failed'?'Доставка не удалась, можно повторить проверку':'',j.code?heliExplain(j.code):''].filter(Boolean).join('\n'):'Задач пока нет.';
  heliControls();
  clearTimeout(heliTimer);heliTimer=null;
  if((heliActive()||j?.status==='completed'&&!j.delivery)&&can('video'))heliTimer=setTimeout(()=>{if(document.querySelector('[data-tab="video"][aria-pressed="true"]'))heliLoad(true);},15000);
@@ -2932,12 +2948,13 @@ $('heli-video-disconnect').onclick=()=>catalogConfirm('Удалить сохра
 $('heli-video-balance').onclick=()=>heliAction('video_balance',{},'Баланс обновлён.');
 $('heli-video-file').onchange=e=>{const f=e.target.files?.[0];e.target.value='';void heliPhoto(f);};
 $('heli-video-source-refresh').onclick=()=>heliLoad();
-$('heli-video-model').onchange=heliModelChanged;$('heli-video-duration').onchange=heliControls;$('heli-video-prompt').oninput=heliControls;
-$('heli-video-preset').onclick=()=>{if(heliState)$('heli-video-prompt').value=heliState.preset;heliControls();};
+$('heli-video-input-mode').onchange=()=>{heliModeOptions();$('heli-video-style').value='custom';$('heli-video-prompt').value='';heliControls();};$('heli-video-model').onchange=heliModelChanged;$('heli-video-duration').onchange=heliControls;$('heli-video-resolution').onchange=heliControls;$('heli-video-audio').onchange=heliControls;$('heli-video-prompt').oninput=heliControls;
+$('heli-video-preset').onclick=()=>{const p=heliState?.styles?.find(x=>x.id===$('heli-video-style').value);if(p)$('heli-video-prompt').value=p.prompt;heliControls();};
 $('heli-video-start').onclick=()=>{
- const m=heliSelected(),s=heliState,d=Number($('heli-video-duration').value);if(!m||!s?.source||$('heli-video-start').disabled)return;
- const input={model:m.id,duration:d,aspect:$('heli-video-aspect').value,resolution:m.resolutions.length?$('heli-video-resolution').value:'',audio:m.audio&&$('heli-video-audio').checked,prompt:$('heli-video-prompt').value,sourceMessage:s.source.messageId,confirmed:true};
- catalogConfirm('Запустить '+m.name+' на '+d+' сек.? Оценка до '+number(m.max*d)+' ₽, оплачивается с баланса Heli.',async()=>{
+ const m=heliSelected(),s=heliState,d=Number($('heli-video-duration').value);if(!m||!s||m.inputKind!=='text'&&!s.source||$('heli-video-start').disabled)return;
+ const input={model:m.id,duration:d,aspect:$('heli-video-aspect').value,resolution:m.resolutions.length?$('heli-video-resolution').value:'',audio:m.audio&&$('heli-video-audio').checked,prompt:$('heli-video-prompt').value,sourceMessage:s.source?.messageId??null,confirmed:true};
+ const q=heliQuote(m,d);if(!q)return;
+ catalogConfirm('Запустить '+m.name+' на '+d+' сек.? Резерв Heli до '+number(q.max/100)+' ₽. Клиентский резерв: '+number(q.credits)+' кр. В этом тесте кредиты не списываются.',async()=>{
   if(heliBusy||heliActive())return;
   // Retain ID after uncertain RPC; refreshing the persisted state is safe.
   heliDraftId??=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');

@@ -65,3 +65,27 @@ export const AUTO_COMP_RECENT_SQL="SELECT user_id,reference,created_at,delta FRO
 
 export const PRICED_DEBIT_SQL=DEBIT_SQL.replace("'generation',-1,","'generation',-:cost,").replace(">=1",">=:cost AND :cost BETWEEN 1 AND 5");
 export const PRICED_AUTO_COMP_SQL=AUTO_COMP_SQL.replace("'quality_compensation',1,","'quality_compensation',:cost,").replace("WHERE :kind IN ('paid','free')","WHERE :cost BETWEEN 1 AND 5 AND :paid BETWEEN 0 AND :cost AND ((:kind='free' AND :paid=0) OR (:kind='paid' AND :paid>0))").replace("d.delta=-1","d.delta=-:paid");
+
+// Video holds use the common paid/bonus ledger, never the separate welcome/gift account.
+// The reservation's negative event is atomic with the aggregate balance check.
+// A single terminal settlement event returns only the unused credits, including
+// a zero-credit marker so repeat provider polls cannot settle the same job twice.
+export function videoWalletKeys(uid,requestId){
+ if(!Number.isSafeInteger(uid)||uid<=0||typeof requestId!=='string'||!/^[a-f0-9]{32}$/.test(requestId))throw Error('INVALID_VIDEO_WALLET_JOB');
+ const job='video:'+uid+':'+requestId;
+ return {job,hold:'hold:'+job,settle:'settle:'+job};
+}
+export const VIDEO_HOLD_SQL=`
+INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at)
+SELECT :hold,:uid,'video_reserve',-:credits,'video',:job,:now
+WHERE :credits BETWEEN 1 AND 10000
+AND (SELECT coalesce(sum(delta),0) FROM wallet_events WHERE user_id=:uid)>=:credits
+ON CONFLICT(id) DO NOTHING`;
+export const VIDEO_SETTLE_SQL=`
+INSERT INTO wallet_events(id,user_id,kind,delta,source,reference,created_at)
+SELECT :settle,h.user_id,'video_settlement',-h.delta-:charged,'video',h.reference,:now
+FROM wallet_events h
+WHERE h.id=:hold AND h.user_id=:uid AND h.kind='video_reserve'
+AND h.source='video' AND h.reference=:job AND h.delta BETWEEN -10000 AND -1
+AND :charged BETWEEN 0 AND -h.delta
+ON CONFLICT(id) DO NOTHING`;

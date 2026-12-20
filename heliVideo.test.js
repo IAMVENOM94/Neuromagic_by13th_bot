@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES} from './tgcloud/lib/nativeAdminModel.js';
+import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES,normalizeVideoRates,videoCreditQuote,videoCreditSettlement,videoCreditsForCost,VIDEO_STYLES} from './tgcloud/lib/nativeAdminModel.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
 const key='sk-heli-fixture-12345678',bridgeKey='nmbridge-'+ 'b'.repeat(64),owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
@@ -46,7 +46,7 @@ export async function fetch(url,options){
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
  if(path==='/v1/models'&&f.catalogRejected)return {ok:false,status:503};
- if(path==='/v1/models')return ok({data:HELI_MODELS});
+ if(path==='/v1/models')return ok({data:HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min,per_second_max:m.max,per_input_image:null}}))});
  if(path==='/v1/files')return ok({id:'file_fixture'});
  if(path==='/v1/videos'){
   if(f.postMode==='unknown')throw Error('network');
@@ -143,4 +143,35 @@ test('large completed video: assemble authenticated ranges, retry delivery only 
  assert.equal(f.calls.filter(x=>x.path==='/v1/videos').length,1);
  await setup();f.rangeSize=MAX_VIDEO_BYTES+1;await run();
  s=await videoAdmin({action:'video_state'},ctx);assert.equal(s.job.delivery,'failed');assert.equal(s.job.code,'HELI_VIDEO_SIZE');assert.equal(f.calls.filter(x=>x.range).length,1);assert.equal(f.sent.length,0);
+});
+
+test('live catalog prices and approved whole-credit settlement',()=>{
+ const model='kling-video/v3/pro/image-to-video';
+ const rates=normalizeVideoRates([{id:model,pricing:{currency:'RUB',per_second:19.56,per_second_max:19.56,per_input_image:null}},{id:'invalid',pricing:{currency:'USD',per_second:1}}]);
+ const q=videoCreditQuote({model,duration:10,resolution:''},rates);
+ assert.equal(q.maxMinor,19560);assert.equal(q.reserveCredits,14);assert.equal(videoCreditsForCost(15650),11);
+ assert.deepEqual(videoCreditSettlement(14,'completed',156.5),{chargedCredits:11,refundCredits:3,overQuote:false,costMinor:15650});
+ assert.deepEqual(videoCreditSettlement(14,'failed',null),{chargedCredits:0,refundCredits:14,overQuote:false});
+ assert.equal(videoCreditSettlement(14,'unknown',null),null);
+ assert.equal(videoCreditSettlement(14,'completed',null),null);
+ assert.equal(videoCreditSettlement(14,'completed',500).chargedCredits,14);
+ assert.equal(videoCreditSettlement(14,'completed',500).overQuote,true);
+ assert.throws(()=>videoCreditQuote({model,duration:10},{}));
+ assert.equal(normalizeVideoRates([{id:model,pricing:{currency:'USD',per_second:1}}])[model],undefined);
+ assert.ok(VIDEO_STYLES.length>=12);assert.ok(VIDEO_STYLES.every(x=>x.prompt.length<=3000));
+});
+
+test('text-to-video needs no source and posts no image',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}};
+ f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});
+ await videoAdmin({action:'video_connect',key:bridgeKey,confirmed:true},ctx);
+ await videoAdmin({action:'video_catalog'},ctx);
+ const textModel=HELI_MODELS.find(m=>m.inputKind==='text');
+ const s=await videoAdmin({action:'video_start',...spec,model:textModel.id,sourceMessage:undefined,prompt:'A misty moonlit forest'},ctx);
+ assert.equal(s.job.status,'local_queued');
+ await runHeliVideo({id:owner,requestId});
+ const body=JSON.parse(f.calls.find(x=>x.path==='/v1/videos').body);
+ assert.equal(body.model,textModel.id);assert.equal(body.image_url,undefined);
+ assert.equal(f.calls.some(x=>x.path==='/v1/files'),false);
 });

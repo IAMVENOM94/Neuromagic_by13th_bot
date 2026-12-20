@@ -42,7 +42,7 @@ try{
   const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
-  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',job:null,paused:false};
+  const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'Slow camera',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[{id:'totem',name:'Нейромагия',prompt:'Slow camera'},{id:'cinematic',name:'Кинопортрет',prompt:'Slow dolly'}],job:null,paused:false};
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
    const {action}=input;
    actions.push(action??endpoint);
@@ -54,7 +54,7 @@ try{
    if(endpoint==='adminInsights'&&action?.startsWith('video_')){
     assert.equal(mode,'owner');
     if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;}
-    if(action==='video_catalog'){heli.models[0].available=true;heli.catalogAt=Date.now();}
+    if(action==='video_catalog'){heli.models[0].available=true;heli.catalogAt=Date.now();heli.pricing.catalogFresh=true;}
     if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture'};}
     return {body:heli};
    }
@@ -269,7 +269,11 @@ try{
   await page.locator('#heli-video-connect').click();
   await page.getByText(/Heli подключён/).waitFor();
   await page.getByText('Ключ подтверждён. Доступно моделей: 1 из 1.').waitFor();
-  await page.getByText('Ориентировочная стоимость: 50 ₽').waitFor();
+  await page.getByText('Себестоимость Heli по каталогу: 50 ₽').waitFor();
+  await page.getByText('Клиентская цена: 100 ₽ · резерв 4 кр.').waitFor();
+  await page.locator('#heli-video-style').selectOption('cinematic');
+  await page.locator('#heli-video-preset').click();
+  assert.equal(await page.locator('#heli-video-prompt').inputValue(),'Slow dolly');
   await page.locator('#heli-video-start').click();
   await page.getByText(/ID: video_fixture/).waitFor();
   assert.equal(await page.locator('#heli-video-start').isDisabled(),true);

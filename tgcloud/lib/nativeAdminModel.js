@@ -262,9 +262,81 @@ export const HELI_MODELS=Object.freeze([
  {id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10},
  {id:'kling-video/v3/pro/image-to-video',name:'Kling 3.0 Pro',durations:[5,10],resolutions:[],audio:true,min:19.5,max:20},
  {id:'bytedance/seedance-2.0-fast',name:'Seedance 2.0 Fast',durations:[5,10,15],resolutions:['480p','720p'],audio:true,min:8,max:17},
- {id:'bytedance/seedance-2.5-flash',name:'Seedance 2.5 Flash',durations:[5,10,15],resolutions:['480p','720p'],audio:true,min:9.5,max:21.5}
+ {id:'bytedance/seedance-2.5-flash',name:'Seedance 2.5 Flash',durations:[5,10,15],resolutions:['480p','720p'],audio:true,min:9.5,max:21.5},
+ {id:'pixverse/v6/image-to-video',name:'PixVerse V6',durations:[5,10],resolutions:[],audio:true,min:0.7,max:0.7},
+ {id:'kling-video/v2.6/pro/image-to-video',name:'Kling 2.6 Pro',durations:[5,10],resolutions:[],audio:true,min:9.78,max:9.78},
+ {id:'minimax/h3-max/image-to-video',name:'Hailuo H3 Max',durations:[5,10],resolutions:[],audio:false,min:6.99,max:6.99},
+ {id:'minimax/h3-max-turbo/text-to-video',name:'Hailuo H3 Max Turbo',inputKind:'text',durations:[5,10],resolutions:[],audio:false,min:3.49,max:3.49},
+ {id:'kling-video/v2.5-turbo/pro/text-to-video',name:'Kling 2.5 Turbo Pro',inputKind:'text',durations:[5,10],resolutions:[],audio:false,min:9.78,max:9.78},
+ {id:'kling-video/v3/pro/text-to-video',name:'Kling 3.0 Pro',inputKind:'text',durations:[5,10],resolutions:[],audio:true,min:19.56,max:19.56},
+ {id:'pixverse/v6/text-to-video',name:'PixVerse V6',inputKind:'text',durations:[5,10],resolutions:[],audio:true,min:0.7,max:0.7},
+ {id:'google/gemini-omni-flash/v1.2/text-to-video',name:'Gemini Omni Flash',inputKind:'text',durations:[5,10],resolutions:[],audio:true,min:3.81,max:3.81}
 ]);
 export const VIDEO_PRESET='Cinematic dark fantasy, one continuous shot. Slow camera push in. Preserve exact identity, expression, facial features, anatomy, outfit and hands. The glowing owl spreads its wings gently; golden sparks drift. The black raven turns its head as violet magic flows around its feathers. Fabric moves gently, mist drifts through the moonlit forest. Natural movement, no cuts, no face morphing, no extra limbs, no flicker.';
+// Owner-approved video economics. Money remains in minor units; wallet credits are whole integers.
+export const VIDEO_RETAIL_MULTIPLIER=2;
+export const VIDEO_CREDIT_RUB_MINOR=3000;
+export const VIDEO_CATALOG_TTL=15*60*1000;
+const VIDEO_COST_LIMIT_MINOR=100000000;
+const toMinor=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=VIDEO_COST_LIMIT_MINOR/100?Math.ceil(v*100-1e-8):null;
+export function videoCreditsForCost(costMinor){
+ if(!Number.isSafeInteger(costMinor)||costMinor<0||costMinor>VIDEO_COST_LIMIT_MINOR)throw Error('VIDEO_PRICE');
+ return Math.ceil(costMinor*VIDEO_RETAIL_MULTIPLIER/VIDEO_CREDIT_RUB_MINOR);
+}
+export function normalizeVideoRates(catalog){
+ if(!Array.isArray(catalog))throw Error('VIDEO_PRICE');
+ const rates={};
+ for(const m of HELI_MODELS){
+  const p=catalog.find(x=>x?.id===m.id)?.pricing;
+  if(p?.currency!=='RUB')continue;
+  const min=toMinor(p.per_second),max=toMinor(p.per_second_max??p.per_second);
+  const image=m.inputKind==='text'||p.per_input_image==null?0:toMinor(p.per_input_image);
+  if(min===null||max===null||max<min||max<=0||image===null)continue;
+  const resolutions={};
+  if(p.per_second_by_resolution&&typeof p.per_second_by_resolution==='object')for(const res of m.resolutions){
+   const amount=toMinor(p.per_second_by_resolution[res]);if(amount!==null&&amount<=max)resolutions[res]=amount;
+  }
+  rates[m.id]={min,max,image,resolutions};
+ }
+ return rates;
+}
+export function videoCreditQuote(spec,rates){
+ const m=HELI_MODELS.find(x=>x.id===spec?.model),r=m&&rates?.[m.id];
+ if(!r||!m.durations.includes(spec.duration)||!['',...m.resolutions].includes(spec.resolution??'')||!Number.isSafeInteger(r.min)||!Number.isSafeInteger(r.max)||!Number.isSafeInteger(r.image)||r.min<0||r.max<r.min||r.max<=0||r.image<0)throw Error('VIDEO_PRICE');
+ const selected=r.resolutions?.[spec.resolution];
+ const minRate=Number.isSafeInteger(selected)&&selected>=0&&selected<=r.max?selected:r.min;
+ const minMinor=minRate*spec.duration+r.image,maxMinor=r.max*spec.duration+r.image;
+ return {minMinor,maxMinor,reserveCredits:videoCreditsForCost(maxMinor),minCredits:videoCreditsForCost(minMinor),multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR};
+}
+// Only a confirmed terminal Heli result can settle a hold. Unknown delivery does not repeat generation.
+export function videoCreditSettlement(heldCredits,status,cost){
+ if(!Number.isSafeInteger(heldCredits)||heldCredits<1)throw Error('VIDEO_PRICE');
+ if(['failed','cancelled','expired'].includes(status))return {chargedCredits:0,refundCredits:heldCredits,overQuote:false};
+ if(status!=='completed')return null;
+ const minor=toMinor(cost);if(minor===null)return null;
+ const actual=videoCreditsForCost(minor),chargedCredits=Math.min(heldCredits,actual);
+ return {chargedCredits,refundCredits:heldCredits-chargedCredits,overQuote:actual>heldCredits,costMinor:minor};
+}
+const VIDEO_IDENTITY='Preserve the exact identity, individual facial features, natural expression, body proportions, outfit and hands from the source image. Keep the existing subject and composition consistent. No face morphing, extra fingers, extra limbs, duplicate subjects, cuts, flicker, or abrupt camera movement.';
+export const VIDEO_STYLES=Object.freeze([
+ {id:'custom',name:'Свой сценарий',prompt:''},
+ {id:'totem',name:'Нейромагия · дух тотема',prompt:'Cinematic moonlit fantasy, continuous slow push-in. Existing spirit animals breathe and move subtly, translucent magic and golden sparks flow around the subject. Soft moonlight, drifting forest mist and natural fabric motion. Maintain the original spirit animals and environment. '+VIDEO_IDENTITY},
+ {id:'light_dark',name:'Свет и тьма',prompt:'Cinematic fantasy portrait with the existing contrast of luminous and dark elements. A smooth camera push-in, warm golden particles and cool violet energy flow naturally, background mist swirls, the existing characters move subtly. '+VIDEO_IDENTITY},
+ {id:'cinematic',name:'Кинопортрет',prompt:'Premium cinematic portrait, slow stabilized camera push-in with slight parallax. Natural breathing, a gentle blink and subtle natural expression. Soft evolving rim light, realistic shallow depth of field, controlled motion. '+VIDEO_IDENTITY},
+ {id:'living',name:'Живая фотография',prompt:'Subtle photorealistic motion in a still portrait, natural breathing and eye movement, a very light breeze. Keep the camera almost still, no forced smile, no background transformation. '+VIDEO_IDENTITY},
+ {id:'fashion',name:'Fashion editorial',prompt:'High-end fashion editorial film, confident subtle pose, a graceful head turn and natural clothing motion. Slow controlled dolly with tasteful lighting and premium cinematic depth. '+VIDEO_IDENTITY},
+ {id:'epic',name:'Эпичный трейлер',prompt:'Epic cinematic atmosphere, a measured camera approach, dramatic volumetric light, dynamic ambient particles and wind in clothing. Maintain grounded realistic motion and avoid chaotic movement or sudden scene changes. '+VIDEO_IDENTITY},
+ {id:'winter',name:'Зимняя сказка',prompt:'Elegant winter fantasy, delicate snow drifting through the scene, soft cool light and warm highlights, natural movement of the existing subject and clothing. Smooth camera push-in, magical atmosphere without adding new characters. '+VIDEO_IDENTITY},
+ {id:'orbit',name:'Камера вокруг героя',prompt:'Slow smooth camera arc around the existing subject, a conservative viewing angle, realistic parallax and depth, gentle breathing and environmental motion. No dramatic rotation or reveal of unseen anatomy. '+VIDEO_IDENTITY},
+ {id:'product',name:'Рекламный ролик',prompt:'Premium product or brand editorial animation, subtle studio lighting sweep, slow controlled product reveal and elegant parallax. Preserve the existing product, logo, label, materials, text and scene exactly; no new branding or distorted typography.'},
+ {id:'romantic',name:'Романтика',prompt:'Warm intimate cinematic portrait, delicate soft light, subtle natural breathing and gaze, gentle fabric and hair movement. Smooth dreamy parallax and a calm, refined atmosphere. '+VIDEO_IDENTITY},
+ {id:'neon',name:'Неоновый клип',prompt:'Cinematic neon night ambience, gentle reflections moving across the existing scene, slow tracking movement, subtle natural subject motion and soft light pulses. Keep the original framing and colors grounded. '+VIDEO_IDENTITY},
+ {id:'nature',name:'Стихии природы',prompt:'Natural cinematic environmental motion: a controlled breeze, drifting mist and subtle movement of existing foliage or water. Slow stabilized camera motion and realistic lighting. '+VIDEO_IDENTITY},
+ {id:'portrait_close',name:'Выразительный крупный план',prompt:'A slow restrained close-up emphasizing the original face, eyes and expression. Tiny natural movements, soft depth of field and carefully controlled lighting without changing facial anatomy. '+VIDEO_IDENTITY},
+ {id:'text_fantasy',name:'Фэнтези-сцена',mode:'text',prompt:'A cinematic fantasy scene: [describe the subject and setting]. One continuous stabilized shot, carefully choreographed motion, atmospheric light, realistic materials, coherent geography, natural anatomy, high-quality cinematic framing. No flicker, duplicate characters or abrupt cuts.'},
+ {id:'text_ad',name:'Реклама продукта',mode:'text',prompt:'A premium product commercial for [describe the product]. Establish a clean dramatic studio scene, a smooth reveal, controlled camera tracking and tasteful reflections. Natural physical motion and accurate product geometry; no invented labels or unreadable text.'},
+ {id:'text_nature',name:'Кинематографическая природа',mode:'text',prompt:'A cinematic nature sequence featuring [describe the landscape]. Gentle continuous camera movement, realistic clouds and wind, atmospheric depth, natural color grading and soft volumetric light. Physically plausible motion, no abrupt transitions.'}
+]);
 export const HELI_KEY=/^sk-heli-[A-Za-z0-9._-]{8,240}$/;
 export const HELI_BRIDGE_KEY=/^nmbridge-[A-Za-z0-9_-]{32,120}$/;
 export const VIDEO_ID=/^video_[A-Za-z0-9_-]{1,150}$/;
@@ -291,7 +363,7 @@ export function providerJob(data,expected){
 export function publicVideo(j){
  if(!j)return null;
  const {requestId,model,status,providerId,duration,createdAt,updatedAt,cost,expiresAt,code,delivery}=j;
- return {requestId,model,status,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null};
+ return {requestId,model,status,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null,quote:j.quote??null,clientCredits:status==='completed'&&toMinor(cost)!==null?videoCreditsForCost(toMinor(cost)):null};
 }
 
 export function createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64}){
@@ -354,17 +426,17 @@ async function source(id){
 }
 async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
- return {connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,available:c?.available?.includes(m.id)===true})),preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
+ return {connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,rate:c?.rates?.[m.id]??null,available:c?.available?.includes(m.id)===true})),pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:VIDEO_STYLES,preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');
  if(status?.object!=='key_status'||typeof status.key_id!=='string')throw Error('HELI_BAD_RESPONSE');
- return {key,keyId:status.key_id,balance:money(status.wallet_remaining_rub),available:[],checkedAt:Date.now(),catalogAt:null};
+ return {key,keyId:status.key_id,balance:money(status.wallet_remaining_rub),available:[],rates:{},checkedAt:Date.now(),catalogAt:null};
 }
 async function verifyCatalog(key){
  const cat=await json(key,'/models?kind=video');
  if(!Array.isArray(cat?.data))throw Error('HELI_BAD_RESPONSE');
- return HELI_MODELS.filter(m=>cat.data.some(x=>x?.id===m.id)).map(m=>m.id);
+ const rates=normalizeVideoRates(cat.data);return {available:Object.keys(rates),rates};
 }
 async function enqueue(id,r,delay=0){
  try{await tasks.enqueue('pollGeneration',{heliVideo:{id,requestId:r}},{delay});}catch{}
@@ -380,7 +452,7 @@ async function videoAdmin(input,ctx){
    if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ Heli или отдельный секрет моста nmbridge-… и подтверди хранение на 48 часов.');
    let c;try{c=await verify(key);}catch(e){fail('KEY_'+errCode(e),'Проверка ключа Heli: '+errCode(e));}
    if(activeVideo(j)&&j.keyId!==c.keyId)fail('VIDEO_ACTIVE','Нельзя сменить ключ во время активной или неопределённой задачи.');
-   const prev=await config(id);if(prev?.keyId===c.keyId&&isBridge(prev.key)===isBridge(c.key)){c.available=prev.available??[];c.catalogAt=prev.catalogAt??null;}
+   const prev=await config(id);if(prev?.keyId===c.keyId&&isBridge(prev.key)===isBridge(c.key)){c.available=prev.available??[];c.rates=prev.rates??{};c.catalogAt=prev.catalogAt??null;}
    await kv.set(keyId(id),c,{ttl:KEY_TTL});return state(id);
   }
   if(action==='video_disconnect'){
@@ -394,7 +466,7 @@ async function videoAdmin(input,ctx){
   }
   if(action==='video_catalog'){
    const c=await requireConfig(id);
-   try{const available=await verifyCatalog(c.key);await kv.set(keyId(id),{...c,available,catalogAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail('CATALOG_'+errCode(e),'Не удалось загрузить каталог Heli: '+errCode(e));}
+   try{const catalog=await verifyCatalog(c.key);await kv.set(keyId(id),{...c,...catalog,catalogAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail('CATALOG_'+errCode(e),'Не удалось загрузить каталог Heli: '+errCode(e));}
    return state(id);
   }
   if(action==='video_source'){
@@ -413,13 +485,14 @@ async function videoAdmin(input,ctx){
    const previous=await read(runId(id,input.requestId));if(previous)return state(id);
    if(activeVideo(j))fail('VIDEO_ACTIVE','Сначала заверши текущую задачу.');
    const p=await economyPolicy();if(p.paused||p.cap===0)fail('VIDEO_PAUSED','Студия на паузе.');
-   const s=await source(id);if(!s||s.messageId!==input.sourceMessage)fail('VIDEO_SOURCE','Фото изменилось или истекло. Загрузи ещё раз.');
+   const model=HELI_MODELS.find(m=>m.id===spec.model),s=model.inputKind==='text'?null:await source(id);if(model.inputKind!=='text'&&(!s||s.messageId!==input.sourceMessage))fail('VIDEO_SOURCE','Фото изменилось или истекло. Загрузи ещё раз.');
    const daily='heli-video:daily:'+id+':'+new Date(Date.now()+10800000).toISOString().slice(0,10),count=Number(await read(daily))||0;
    if(count>=6)fail('VIDEO_LIMIT','Лимит: 6 тестов в день.');
-   const model=HELI_MODELS.find(m=>m.id===spec.model);
-   if(c.balance!==null&&c.balance<model.max*spec.duration)fail('VIDEO_BALANCE','Недостаточный остаток Heli по оценке. Обнови баланс.');
+   if(!c.catalogAt||Date.now()-c.catalogAt>=VIDEO_CATALOG_TTL)fail('VIDEO_PRICE','Обнови список моделей и актуальные тарифы Heli.');
+   let quote;try{quote=videoCreditQuote(spec,c.rates);}catch{fail('VIDEO_PRICE','Актуальная цена модели недоступна. Обнови каталог.');}
+   if(c.balance!==null&&c.balance<quote.maxMinor/100)fail('VIDEO_BALANCE','Недостаточный остаток Heli по оценке. Обнови баланс.');
    await kv.set(daily,count+1,{ttl:172800});
-   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,duration:spec.duration,spec,source:s,status:'local_queued',createdAt:now,updatedAt:now};
+   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,duration:spec.duration,spec,quote,source:s,status:'local_queued',createdAt:now,updatedAt:now};
    await save(id,r);await kv.set(headId(id),r.requestId,{ttl:RUN_TTL});await enqueue(id,r.requestId);return state(id);
   }
   if(!j||input.requestId!==j.requestId)fail('VIDEO_STALE','Обнови текущую задачу.');
@@ -502,20 +575,24 @@ async function runHeliVideo(x){
   if(j.status==='submitting'){await save(id,j,{status:'unknown',code:'SUBMISSION_UNKNOWN'});return;}
   if(j.status==='local_queued'){
    const p=await economyPolicy();if(p.paused||p.cap===0||Date.now()-j.createdAt>=SOURCE_TTL*1000){await save(id,j,{status:'failed',code:'START_EXPIRED_OR_PAUSED'});return;}
-   j=await save(id,j,{status:'uploading'});
-   let imageUrl;try{
-    const bytes=await downloadSource(api,j.source.fileId);
-    if(memberPreviewMime(bytes,10*1024*1024)!==j.source.mime)throw Error('HELI_BAD_FILE');
-    if(isBridge(c.key))imageUrl='data:'+j.source.mime+';base64,'+encodeBase64(bytes);
-    else{
-     const form=new FormData(),ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[j.source.mime];
-     form.append('file',new InputFile(bytes,'source.'+ext,{type:j.source.mime}));
-     const file=await json(c.key,'/files',{method:'POST',body:form});if(!FILE_ID.test(file?.id??''))throw Error('HELI_BAD_FILE');imageUrl=file.id;
-    }
-   }catch(e){await save(id,j,{status:'failed',code:errCode(e)});return;}
+   let imageUrl;
+   const mode=HELI_MODELS.find(m=>m.id===j.model)?.inputKind;
+   if(mode!=='text'){
+    j=await save(id,j,{status:'uploading'});
+    try{
+     const bytes=await downloadSource(api,j.source.fileId);
+     if(memberPreviewMime(bytes,10*1024*1024)!==j.source.mime)throw Error('HELI_BAD_FILE');
+     if(isBridge(c.key))imageUrl='data:'+j.source.mime+';base64,'+encodeBase64(bytes);
+     else{
+      const form=new FormData(),ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[j.source.mime];
+      form.append('file',new InputFile(bytes,'source.'+ext,{type:j.source.mime}));
+      const file=await json(c.key,'/files',{method:'POST',body:form});if(!FILE_ID.test(file?.id??''))throw Error('HELI_BAD_FILE');imageUrl=file.id;
+     }
+    }catch(e){await save(id,j,{status:'failed',code:errCode(e)});return;}
+   }
    // Commit the paid POST claim before calling Heli. Never retry a submission.
    j=await save(id,j,{status:'submitting'});
-   try{j=await save(id,j,providerJob(await json(c.key,'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...j.spec,image_url:imageUrl})}))); }
+   try{j=await save(id,j,providerJob(await json(c.key,'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...j.spec,...(imageUrl?{image_url:imageUrl}:{})})}))); }
    catch(e){const code=errCode(e);await save(id,j,{status:/^HELI_HTTP_(400|401|402|403|404|413|422|429)$/.test(code)?'failed':'unknown',code});return;}
   }else if(['queued','in_progress'].includes(j.status)&&VIDEO_ID.test(j.providerId??'')){
    try{j=await save(id,j,providerJob(await json(c.key,'/videos/'+j.providerId),j.providerId));}
