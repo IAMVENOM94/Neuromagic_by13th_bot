@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES,normalizeVideoRates,videoCreditQuote,videoCreditSettlement,videoCreditsForCost,VIDEO_STYLES} from './tgcloud/lib/nativeAdminModel.js';
 import {DatabaseSync} from 'node:sqlite';
-import {normalizeVideoCatalog,audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
+import {normalizeVideoCatalog,bridgeModelAllowed,validateBridgeVideoRequest,audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
 import {BALANCE_SQL} from './tgcloud/lib/walletSql.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
@@ -38,18 +38,18 @@ export async function fetch(url,options){
  if(new URL(url).origin==='https://neuromagic.app.n8n.cloud'){
   assert.equal(path,'/webhook/neuromagic-heli-bridge-v1');assert.equal(method,'POST');
   assert.equal(options.headers['X-Neuromagic-Bridge'],bridgeKey);assert.equal(options.headers.Authorization,undefined);assert.equal(options.redirect,'error');
-  const b=JSON.parse(body);assert.ok(['key_status','catalog','start','status','cancel','content','content_range'].includes(b.action));
+  const b=JSON.parse(body);assert.ok(['key_status','catalog','start','status','cancel','content','content_range','upload'].includes(b.action));
   f.bridgeActions??=[];f.bridgeActions.push(b.action);
-  path=({key_status:'/v1/key/status',catalog:'/v1/models',start:'/v1/videos',status:'/v1/videos/'+b.id,cancel:'/v1/videos/'+b.id+'/cancel',content:'/v1/videos/'+b.id+'/content',content_range:'/v1/videos/'+b.id+'/content'})[b.action];
+  path=({key_status:'/v1/key/status',catalog:'/v1/models',start:'/v1/videos',upload:'/v1/files',status:'/v1/videos/'+b.id,cancel:'/v1/videos/'+b.id+'/cancel',content:'/v1/videos/'+b.id+'/content',content_range:'/v1/videos/'+b.id+'/content'})[b.action];
   if(b.action==='content_range')range={start:b.start,end:b.end};
-  method=['start','cancel'].includes(b.action)?'POST':'GET';body=b.payload?JSON.stringify(b.payload):undefined;
+  method=['start','cancel','upload'].includes(b.action)?'POST':'GET';body=b.payload?JSON.stringify(b.payload):undefined;if(b.action==='start'&&f.bridgeProtocol===2)assert.ok(Number.isSafeInteger(b.maxMinor));if(b.action==='upload'){assert.equal(b.payload.mime,'image/jpeg');assert.equal(b.payload.data,encodeBase64(jpeg));}
  }else{assert.equal(new URL(url).origin,'https://getheli.ru');assert.equal(options.headers.Authorization,'Bearer '+key);}
  f.calls.push({path,method,body,range});
  const ok=data=>({ok:true,status:200,json:async()=>data});
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
  if(path==='/v1/models'&&f.catalogRejected)return {ok:false,status:503};
- if(path==='/v1/models')return ok({data:[...HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min??5,per_second_max:m.max??5,per_input_image:null}})),...AUDIO_MODELS.map(m=>({id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10,per_second:2,per_generation:20}})),...(f.extraModels??[])]});
+ if(path==='/v1/models')return ok({...(f.bridgeProtocol?{bridge_video_protocol:f.bridgeProtocol}:{}),data:[...HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min??5,per_second_max:m.max??5,per_input_image:null}})),...AUDIO_MODELS.map(m=>({id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10,per_second:2,per_generation:20}})),...(f.extraModels??[])]});
  if(path==='/v1/files')return ok({id:'file_fixture'});
  if(path==='/v1/videos'){
   if(f.postMode==='unknown')throw Error('network');
@@ -309,4 +309,51 @@ test('documented root models use public card constraints only when live metadata
  assert.deepEqual(rows[0].durations,[4,6,8]);assert.equal(rows[0].inputKind,'text');assert.equal(rows[0].available,true);assert.equal(rows[0].requireResolution,true);
  assert.deepEqual(rows[1].durations,[9]);assert.equal(rows[1].audio,false);assert.equal(rows[1].available,true);
  assert.equal(rows[2].available,false);assert.equal(rows[3].inputKind,'image');assert.equal(rows[3].available,true);
+});
+
+test('bridge v2 uses the real API video.audio flag and validates live price and canonical inputs',()=>{
+ const rows=[catalogFixture('fixture/ref/reference-to-video',{category:'image-to-video',video:{durations:[4,8],aspect_ratios:['4:3','9:16'],resolutions:['720p','1080p'],audio:true}}),
+ catalogFixture('ffmpeg-api/compose',{category:'video-to-video'}),catalogFixture('fixture/other/text-to-video',{endpoint:'/v1/jobs'})];
+ const [m,unsafe,other]=normalizeVideoCatalog(rows);
+ assert.equal(m.audio,true);assert.equal(bridgeModelAllowed(m,1),false);assert.equal(bridgeModelAllowed(m,2),true);assert.equal(bridgeModelAllowed(unsafe,2),false);assert.equal(bridgeModelAllowed(other,2),false);
+ const p={model:m.id,duration:4,aspect_ratio:'4:3',resolution:'1080p',prompt:'A scene',generate_audio:true,reference_image_urls:['file_ref']};
+ assert.deepEqual(validateBridgeVideoRequest(rows,p,800),p);
+ assert.throws(()=>validateBridgeVideoRequest(rows,p,799));
+ assert.throws(()=>validateBridgeVideoRequest(rows,p,undefined));
+ assert.throws(()=>validateBridgeVideoRequest(rows,{...p,reference_image_urls:['https://private.example/ref']},800));
+ assert.throws(()=>validateBridgeVideoRequest(rows,{...p,extra_body:{unexpected:true}},800));
+ assert.throws(()=>validateBridgeVideoRequest(rows,{...p,duration:5},800));
+ assert.throws(()=>validateBridgeVideoRequest(rows,{...p,model:'ffmpeg-api/compose'},800));
+ assert.throws(()=>validateBridgeVideoRequest([{...rows[0],pricing:{currency:'RUB',per_second:3}}],p,800));
+});
+test('bridge v2 advertises expanded catalog and uploads image, then starts once with confirmed price',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}},call=input=>videoAdmin(input,ctx);
+ f=fixture();f.extraModels=Array.from({length:372},(_,i)=>catalogFixture('fixture/model-'+i+'/text-to-video'));
+ f.extraModels.push(catalogFixture('fixture/ref/reference-to-video',{category:'image-to-video'}));
+ await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
+ await call({action:'video_connect',key:bridgeKey,confirmed:true});
+ let s=await call({action:'video_catalog'});assert.equal(s.models.filter(m=>m.available).length,13);
+ f.bridgeProtocol=2;s=await call({action:'video_catalog'});
+ assert.equal(s.bridgeProtocol,2);assert.equal(s.models.filter(m=>m.id.startsWith('fixture/')&&m.available).length,373);
+ const req={...spec,action:'video_start',model:'fixture/ref/reference-to-video',duration:4,resolution:'720p',aspect:'16:9'};
+ await assert.rejects(call(req),e=>e.parameters.code==='VIDEO_PRICE_CHANGED');
+ await call({...req,expectedMaxMinor:800,expectedCredits:1});await runHeliVideo({id:owner,requestId});await runHeliVideo({id:owner,requestId});
+ const post=f.calls.filter(c=>c.path==='/v1/videos');assert.equal(post.length,1);assert.deepEqual(JSON.parse(post[0].body).reference_image_urls,['file_fixture']);assert.equal(f.bridgeActions.filter(x=>x==='upload').length,1);assert.equal(f.bridgeActions.filter(x=>x==='start').length,1);
+ s=await call({action:'video_state'});assert.equal(s.job.delivery,'sent');
+});
+test('generated n8n code gates routes, provider pricing and media without invoking external services',async()=>{
+ const {validateRoute,validateStart,convertUpload}=await import('./scripts/build-heli-bridge.mjs');
+ const runRoute=b=>new Function('$input',validateRoute)({first:()=>({json:{body:b}})})[0].json;
+ const row=catalogFixture('fixture/text/text-to-video');
+ const p={model:row.id,duration:4,aspect_ratio:'16:9',resolution:'720p',prompt:'A scene'};
+ const route=runRoute({action:'start',payload:p,maxMinor:800});assert.ok(route.valid&&route.isStart);
+ const runStart=(r,body)=>new Function('$input','$',validateStart)({first:()=>({json:{statusCode:200,body:{data:body}}})},()=>({first:()=>({json:r})}))[0].json;
+ assert.deepEqual(runStart(route,[row]),{valid:true,path:'/videos',method:'POST',payload:p});
+ assert.equal(runStart({...route,maxMinor:799},[row]).valid,false);
+ assert.equal(runRoute({action:'proxy',url:'https://example.com'}).valid,false);
+ const bytes=Buffer.from(jpeg),upload=runRoute({action:'upload',payload:{mime:'image/jpeg',data:bytes.toString('base64')}});
+ const converted=new Function('$input','Buffer',convertUpload)({first:()=>({json:upload})},Buffer)[0];
+ assert.equal(converted.binary.data.data,bytes.toString('base64'));assert.equal(converted.json.valid,true);
+ assert.equal(runRoute({action:'upload',payload:{mime:'text/html',data:bytes.toString('base64')}}).valid,false);
 });
