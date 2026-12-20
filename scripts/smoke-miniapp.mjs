@@ -258,7 +258,7 @@ try{
  {
   const {page,actions}=await open(390,'owner');
   await page.locator('[data-tab="video"]').click();
-  await page.getByText('Heli не подключён',{exact:true}).waitFor();
+  await page.locator('#video-home-connection').getByText(/Heli не подключён/).waitFor();assert.equal(await page.locator('[data-video-view="home"]').isVisible(),true);assert.equal(await page.locator('#shorts-studio').isVisible(),false);assert.equal(await page.locator('#shorts-montage').isVisible(),false);assert.equal(await page.locator('#heli-video-connect').isVisible(),false);await page.locator('#video-settings-open').click();
   assert.equal(await page.locator('#heli-video-start').isDisabled(),true);
   await page.locator('#heli-video-generate').click();
   assert.match(await page.locator('#heli-video-key').inputValue(),/^nmbridge-[a-f0-9]{64}$/);
@@ -271,9 +271,9 @@ try{
   await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');
   await page.locator('#heli-video-connect').click();
   await page.getByText(/Heli подключён/).waitFor();
-  await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();
-  await page.getByText('Себестоимость Heli по каталогу: 50 ₽').waitFor();
-  await page.getByText('Клиентская цена: 100 ₽ · резерв 4 кр.').waitFor();
+  await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();await page.locator('#video-back').click();await page.locator('[data-video-quick="image"]').click();
+  await page.getByText('Heli: 50 ₽',{exact:true}).waitFor();
+  await page.getByText('Клиентский резерв: 4 кр.').waitFor();
   await page.locator('#heli-video-style').selectOption('cinematic');
   await page.locator('#heli-video-preset').click();
   assert.equal(await page.locator('#heli-video-prompt').inputValue(),'Slow dolly');
@@ -286,13 +286,13 @@ try{
  }
  {
   const {page,actions}=await open(390,'owner');await page.locator('[data-tab="video"]').click();
-  await page.locator('#shorts-length').selectOption('15');await page.locator('#shorts-new').click();
+  await page.locator('[data-video-go="projects"]').first().click();await page.locator('#shorts-length').selectOption('15');await page.locator('#shorts-new').click();
   await page.locator('#shorts-status').getByText(/Проект создан/).waitFor();assert.equal(await page.locator('.shorts-scene').count(),3);
-  await page.locator('#shorts-s1-caption').fill('Новый рекламный титр');await page.locator('#shorts-save').click();await page.locator('#shorts-status').getByText('Сценарий сохранён.').waitFor();
-  await page.locator('#heli-video-transport').selectOption('direct');await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');await page.locator('#heli-video-connect').click();await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();
-  await page.locator('[data-shorts-generate="s1"]').click();await page.locator('#shorts-linked').getByText(/Сцена: Хук/).waitFor();assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
+  await page.locator('[data-shorts-summary="s1"]').click();await page.locator('.shorts-scene[data-scene="s1"] .video-details summary').click();await page.locator('#shorts-s1-caption').fill('Новый рекламный титр');await page.locator('#shorts-save').click();await page.locator('#shorts-status').getByText('Сценарий сохранён.').waitFor();
+  await page.locator('#video-home-button').click();await page.locator('#video-settings-open').click();await page.locator('#heli-video-transport').selectOption('direct');await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');await page.locator('#heli-video-connect').click();await page.getByText('Ключ подтверждён. Доступно моделей: 2 из 2.').waitFor();await page.locator('#video-back').click();await page.locator('[data-video-go="projects"]').first().click();
+  if(!await page.locator('[data-shorts-generate="s1"]').isVisible())await page.locator('[data-shorts-summary="s1"]').click();await page.locator('[data-shorts-generate="s1"]').click();await page.locator('#shorts-linked').getByText(/Сцена: Хук/).waitFor();assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
   await page.locator('#heli-video-start').click();await page.locator('#heli-video-job').getByText(/ID: video_fixture/).waitFor();assert.equal(actions.filter(a=>a==='video_start').length,1);
-  assert.equal(await page.locator('#shorts-montage-start').isDisabled(),true);await page.close();console.log('Shorts: project edit, linked scene and empty montage guard passed');
+  assert.equal(await page.locator('#shorts-montage-start').isDisabled(),true);assert.equal(await page.locator('[data-video-view="result"]').isVisible(),true);assert.equal(await page.locator('[data-video-view="generate"]').isVisible(),false);await page.close();console.log('Shorts: project edit, linked scene and empty montage guard passed');
  }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);
