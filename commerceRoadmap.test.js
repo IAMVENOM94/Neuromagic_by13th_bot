@@ -105,3 +105,55 @@ test('finance metrics distinguish periods, sources, credits restored and unknown
  assert.equal((await readAnalytics({days:30},ctx(31))).economics.activation,2);
  await assert.rejects(readAnalytics({days:7},ctx(32)));
 });
+
+
+test('owner-only reconciled cost import previews, atomically rejects unknown/conflicting IDs, and is replay safe',async t=>{
+ const app=await serverless();t.after(app.close);
+ const {db,kv}=app;
+ await kv.set('private:config',{allowedIds:[31,32,33],adminIds:[31],openaiKey:'fixture'});
+ const {adminApiCosts,readAnalytics}=await import('./tgcloud/lib/nativeAdminOps.js');
+ const now=Date.now()-1;
+ await db.run("INSERT INTO generation_metrics VALUES ('31:a','magic','completed',5,9,:now,1),('32:b','custom','failed',2,0,:now,0),('31:c','magic','completed',10,20,:now,1)",{':now':now});
+ const input={source:'Отчёт 2026-12-19',rows:'id;rub\n31:a;12,50\n32:b;0'};
+ await assert.rejects(adminApiCosts({action:'cost_preview',...input},ctx(32)));
+ await assert.rejects(adminApiCosts({action:'cost_missing',days:7},ctx(32)));
+ assert.equal((await adminApiCosts({action:'cost_missing',days:7},ctx(31))).items.length,3);
+ const preview=await adminApiCosts({action:'cost_preview',...input},ctx(31));
+ assert.equal(preview.ready,true);assert.equal(preview.newCount,2);assert.equal(preview.newRubMinor,1250);
+ assert.equal((await db.get('SELECT count(*) AS n FROM generation_costs')).n,0);
+ await assert.rejects(adminApiCosts({action:'cost_commit',...input},ctx(31)));
+ const blocked=await adminApiCosts({action:'cost_commit',source:input.source,rows:'31:a;12,50\n99:absent;1',confirmed:true},ctx(31));
+ assert.equal(blocked.saved,false);assert.equal((await db.get('SELECT count(*) AS n FROM generation_costs')).n,0);
+ const saved=await adminApiCosts({action:'cost_commit',...input,confirmed:true},ctx(31));
+ assert.equal(saved.saved,true);assert.equal(saved.inserted,2);
+ const again=await adminApiCosts({action:'cost_commit',...input,confirmed:true},ctx(31));
+ assert.equal(again.saved,true);assert.equal(again.inserted,0);
+ const conflict=await adminApiCosts({action:'cost_commit',source:input.source,rows:'31:a;13\n31:c;2',confirmed:true},ctx(31));
+ assert.equal(conflict.saved,false);assert.equal((await db.get('SELECT count(*) AS n FROM generation_costs')).n,2);
+ assert.equal((await db.get("SELECT rub_minor FROM generation_costs WHERE id='31:a'")).rub_minor,1250);
+ const cost=(await readAnalytics({days:7},ctx(31))).economics.cost;
+ assert.equal(cost.measuredCalls,3);assert.equal(cost.pricedCalls,2);assert.equal(cost.knownRubMinor,1250);assert.equal(cost.rubBeforeFees,null);
+ assert.deepEqual((await adminApiCosts({action:'cost_missing',days:7},ctx(31))).items.map(w=>w.id),['31:c']);
+ assert.equal((await db.get('SELECT count(*) AS n FROM wallet_events')).n,0);assert.equal(app.jobs.length,0);assert.equal(app.messages.length,0);assert.equal(app.docs.length,0);
+});
+test('reconciled cost parser rejects duplicates, invalid IDs, currencies, overflows, and unconfirmed source',async()=>{
+ const {parseApiCostImport}=await import('./tgcloud/lib/adminOpsModel.js');
+ assert.deepEqual(parseApiCostImport('31:a;2.05','Отчёт'),[{id:'31:a',rubMinor:205,source:'Отчёт'}]);
+ for(const rows of ['31:a;-1','31:a;0.001','31:a;1 USD','31:a;1\n31:a;2','31:a;1000001','31:a;1;source','1:bad/id;3','9007199254740992:a;1',''])assert.throws(()=>parseApiCostImport(rows,'Отчёт'),/COST_INVALID/);
+ assert.throws(()=>parseApiCostImport('31:a;1',''),/COST_INVALID/);
+});
+
+
+test('concurrent cost imports cannot overwrite or partially insert a conflicting batch',async t=>{
+ const app=await serverless();t.after(app.close);
+ await app.kv.set('private:config',{allowedIds:[31,32],adminIds:[31]});
+ const {adminApiCosts}=await import('./tgcloud/lib/nativeAdminOps.js');
+ const now=Date.now()-1;
+ await app.db.run("INSERT INTO generation_metrics VALUES ('31:a','magic','completed',5,9,:now,1),('31:b','magic','completed',5,9,:now,1),('31:c','magic','completed',5,9,:now,1)",{':now':now});
+ const commit=rows=>adminApiCosts({action:'cost_commit',source:'Report',rows,confirmed:true},ctx(31));
+ const results=await Promise.all([commit('31:a;1\n31:b;2'),commit('31:a;3\n31:c;4')]);
+ assert.equal(results.filter(x=>x.saved).length,1);
+ const rows=await app.db.all('SELECT id,rub_minor FROM generation_costs ORDER BY id');
+ assert.equal(rows.length,2);
+ assert.ok(JSON.stringify(rows)===JSON.stringify([{id:'31:a',rub_minor:100},{id:'31:b',rub_minor:200}])||JSON.stringify(rows)===JSON.stringify([{id:'31:a',rub_minor:300},{id:'31:c',rub_minor:400}]));
+});
