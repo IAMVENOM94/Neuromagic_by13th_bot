@@ -1,4 +1,4 @@
-name: Heli direct network diagnostic
+name: Video API direct network diagnostic
 on:
   push:
     branches:
@@ -20,7 +20,7 @@ jobs:
       - name: Compare unauthenticated HTTPS from GitHub
         shell: bash
         run: |
-          for url in 'https://getheli.ru/v1/key/status' 'https://getheli.ru/docs' 'https://api.openai.com/v1/models' 'https://example.com/'; do
+          for url in 'https://polza.ai/api/v1/models' 'https://api.provod.ai/v1/videos/models' 'https://business.glasna.ru/v1/balance' 'https://bettertoken.ai/v1/video-models' 'https://api.kie.ai/api/v1/chat/credit'; do
             echo "$url"
             curl --silent --show-error --max-time 15 -o /dev/null -w 'HTTP %{http_code}; TLS verification %{ssl_verify_result}; seconds %{time_total}\n' "$url" || true
           done
@@ -35,10 +35,11 @@ jobs:
           cat > tgcloud/tasks/checkPaymentSchema.js <<'PROBE'
           import {fetch} from 'sdk';
           const targets={
-            heli:'https://getheli.ru/v1/key/status',
-            docs:'https://getheli.ru/docs',
-            control:'https://api.openai.com/v1/models',
-            example:'https://example.com/'
+            polza:'https://polza.ai/api/v1/models',
+            provod:'https://api.provod.ai/v1/videos/models',
+            glasna:'https://business.glasna.ru/v1/balance',
+            bettertoken:'https://bettertoken.ai/v1/video-models',
+            kie:'https://api.kie.ai/api/v1/chat/credit'
           };
           export default async function(input={}) {
             if(!Object.hasOwn(targets,input.target)) throw Error('INVALID_TARGET');
@@ -52,6 +53,6 @@ jobs:
             }
           }
           PROBE
-          for target in heli docs control example; do
+          for target in polza provod glasna bettertoken kie; do
             npx --no-install tgcloud run tasks/checkPaymentSchema "{\"target\":\"$target\"}" || true
           done
