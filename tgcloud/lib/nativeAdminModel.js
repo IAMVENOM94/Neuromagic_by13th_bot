@@ -306,14 +306,18 @@ async function lock(id,fn){
 }
 async function request(key,path,init={}){
  try{return await fetch(BASE+path,{...init,headers:{Authorization:'Bearer '+key,...init.headers}});}
- catch{throw Error('HELI_NETWORK');}
+ catch(e){
+  const detail=String(e?.message??'')+' '+String(e?.name??'');
+  const kind=/timeout|timed out|abort/i.test(detail)?'TIMEOUT':/certificate|tls|ssl/i.test(detail)?'TLS':/dns|enotfound|getaddrinfo/i.test(detail)?'DNS':/forbidden|blocked|not allowed|denied|allowlist/i.test(detail)?'BLOCKED':'';
+  throw Error('HELI_NETWORK'+(kind?'_'+kind:''));
+ }
 }
 async function json(key,path,init={}){
  const r=await request(key,path,init);
  if(!r.ok)throw Error('HELI_HTTP_'+r.status);
  try{return await r.json();}catch{throw Error('HELI_BAD_RESPONSE');}
 }
-const errCode=e=>/^HELI_(HTTP_[1-5][0-9]{2}|NETWORK|BAD_RESPONSE|BAD_FILE|BAD_MODEL|VIDEO_SIZE|VIDEO_CONTENT)$/.test(e?.message??'')?e.message:'VIDEO_INTERNAL';
+const errCode=e=>/^HELI_(HTTP_[1-5][0-9]{2}|NETWORK(?:_TIMEOUT|_TLS|_DNS|_BLOCKED)?|BAD_RESPONSE|BAD_FILE|BAD_MODEL|VIDEO_SIZE|VIDEO_CONTENT)$/.test(e?.message??'')?e.message:'VIDEO_INTERNAL';
 async function config(id){const c=await read(keyId(id));return keyValid(c?.key)?c:null;}
 async function current(id){const rid=await read(headId(id));return REQUEST_ID.test(rid??'')?read(runId(id,rid)):null;}
 async function save(id,j,patch={}){const next={...j,...patch,updatedAt:Date.now()};await kv.set(runId(id,j.requestId),next,{ttl:RUN_TTL});return next;}
@@ -323,14 +327,17 @@ async function source(id){
 }
 async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
- return {connected:!!c,balance:c?.balance??null,balanceAt:c?.checkedAt??null,models:HELI_MODELS.map(m=>({...m,available:c?.available?.includes(m.id)===true})),preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
+ return {connected:!!c,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,available:c?.available?.includes(m.id)===true})),preset:VIDEO_PRESET,source:s?{messageId:s.messageId,at:s.at}:null,job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');
  if(status?.object!=='key_status'||typeof status.key_id!=='string')throw Error('HELI_BAD_RESPONSE');
+ return {key,keyId:status.key_id,balance:money(status.wallet_remaining_rub),available:[],checkedAt:Date.now(),catalogAt:null};
+}
+async function verifyCatalog(key){
  const cat=await json(key,'/models?kind=video');
  if(!Array.isArray(cat?.data))throw Error('HELI_BAD_RESPONSE');
- return {key,keyId:status.key_id,balance:money(status.wallet_remaining_rub),available:HELI_MODELS.filter(m=>cat.data.some(x=>x?.id===m.id)).map(m=>m.id),checkedAt:Date.now()};
+ return HELI_MODELS.filter(m=>cat.data.some(x=>x?.id===m.id)).map(m=>m.id);
 }
 async function enqueue(id,r,delay=0){
  try{await tasks.enqueue('pollGeneration',{heliVideo:{id,requestId:r}},{delay});}catch{}
@@ -343,9 +350,10 @@ async function videoAdmin(input,ctx){
   const j=await current(id);
   if(action==='video_connect'){
    const key=typeof input.key==='string'?input.key.trim():'';
-   if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY','Введи ключ sk-heli-… и подтверди хранение на сервере на 48 часов.');
-   let c;try{c=await verify(key);}catch(e){fail(errCode(e),'Heli не подтвердил подключение: '+errCode(e));}
+   if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ sk-heli-… и подтверди хранение на сервере на 48 часов.');
+   let c;try{c=await verify(key);}catch(e){fail('KEY_'+errCode(e),'Проверка ключа Heli: '+errCode(e));}
    if(activeVideo(j)&&j.keyId!==c.keyId)fail('VIDEO_ACTIVE','Нельзя сменить ключ во время активной или неопределённой задачи.');
+   const prev=await config(id);if(prev?.keyId===c.keyId){c.available=prev.available??[];c.catalogAt=prev.catalogAt??null;}
    await kv.set(keyId(id),c,{ttl:KEY_TTL});return state(id);
   }
   if(action==='video_disconnect'){
@@ -355,6 +363,11 @@ async function videoAdmin(input,ctx){
   if(action==='video_balance'){
    const c=await requireConfig(id);
    try{const x=await json(c.key,'/key/status');if(x?.object!=='key_status'||x.key_id!==c.keyId)throw Error('HELI_BAD_RESPONSE');await kv.set(keyId(id),{...c,balance:money(x.wallet_remaining_rub),checkedAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail(errCode(e),'Не удалось проверить баланс Heli: '+errCode(e));}
+   return state(id);
+  }
+  if(action==='video_catalog'){
+   const c=await requireConfig(id);
+   try{const available=await verifyCatalog(c.key);await kv.set(keyId(id),{...c,available,catalogAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail('CATALOG_'+errCode(e),'Не удалось загрузить каталог Heli: '+errCode(e));}
    return state(id);
   }
   if(action==='video_source'){

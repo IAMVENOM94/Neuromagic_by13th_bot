@@ -2810,8 +2810,14 @@ let heliState=null,heliBusy=false,heliSeq=0,heliTimer=null,heliPreviewUrl='',hel
 const heliLabels={local_queued:'Принято сервером',uploading:'Загрузка в Heli',submitting:'Создание задачи',queued:'В очереди Heli',in_progress:'Генерируется',completed:'Готово',failed:'Ошибка',expired:'Истёк срок',cancelled:'Отменено',unknown:'Неизвестный результат отправки',resolved:'Проверено вручную'};
 const heliClosed=['completed','failed','expired','cancelled','resolved'];
 const heliActive=()=>!!heliState?.job&&!heliClosed.includes(heliState.job.status);
+function heliExplain(code){
+ const labels={VIDEO_KEY_FORMAT:'Неверный формат ключа. Нужен ключ sk-heli-… из кабинета Heli.',ADMIN_DENIED:'Видеотесты доступны только владельцу бота.',VIDEO_BUSY:'Предыдущий запрос ещё выполняется. Дождись ответа или обнови статус.',VIDEO_ACTIVE:'Сначала заверши текущий тест.',VIDEO_KEY:'Подключи действующий ключ Heli.',HELI_HTTP_401:'Heli отклонил ключ (401). Проверь, что он активен.',HELI_HTTP_403:'Heli отказал в доступе (403). Проверь настройки ключа.',HELI_HTTP_429:'Heli ограничил частоту запросов (429). Повтори проверку позже.',HELI_HTTP_402:'Недостаточный баланс Heli (402).',HELI_NETWORK:'Сервер Telegram не смог связаться с Heli.',HELI_NETWORK_TIMEOUT:'Heli не ответил вовремя.',HELI_NETWORK_TLS:'Ошибка защищённого соединения с Heli.',HELI_NETWORK_DNS:'Не удалось разрешить адрес Heli.',HELI_NETWORK_BLOCKED:'Сервер заблокировал внешний запрос к Heli.',HELI_BAD_RESPONSE:'Heli вернул неожиданный ответ API.'};
+ const phase=code.startsWith('KEY_')?'Проверка ключа: ':code.startsWith('CATALOG_')?'Каталог моделей: ':'';
+ const inner=code.replace(/^(KEY_|CATALOG_)/,'');
+ return phase+(labels[inner]||'Операция не подтверждена.')+' Код: '+code;
+}
 function heliRpc(input,timeout=45000){return new Promise((resolve,reject)=>{
- let settled=false;const finish=(e,x)=>{if(settled)return;settled=true;clearTimeout(timer);if(e||!x){const c=e?.parameters?.code;reject(Error(c?'Ошибка: '+c:'Ответ не получен. Не повторяй платный запрос, обнови статус.'));}else resolve(x);};
+ let settled=false;const finish=(e,x)=>{if(settled)return;settled=true;clearTimeout(timer);if(e||!x){const raw=e?.parameters?.code??e?.code;const c=typeof raw==='string'&&/^[A-Z0-9_]{2,100}$/.test(raw)?raw:'';reject(Error(c?heliExplain(c):'Нет ответа от сервера Telegram. Обнови данные и проверь ещё раз. Если уже запускал платный тест, не повторяй его.'));}else resolve(x);};
  const timer=setTimeout(()=>finish(null,null),timeout);try{tg.Serverless.call('adminInsights',input,finish);}catch(e){finish(e);}
 });}
 function heliSelected(){return heliState?.models.find(m=>m.id===$('heli-video-model').value);}
@@ -2829,6 +2835,7 @@ function heliControls(){
  $('heli-video-start').disabled=heliBusy||!s?.connected||!s.source||!m?.available||active||s.paused||!$('heli-video-prompt').value.trim();
  $('heli-video-connect').disabled=heliBusy||!$('heli-video-key').value.trim();
  $('heli-video-balance').disabled=heliBusy||!s?.connected;
+ $('heli-video-catalog').disabled=heliBusy||!s?.connected;
  $('heli-video-disconnect').hidden=!s?.connected;$('heli-video-disconnect').disabled=heliBusy||active;
  $('heli-video-file').disabled=heliBusy||active;
  $('heli-video-resume').hidden=!j||j.status==='unknown'&&!j.providerId||heliClosed.includes(j.status)&&!(j.status==='completed'&&!['sent','unknown'].includes(j.delivery));
@@ -2842,7 +2849,7 @@ function heliRender(s){
  heliState=s;const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
  $('heli-video-connection').textContent=s.connected?'Heli подключён · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
  $('heli-video-source').textContent=s.source?'Исходник принят · сообщение '+s.source.messageId+' · '+new Date(s.source.at).toLocaleTimeString('ru-RU'):'Фото не выбрано или срок 1 час истёк.';
- heliOptions($('heli-video-model'),s.models.map(m=>[m.id,m.name+(s.connected&&!m.available?' · недоступна':''),s.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
+ heliOptions($('heli-video-model'),s.models.map(m=>[m.id,m.name+(s.connected&&!m.available?(s.catalogAt?' · недоступна':' · проверяем') :''),s.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
  if(!$('heli-video-prompt').value)$('heli-video-prompt').value=s.preset;
  heliModelChanged();
  $('heli-video-job').textContent=j?[heliLabels[j.status]||j.status,s.models.find(m=>m.id===j.model)?.name||j.model,j.duration+' сек.',j.providerId?'ID: '+j.providerId:'',j.cost!=null?'Списание Heli: '+number(j.cost)+' ₽':'',j.delivery==='sent'?'MP4 отправлен в Telegram':j.delivery==='unknown'?'Доставка не подтверждена: проверь чат':j.delivery==='failed'?'Доставка не удалась, можно повторить проверку':'',j.code?'Код: '+j.code:''].filter(Boolean).join('\n'):'Задач пока нет.';
@@ -2852,13 +2859,15 @@ function heliRender(s){
 }
 async function heliLoad(quiet=false){
  if(!can('video')||heliBusy)return;
- const seq=++heliSeq;try{const s=await heliRpc({action:'video_state'});if(seq===heliSeq&&can('video'))heliRender(s);}catch(e){if(!quiet&&seq===heliSeq)$('heli-video-status').textContent=e.message;}
+ const seq=++heliSeq;try{const s=await heliRpc({action:'video_state'});if(seq===heliSeq&&can('video'))heliRender(s);}catch(e){if(!quiet&&seq===heliSeq){$('heli-video-status').textContent=e.message;$('heli-video-key-status').textContent=e.message;}}
 }
 async function heliAction(action,input={},success=''){
  if(!can('video')||heliBusy)return;
- heliSeq++;heliBusy=true;heliControls();$('heli-video-status').textContent='Выполняем…';
- try{const s=await heliRpc({action,...input});heliRender(s);$('heli-video-status').textContent=success;return s;}
- catch(e){$('heli-video-status').textContent=e.message;}
+ const keyAction=['video_connect','video_catalog','video_balance','video_disconnect'].includes(action);
+ const statusBox=$(keyAction?'heli-video-key-status':'heli-video-status');
+ heliSeq++;heliBusy=true;heliControls();statusBox.textContent=action==='video_connect'?'Проверяем ключ и баланс Heli…':action==='video_catalog'?'Загружаем доступные модели…':'Выполняем…';
+ try{const s=await heliRpc({action,...input});heliRender(s);statusBox.textContent=success;return s;}
+ catch(e){statusBox.textContent=e.message;}
  finally{heliBusy=false;heliControls();if(heliActive()&&!heliTimer)heliTimer=setTimeout(()=>heliLoad(true),15000);}
 }
 async function heliPhoto(file){
@@ -2879,7 +2888,18 @@ async function heliPhoto(file){
  finally{heliBusy=false;heliControls();}
 }
 $('heli-video-key').oninput=heliControls;
-$('heli-video-connect').onclick=()=>catalogConfirm('Подключить Heli? Ключ будет храниться на сервере до 48 часов для фоновой работы.',async()=>{const key=$('heli-video-key').value.trim();const s=await heliAction('video_connect',{key,confirmed:true},'Ключ подтверждён.');if(s?.connected)$('heli-video-key').value='';heliControls();});
+async function heliCatalog(){
+ const s=await heliAction('video_catalog',{},'Каталог обновлён.');
+ if(s){const count=s.models.filter(m=>m.available).length;$('heli-video-key-status').textContent=count?'Ключ подтверждён. Доступно моделей: '+count+' из '+s.models.length+'.':'Ключ подтверждён, но ни одна из выбранных моделей не найдена в каталоге Heli.';}
+}
+$('heli-video-connect').onclick=async()=>{
+ if(heliBusy||!can('video'))return;
+ const key=$('heli-video-key').value.trim();
+ if(!key.startsWith('sk-heli-')){$('heli-video-key-status').textContent=heliExplain('VIDEO_KEY_FORMAT');return;}
+ const s=await heliAction('video_connect',{key,confirmed:true},'Ключ подтверждён, проверяем модели…');
+ if(s?.connected){$('heli-video-key').value='';heliControls();await heliCatalog();}
+};
+$('heli-video-catalog').onclick=()=>heliCatalog();
 $('heli-video-disconnect').onclick=()=>catalogConfirm('Удалить сохранённый ключ Heli?',()=>heliAction('video_disconnect',{},'Ключ удалён.'));
 $('heli-video-balance').onclick=()=>heliAction('video_balance',{},'Баланс обновлён.');
 $('heli-video-file').onchange=e=>{const f=e.target.files?.[0];e.target.value='';void heliPhoto(f);};

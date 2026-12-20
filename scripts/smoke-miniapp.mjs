@@ -53,7 +53,8 @@ try{
    }
    if(endpoint==='adminInsights'&&action?.startsWith('video_')){
     assert.equal(mode,'owner');
-    if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;heli.models[0].available=true;}
+    if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;}
+    if(action==='video_catalog'){heli.models[0].available=true;heli.catalogAt=Date.now();}
     if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture'};}
     return {body:heli};
    }
@@ -259,6 +260,7 @@ try{
   await page.locator('#heli-video-key').fill('sk-heli-fixture-12345678');
   await page.locator('#heli-video-connect').click();
   await page.getByText(/Heli подключён/).waitFor();
+  await page.getByText('Ключ подтверждён. Доступно моделей: 1 из 1.').waitFor();
   await page.getByText('Ориентировочная стоимость: 50 ₽').waitFor();
   await page.locator('#heli-video-start').click();
   await page.getByText(/ID: video_fixture/).waitFor();
