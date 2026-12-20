@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES,normalizeVideoRates,videoCreditQuote,videoCreditSettlement,videoCreditsForCost,VIDEO_STYLES} from './tgcloud/lib/nativeAdminModel.js';
 import {DatabaseSync} from 'node:sqlite';
-import {audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
+import {normalizeVideoCatalog,audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
 import {BALANCE_SQL} from './tgcloud/lib/walletSql.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
@@ -18,7 +18,7 @@ test('video model allowlist and explicit confirmation',()=>{
  assert.throws(()=>providerJob({id:'https://evil',status:'completed'}));
  assert.equal(publicVideo({requestId,model,status:'queued',key,source:{fileId:'secret'},spec}).key,undefined);
 });
-const mapStore=()=>{const m=new Map();return {get:async k=>structuredClone(m.get(k)),set:async(k,v)=>m.set(k,structuredClone(v)),delete:async k=>m.delete(k),add:async(k,v)=>{if(m.has(k))return false;m.set(k,v);return true;}};};
+const mapStore=()=>{const m=new Map();return {get:async k=>structuredClone(m.get(k)),set:async(k,v)=>{assert.ok(Buffer.byteLength(JSON.stringify(v))<65536,'KV value exceeds 64 KiB');return m.set(k,structuredClone(v));},delete:async k=>m.delete(k),add:async(k,v)=>{if(m.has(k))return false;m.set(k,v);return true;}};};
 const fixture=()=>({kv:mapStore(),cache:mapStore(),jobs:[],sent:[],calls:[],postMode:'ok',pause:false});
 let f;
 export const kv={get:(...x)=>f.kv.get(...x),set:(...x)=>f.kv.set(...x),delete:(...x)=>f.kv.delete(...x)};
@@ -49,7 +49,7 @@ export async function fetch(url,options){
  if(path==='/v1/key/status'&&f.keyRejected)return {ok:false,status:401};
  if(path==='/v1/key/status')return ok({object:'key_status',key_id:'key_fixture',wallet_remaining_rub:1000});
  if(path==='/v1/models'&&f.catalogRejected)return {ok:false,status:503};
- if(path==='/v1/models')return ok({data:[...HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min??5,per_second_max:m.max??5,per_input_image:null}})),...AUDIO_MODELS.map(m=>({id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10,per_second:2,per_generation:20}}))]});
+ if(path==='/v1/models')return ok({data:[...HELI_MODELS.map(m=>({id:m.id,pricing:{currency:'RUB',per_second:m.min??5,per_second_max:m.max??5,per_input_image:null}})),...AUDIO_MODELS.map(m=>({id:m.id,kind:m.kind,supports_universal_jobs:true,pricing:{currency:'RUB',per_1k_chars:10,per_second:2,per_generation:20}})),...(f.extraModels??[])]});
  if(path==='/v1/files')return ok({id:'file_fixture'});
  if(path==='/v1/videos'){
   if(f.postMode==='unknown')throw Error('network');
@@ -247,4 +247,66 @@ test('advanced inputs, custom voice permission and private render selection',()=
  const input={requestId,confirmed:true,aspect:'9:16',resolution:720,fit:'contain',clips:[{requestId,start:0,end:5,caption:'test',volume:1}],tracks:[]};
  assert.throws(()=>renderSpec(input,[]));assert.equal(renderSpec(input,[{requestId,status:'completed',delivery:'sent',assetFileId:'verified'}]).clips[0].fileId,'verified');
  const p=createShortsProject(requestId,'custom',15);const scenes=[p.scenes[1],{...p.scenes[0],id:'s_'+'e'.repeat(16)}];assert.equal(editShortsProject(p,{...p,scenes}).scenes.length,2);
+});
+
+const catalogFixture=(id,extra={})=>({id,kind:'video',category:'text-to-video',endpoint:'/v1/videos',video:{durations:[4,8],aspect_ratios:['16:9','9:16'],resolutions:['720p'],generate_audio:false},pricing:{currency:'RUB',per_second:2},...extra});
+test('full video catalog: validated metadata, modes, pricing units, and unsupported operations',()=>{
+ const rows=Array.from({length:387},(_,i)=>catalogFixture('fixture/model-'+i+'/text-to-video'));
+ rows.push(catalogFixture('ffmpeg-api/merge-videos',{pricing:{currency:'RUB',per_compute_second:2}}),
+ catalogFixture('fixture/compute/text-to-video',{pricing:{currency:'RUB',per_second:2,billing_unit:'compute_second'}}),
+ catalogFixture('fixture/missing/text-to-video',{video:{}}),
+ catalogFixture('fixture/foreign/text-to-video',{endpoint:'/v1/jobs'}),
+ catalogFixture('fixture/unknown',{category:'unknown'}),
+ catalogFixture('fixture/ref/reference-to-video',{category:'reference-to-video'}),
+ catalogFixture('workflow-utilities/auto-subtitle',{category:'video-utility',video:{},pricing:{currency:'RUB',per_minute:12}}),
+ catalogFixture('ffmpeg-api/merge-audio-video',{category:'video-utility',video:{},pricing:{currency:'RUB',per_second:1}}),
+ catalogFixture('constructor'),catalogFixture({toString:()=> 'not-a-string'}),catalogFixture('fixture/speech',{kind:'speech'}));
+ const models=normalizeVideoCatalog(rows),m=models[0],get=id=>models.find(x=>x.id===id);
+ assert.equal(models.filter(x=>x.available).length,390);
+ assert.equal(models.filter(x=>x.id.startsWith('fixture/model-')).length,387);
+ for(const id of ['ffmpeg-api/merge-videos','fixture/compute/text-to-video','fixture/missing/text-to-video','fixture/foreign/text-to-video','fixture/unknown'])assert.equal(get(id).available,false,id);
+ assert.equal(get('constructor'),undefined);assert.equal(get('fixture/speech'),undefined);
+ const input={...spec,model:m.id,duration:4,resolution:'720p',aspect:'16:9'};
+ const allowed=models.filter(x=>x.available).map(x=>x.id);
+ assert.equal(videoCreditQuote(videoSpec(input,allowed,models),{[m.id]:m.rate},models).maxMinor,800);
+ for(const extra of [{duration:5},{aspect:'1:1'},{resolution:''},{resolution:'1080p'},{audio:true},{model:'fixture/unknown'}])assert.throws(()=>videoSpec({...input,...extra},allowed,models));
+ assert.deepEqual(videoInputPayload(get('fixture/ref/reference-to-video'),{first:'file_ref'}),{reference_image_urls:['file_ref']});
+ const subtitle=get('workflow-utilities/auto-subtitle'),soundtrack=get('ffmpeg-api/merge-audio-video');
+ assert.equal(videoCreditQuote({model:subtitle.id,duration:31},{[subtitle.id]:subtitle.rate},models).maxMinor,1200);
+ assert.deepEqual(videoInputPayload(subtitle,{video:'file_clip'}),{video_url:'file_clip'});
+ assert.deepEqual(videoInputPayload(soundtrack,{video:'file_clip',audio:'file_track'}),{video_url:'file_clip',audio_url:'file_track'});
+});
+test('387 account models: chunked owner-only catalog, exact price confirmation, queued model snapshot',async()=>{
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ const ctx={initData:{user:{id:owner}}},call=input=>videoAdmin(input,ctx);
+ f=fixture();f.extraModels=Array.from({length:387},(_,i)=>catalogFixture('fixture/model-'+i+'/text-to-video'));
+ await f.kv.set('private:config',{allowedIds:[owner]});
+ await call({action:'video_connect',key,confirmed:true});
+ await assert.rejects(videoAdmin({action:'video_catalog'},{initData:{user:{id:99}}}),e=>e.parameters.code==='ADMIN_DENIED');
+ let s=await call({action:'video_catalog'});
+ assert.equal(s.models.filter(x=>x.id.startsWith('fixture/model-')&&x.available).length,387);
+ const selected=s.models.find(x=>x.id==='fixture/model-386/text-to-video');
+ const request={...spec,action:'video_start',model:selected.id,duration:4,resolution:'720p',aspect:'16:9'};
+ await assert.rejects(call(request),e=>e.parameters.code==='VIDEO_PRICE_CHANGED');
+ await assert.rejects(call({...request,expectedMaxMinor:799,expectedCredits:1}),e=>e.parameters.code==='VIDEO_PRICE_CHANGED');
+ s=await call({...request,expectedMaxMinor:800,expectedCredits:1});
+ assert.equal(s.job.status,'local_queued');
+ f.extraModels=[];await call({action:'video_catalog'});
+ await runHeliVideo({id:owner,requestId});
+ await runHeliVideo({id:owner,requestId});
+ const posts=f.calls.filter(x=>x.path==='/v1/videos'&&x.method==='POST');
+ assert.equal(posts.length,1);assert.deepEqual(JSON.parse(posts[0].body),{model:selected.id,duration:4,aspect_ratio:'16:9',prompt:'Slow camera',resolution:'720p'});
+ s=await call({action:'video_state'});assert.equal(s.job.delivery,'sent');
+});
+
+test('documented root models use public card constraints only when live metadata is absent',()=>{
+ const rows=normalizeVideoCatalog([
+  catalogFixture('google/veo-3.1-fast',{category:'video',video:{}}),
+  catalogFixture('bytedance/seedance-2.6',{category:'video',video:{durations:[9],resolutions:['1080p'],aspect_ratios:['9:16'],supports_audio:false}}),
+  catalogFixture('runway/gen-4.5',{category:'video',video:{},pricing:{currency:'USD',per_second:2}}),
+  catalogFixture('fixture/root',{category:'video',video:{durations:[4],resolutions:['720p'],aspect_ratios:['9:16'],mode:'image-to-video'}})
+ ]);
+ assert.deepEqual(rows[0].durations,[4,6,8]);assert.equal(rows[0].inputKind,'text');assert.equal(rows[0].available,true);assert.equal(rows[0].requireResolution,true);
+ assert.deepEqual(rows[1].durations,[9]);assert.equal(rows[1].audio,false);assert.equal(rows[1].available,true);
+ assert.equal(rows[2].available,false);assert.equal(rows[3].inputKind,'image');assert.equal(rows[3].available,true);
 });

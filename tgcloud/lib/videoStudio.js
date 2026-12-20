@@ -23,7 +23,7 @@ export const HELI_MODELS=Object.freeze([
  {id:'latentsync',name:'LatentSync · Lip Sync',inputKind:'lipsync',durations:[5,10],resolutions:[],audio:false,directOnly:true,promptOptional:true}
 ]);
 export const VIDEO_MODES=Object.freeze({
- text:[],image:['first'],keyframes:['first','last'],video:['video'],motion:['first','video'],lipsync:['video','audio']
+ text:[],image:['first'],reference:['first'],keyframes:['first','last'],video:['video'],motion:['first','video'],lipsync:['video','audio'],avatar:['first','audio'],utility:['video'],soundtrack:['video','audio']
 });
 export const videoMode=m=>m?.inputKind||'image';
 export const videoSlots=m=>VIDEO_MODES[videoMode(m)]??[];
@@ -58,7 +58,11 @@ export function videoInputPayload(model,uploaded){
  if(slots.some(k=>typeof uploaded[k]!=='string'||!uploaded[k]))throw Error('VIDEO_SOURCE');
  if(videoMode(model)==='text')return {};
  if(videoMode(model)==='image')return {image_url:uploaded.first};
- if(videoMode(model)==='keyframes')return {first_image_url:uploaded.first,end_image_url:uploaded.last};
+ if(videoMode(model)==='reference')return {reference_image_urls:[uploaded.first]};
+ if(videoMode(model)==='avatar')return {image_url:uploaded.first,audio_url:uploaded.audio};
+ if(videoMode(model)==='utility')return {video_url:uploaded.video};
+ if(videoMode(model)==='soundtrack')return {video_url:uploaded.video,audio_url:uploaded.audio};
+ if(videoMode(model)==='keyframes')return model.id==='pixverse/v6/transition'?{first_image_url:uploaded.first,end_image_url:uploaded.last}:{frame_images:[{file_id:uploaded.first,frame_type:'first_frame'},{file_id:uploaded.last,frame_type:'last_frame'}]};
  if(videoMode(model)==='motion')return {image_url:uploaded.first,video_url:uploaded.video};
  if(videoMode(model)==='video')return {video_url:uploaded.video};
  if(videoMode(model)==='lipsync')return {video_url:uploaded.video,audio_url:uploaded.audio};
@@ -139,31 +143,89 @@ export function videoCreditsForCost(costMinor){
  if(!Number.isSafeInteger(costMinor)||costMinor<0||costMinor>VIDEO_COST_LIMIT_MINOR)throw Error('VIDEO_PRICE');
  return Math.ceil(costMinor*VIDEO_RETAIL_MULTIPLIER/VIDEO_CREDIT_RUB_MINOR);
 }
-export function normalizeVideoRates(catalog){
+export function normalizeVideoRates(catalog,models=HELI_MODELS){
  if(!Array.isArray(catalog))throw Error('VIDEO_PRICE');
  const rates={};
- for(const m of HELI_MODELS){
+ for(const m of models){
   const p=catalog.find(x=>x?.id===m.id)?.pricing;
-  if(p?.currency!=='RUB')continue;
-  const min=toMinor(p.per_second),max=toMinor(p.per_second_max??p.per_second);
+  if(p?.currency!=='RUB'||p.per_compute_second!=null||p.per_compute_second_max!=null||p.per_computational_second!=null||/compute/i.test(String(p.unit??p.billing_unit??'')))continue;
+  const unit=p.per_second!=null?'second':p.per_minute!=null?'minute':p.per_generation!=null?'generation':null;
+  if(!unit)continue;
+  const field='per_'+unit,min=toMinor(p[field]),max=toMinor(p[field+'_max']??p[field]);
   const imageCount=videoSlots(m).filter(k=>k==='first'||k==='last').length;
    const singleImage=p.per_input_image==null?0:toMinor(p.per_input_image);
    const image=singleImage===null?null:singleImage*imageCount;
   if(min===null||max===null||max<min||max<=0||image===null)continue;
   const resolutions={};
-  if(p.per_second_by_resolution&&typeof p.per_second_by_resolution==='object')for(const res of m.resolutions){
+  if(unit==='second'&&p.per_second_by_resolution&&typeof p.per_second_by_resolution==='object')for(const res of m.resolutions){
    const amount=toMinor(p.per_second_by_resolution[res]);if(amount!==null&&amount<=max)resolutions[res]=amount;
   }
-  rates[m.id]={min,max,image,resolutions};
+  rates[m.id]={min,max,image,resolutions,...(unit==='second'?{}:{unit})};
  }
  return rates;
 }
-export function videoCreditQuote(spec,rates){
- const m=HELI_MODELS.find(x=>x.id===spec?.model),r=m&&rates?.[m.id];
+// Live Heli catalog: no guessing a price or a duration for unknown models.
+// Unsupported entries remain visible with a reason; the browser cannot unlock them.
+const MODEL_SLUG=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/;
+const listOf=(...values)=>values.find(Array.isArray)??[];
+const uniq=(values,valid,convert=x=>x)=>[...new Set(values.map(convert).filter(valid))];
+const ratio=x=>typeof x==='string'&&/^[1-9][0-9]?:[1-9][0-9]?$/.test(x);
+// Public Heli model cards (20 Dec 2026) explicitly document text prompts on these root slugs.
+const rootTextModels=Object.freeze({
+ 'bytedance/seedance-2.6':{durations:Array.from({length:27},(_,i)=>i+4),resolutions:['720p','1080p','4k'],aspects:['16:9','4:3','1:1','3:4','9:16','21:9'],audio:true},
+ 'black-forest-labs/flux-3-1-video':{durations:Array.from({length:16},(_,i)=>i+5),resolutions:['720p','1080p','2k','4k'],aspects:['21:9','16:9','4:3','1:1','3:4','9:16','2:1','9:21'],audio:true},
+ 'google/veo-3.1':{durations:[4,6,8],resolutions:['720p','1080p','4k'],aspects:['16:9','9:16'],audio:true},
+ 'google/veo-3.1-fast':{durations:[4,6,8],resolutions:['720p','1080p','4k'],aspects:['16:9','9:16'],audio:true},
+ 'runway/gen-4.5':{durations:[2,3,4,5,6,7,8,9,10],resolutions:['720p'],aspects:['16:9','9:16'],audio:false}
+});
+const utilityIds=new Set(['workflow-utilities/auto-subtitle']);
+export function normalizeVideoCatalog(rows){
+ if(!Array.isArray(rows)||rows.length>1500)throw Error('HELI_BAD_RESPONSE');
+ const result=[],seen=new Set();
+ for(const row of rows){
+  const id=row?.id,legacy=HELI_MODELS.find(m=>m.id===id);
+  if(typeof id!=='string'||!MODEL_SLUG.test(id)||id.includes('..')||id==='constructor'||id==='prototype'||seen.has(id)||row.kind&&row.kind!=='video'||!row.kind&&!legacy)continue;
+  seen.add(id);
+  const v=row.video&&typeof row.video==='object'?row.video:{},documented=Object.hasOwn(rootTextModels,id)?rootTextModels[id]:null,category=typeof row.category==='string'?row.category.slice(0,80):'';
+  const label=typeof row.name==='string'?row.name:typeof row.display_name==='string'?row.display_name:legacy?.name??id;
+  let mode=legacy?videoMode(legacy):null;
+  const isUtility=utilityIds.has(id),isSoundtrack=id==='ffmpeg-api/merge-audio-video';
+  if(!mode){
+   if(isUtility)mode='utility';
+   else if(isSoundtrack)mode='soundtrack';
+   else if(id.includes('lipsync')||id.includes('lip-sync')&&!id.includes('image-to-video'))mode='lipsync';
+   else if(/omnihuman|ai-avatar/.test(id))mode='avatar';
+   else if(/motion-control/.test(id))mode='motion';
+   else if(/first-last-frame-to-video|\/transition$/.test(id))mode='keyframes';
+   else if(/\/reference-to-video$/.test(id)||category==='reference-to-video')mode='reference';
+   else if(/\/text-to-video$/.test(id)||category==='text-to-video'||v.mode==='text-to-video'||v.supports_text_to_video===true||documented)mode='text';
+   else if(/\/image-to-video$/.test(id)||category==='image-to-video'||v.mode==='image-to-video'||v.supports_image_to_video===true)mode='image';
+   else if(/\/video-to-video(?:\/edit)?$|\/edit-video$|\/continue-video$|\/extend-video$/.test(id))mode='video';
+  }
+  // Utility schemas and cost units differ: do not treat these as generic AI transforms.
+  if(/^(ffmpeg-api|workflow-utilities)\//.test(id)&&!isUtility&&!isSoundtrack)mode=null;
+  const durations=uniq(listOf(v.durations,v.duration_options,v.duration_seconds,v.allowed_durations,v.supported_durations,v.seconds,v.duration),x=>Number.isSafeInteger(x)&&x>=1&&x<=120,x=>typeof x==='number'||typeof x==='string'&&/^\d+$/.test(x)?Number(x):NaN);
+  const resolutions=uniq(listOf(v.resolutions,v.resolution_options,v.allowed_resolutions,v.supported_resolutions,v.resolution),x=>typeof x==='string'&&/^(?:[1-9]\d{2,3}p|[1248]k)$/i.test(x));
+  const aspects=uniq(listOf(v.aspect_ratios,v.aspect_ratio_options,v.allowed_aspect_ratios,v.supported_aspect_ratios,v.aspect_ratio),ratio);
+  // Source-duration operations use measured Telegram duration, not a guessed output size.
+  const sourceDuration=isUtility||isSoundtrack;
+  const model={...legacy,id,name:label.trim().slice(0,100)||id,provider:typeof row.provider==='string'?row.provider.slice(0,60):id.split('/')[0],category,inputKind:mode??'catalog',durations:sourceDuration?Array.from({length:60},(_,i)=>i+1):durations.length?durations:legacy?.durations??documented?.durations??[],resolutions:sourceDuration?[]:resolutions.length?resolutions:legacy?.resolutions??documented?.resolutions??[],aspects:sourceDuration?['9:16','16:9','1:1']:aspects.length?aspects:legacy?['9:16','16:9','1:1']:documented?.aspects??[],audio:sourceDuration?false:typeof v.generate_audio==='boolean'?v.generate_audio:typeof v.supports_audio==='boolean'?v.supports_audio:legacy?.audio??documented?.audio??false,directOnly:legacy?.directOnly??!legacy,promptOptional:legacy?.promptOptional??(sourceDuration||mode==='avatar'||mode==='lipsync'),sourceDuration,requireResolution:!legacy&&!sourceDuration&&!!(resolutions.length||documented?.resolutions.length)};
+  const rates=normalizeVideoRates([row],[model]),rate=Object.hasOwn(rates,id)?rates[id]:null;
+  const endpointOK=!row.endpoint||typeof row.endpoint==='string'&&/^(?:POST )?(?:(?:https:\/\/getheli\.ru)?\/v1\/)?videos\/?$/.test(row.endpoint);
+  const reason=!mode?'Требуется отдельная схема входных параметров':!endpointOK?'Другой эндпоинт':!model.durations.length||!model.aspects.length?'Нет подтверждённых длительностей или форматов':!rate?'Нет проверяемой верхней оценки цены':null;
+  result.push({...model,rate,available:!reason,reason,slots:videoSlots(model)});
+ }
+ // Preserve historical paths only as inactive when absent from the returned catalog.
+ for(const m of HELI_MODELS)if(!seen.has(m.id))result.push({...m,rate:null,available:false,reason:'Не найдено в актуальном каталоге',slots:videoSlots(m)});
+ return result;
+}
+export function videoCreditQuote(spec,rates,models=HELI_MODELS){
+ const m=models.find(x=>x.id===spec?.model),r=m&&rates&&Object.hasOwn(rates,m.id)?rates[m.id]:null;
  if(!r||!m.durations.includes(spec.duration)||!['',...m.resolutions].includes(spec.resolution??'')||!Number.isSafeInteger(r.min)||!Number.isSafeInteger(r.max)||!Number.isSafeInteger(r.image)||r.min<0||r.max<r.min||r.max<=0||r.image<0)throw Error('VIDEO_PRICE');
  const selected=r.resolutions?.[spec.resolution];
  const minRate=Number.isSafeInteger(selected)&&selected>=0&&selected<=r.max?selected:r.min;
- const minMinor=minRate*spec.duration+r.image,maxMinor=r.max*spec.duration+r.image;
+ const units=r.unit==='generation'?1:r.unit==='minute'?Math.ceil(spec.duration/60):spec.duration;
+ const minMinor=Math.ceil(minRate*units)+r.image,maxMinor=Math.ceil(r.max*units)+r.image;
  return {minMinor,maxMinor,reserveCredits:videoCreditsForCost(maxMinor),minCredits:videoCreditsForCost(minMinor),multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR};
 }
 // Only a confirmed terminal Heli result can settle a hold. Unknown delivery does not repeat generation.
@@ -221,7 +283,7 @@ export function createShortsProject(id,template='custom',duration=15,now=Date.no
  const count=duration===60?6:3,sec=duration/count;
  return {id,template:'custom',name:'Новый проект',title:'Новый ролик',description:'',aspect:'9:16',version:1,createdAt:now,updatedAt:now,scenes:Array.from({length:count},(_,i)=>({id:'s'+(i+1),name:'Сцена '+(i+1),voice:'',caption:'',prompt:'',inputKind:'text',model:DEFAULT_TEXT_MODEL,duration:sec,runs:[]})),archivedScenes:[]};
 }
-export function editShortsProject(p,input,now=Date.now()){
+export function editShortsProject(p,input,now=Date.now(),models=HELI_MODELS){
  if(!p||input?.version!==p.version||!Array.isArray(input.scenes))throw Error('SHORTS_STALE');
  if(input.scenes.length<1||input.scenes.length>SHORTS_MAX_SCENES)throw Error('SHORTS_INVALID');
  const old=new Map(p.scenes.map(s=>[s.id,s])),archive=p.archivedScenes??[],retired=new Set(archive.map(s=>s.id)),seen=new Set();
@@ -229,7 +291,7 @@ export function editShortsProject(p,input,now=Date.now()){
   const prev=old.get(s?.id);
   if(!s||typeof s.id!=='string'||(!prev&&!/^s_[a-f0-9]{16}$/.test(s.id))||retired.has(s.id)||seen.has(s.id))throw Error('SHORTS_INVALID');
   seen.add(s.id);
-  const model=HELI_MODELS.find(m=>m.id===s.model&&(m.inputKind||'image')===s.inputKind&&m.durations.includes(s.duration));if(!model)throw Error('SHORTS_INVALID');
+  const model=models.find(m=>m.id===s.model&&(m.inputKind||'image')===s.inputKind&&m.durations.includes(s.duration)&&(!m.aspects||m.aspects.includes('9:16'))&&!m.sourceDuration);if(!model)throw Error('SHORTS_INVALID');
   return {id:s.id,name:shortsStr(s.name,80,true),voice:shortsStr(s.voice,240),caption:shortsStr(s.caption,120),prompt:shortsStr(s.prompt,2000),inputKind:s.inputKind,model:model.id,duration:s.duration,runs:prev?.runs??[]};
  });
  if(scenes.reduce((n,s)=>n+s.duration,0)>120)throw Error('SHORTS_INVALID');
@@ -238,9 +300,9 @@ export function editShortsProject(p,input,now=Date.now()){
  if(archivedScenes.length>48)throw Error('SHORTS_INVALID');
  return {...p,name:shortsStr(input.name,100,true),title:shortsStr(input.title,120,true),description:shortsStr(input.description,1600),scenes,archivedScenes,version:p.version+1,updatedAt:now};
 }
-export function shortsProjectLink(p,input,spec){
+export function shortsProjectLink(p,input,spec,models=HELI_MODELS){
  if(!p||p.id!==input.projectId||p.version!==input.projectVersion)throw Error('SHORTS_STALE');
- const s=p.scenes.find(x=>x.id===input.sceneId),m=HELI_MODELS.find(x=>x.id===spec.model);
+ const s=p.scenes.find(x=>x.id===input.sceneId),m=models.find(x=>x.id===spec.model);
  if(!s||!m||s.duration!==spec.duration||s.model!==spec.model||s.prompt!==(spec.prompt??'')||s.inputKind!==(m.inputKind||'image')||spec.aspect_ratio!=='9:16'||(s.runs??[]).length>=SHORTS_MAX_RUNS)throw Error('SHORTS_INVALID');
  return {projectId:p.id,sceneId:s.id,projectVersion:p.version};
 }
@@ -260,10 +322,10 @@ export const VIDEO_CHUNK_BYTES=12*1024*1024;
 const DIRECT_VIDEO_BYTES=25*1024*1024;
 const num=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number(v):NaN;
 export const money=v=>Number.isFinite(num(v))&&num(v)>=0?num(v):null;
-export function videoSpec(input,available){
- const model=HELI_MODELS.find(m=>m.id===input?.model);
+export function videoSpec(input,available,models=HELI_MODELS){
+ const model=models.find(m=>m.id===input?.model);
  const prompt=typeof input?.prompt==='string'?input.prompt.trim():'';
- if(!model||!available.includes(model.id)||!model.durations.includes(input.duration)||!['9:16','16:9','1:1'].includes(input.aspect)||(!prompt&&!model.promptOptional)||prompt.length>3000||typeof input.audio!=='boolean'||input.audio&&!model.audio||!['',...model.resolutions].includes(input.resolution)||input.confirmed!==true||!REQUEST_ID.test(input.requestId??''))throw Error('VIDEO_INVALID');
+ if(!model||!available.includes(model.id)||!model.durations.includes(input.duration)||!(model.aspects??['9:16','16:9','1:1']).includes(input.aspect)||(!prompt&&!model.promptOptional)||prompt.length>3000||typeof input.audio!=='boolean'||input.audio&&!model.audio||!['',...model.resolutions].includes(input.resolution)||model.requireResolution&&!model.resolutions.includes(input.resolution)||input.confirmed!==true||!REQUEST_ID.test(input.requestId??''))throw Error('VIDEO_INVALID');
  return {model:model.id,duration:input.duration,aspect_ratio:input.aspect,...(prompt?{prompt}:{}),...(input.resolution?{resolution:input.resolution}:{}),...(model.audio?{generate_audio:input.audio}:{})};
 }
 export function providerJob(data,expected){
@@ -398,21 +460,43 @@ function renderOutcome(data,expected){
  if(data?.id!==expected||!['queued','in_progress','completed','failed'].includes(data.status))throw Error('RENDER_RESPONSE');
  return {providerId:expected,status:data.status,code:typeof data.code==='string'&&/^RENDER_[A-Z_]{1,60}$/.test(data.code)?data.code:null};
 }
+const catalogChunk=(id,rev,i)=>'heli-video:catalog:'+id+':'+rev+':'+i;
+async function saveCatalog(id,models,revision){
+ const chunks=[];let current=[],size=0;
+ for(const model of models){
+  const n=JSON.stringify(model).length+2;
+  if(current.length&&size+n>14000){chunks.push(current);current=[];size=0;}
+  current.push(model);size+=n;
+ }
+ if(current.length)chunks.push(current);
+ if(chunks.length>90)throw Error('HELI_BAD_RESPONSE');
+ for(let i=0;i<chunks.length;i++)await kv.set(catalogChunk(id,revision,i),chunks[i],{ttl:KEY_TTL});
+ return {revision,chunks:chunks.length};
+}
+async function liveModels(id,c){
+ if(c?.catalogRef&&Number.isSafeInteger(c.catalogRef.revision)&&Number.isSafeInteger(c.catalogRef.chunks)&&c.catalogRef.chunks>0&&c.catalogRef.chunks<=90){
+  const chunks=await Promise.all(Array.from({length:c.catalogRef.chunks},(_,i)=>read(catalogChunk(id,c.catalogRef.revision,i))));
+  if(chunks.every(Array.isArray))return chunks.flat().map(m=>({...m,available:m.available&&!(isBridge(c.key)&&m.directOnly),reason:isBridge(c.key)&&m.directOnly?'Требуется прямой ключ Heli':m.reason}));
+  return HELI_MODELS.map(m=>({...m,rate:null,available:false,reason:'Обнови каталог',slots:videoSlots(m)}));
+ }
+ return HELI_MODELS.map(m=>({...m,slots:videoSlots(m),rate:c?.rates?.[m.id]??null,available:c?.available?.includes(m.id)===true&&!(isBridge(c?.key)&&m.directOnly)}));
+}
 async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
- const projects=await projectState(id,j),inputs=await media(id);
+ const projects=await projectState(id,j),inputs=await media(id),models=await liveModels(id,c);
  let walletBalance=null;try{const w=db&&await db.get(BALANCE_SQL,{':uid':id});if(Number.isSafeInteger(w?.balance)&&w.balance>=0)walletBalance=w.balance;}catch{}
- return {projects,walletBalance,rendererConnected:!!await configuredRenderer(id),voices:(await voices(id)).filter(v=>v.keyId===c?.keyId).map(({id,name,createdAt})=>({id,name,createdAt})),audioModels:AUDIO_MODELS.map(m=>({...m,rate:c?.audioRates?.[m.id]??null,available:!isBridge(c?.key)&&!!c?.audioRates?.[m.id]})),audioCatalogFresh:!!c?.audioAt&&Date.now()-c.audioAt<VIDEO_CATALOG_TTL,jobs:(await jobList(id)).map(publicVideo),activeLimit:VIDEO_ACTIVE_LIMIT,connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:HELI_MODELS.map(m=>({...m,slots:videoSlots(m),rate:c?.rates?.[m.id]??null,available:c?.available?.includes(m.id)===true&&!(isBridge(c?.key)&&m.directOnly)})),pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:[],preset:'',source:s?{messageId:s.messageId,at:s.at}:null,sources:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v?{messageId:v.messageId,at:v.at,duration:v.duration??null}:null])),job:publicVideo(j),paused:p.paused||p.cap===0};
+ return {projects,walletBalance,rendererConnected:!!await configuredRenderer(id),voices:(await voices(id)).filter(v=>v.keyId===c?.keyId).map(({id,name,createdAt})=>({id,name,createdAt})),audioModels:AUDIO_MODELS.map(m=>({...m,rate:c?.audioRates?.[m.id]??null,available:!isBridge(c?.key)&&!!c?.audioRates?.[m.id]})),audioCatalogFresh:!!c?.audioAt&&Date.now()-c.audioAt<VIDEO_CATALOG_TTL,jobs:(await jobList(id)).map(publicVideo),activeLimit:VIDEO_ACTIVE_LIMIT,connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models,pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:[],preset:'',source:s?{messageId:s.messageId,at:s.at}:null,sources:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v?{messageId:v.messageId,at:v.at,duration:v.duration??null}:null])),job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');
  if(status?.object!=='key_status'||typeof status.key_id!=='string')throw Error('HELI_BAD_RESPONSE');
  return {key,keyId:status.key_id,balance:money(status.wallet_remaining_rub),available:[],rates:{},checkedAt:Date.now(),catalogAt:null};
 }
-async function verifyCatalog(key){
+async function verifyCatalog(id,key){
  const cat=await json(key,'/models?kind=video');
  if(!Array.isArray(cat?.data))throw Error('HELI_BAD_RESPONSE');
- const rates=normalizeVideoRates(cat.data);return {available:Object.keys(rates),rates};
+ const models=normalizeVideoCatalog(cat.data),revision=Date.now(),catalogRef=await saveCatalog(id,models,revision);
+ const known=models.filter(m=>HELI_MODELS.some(x=>x.id===m.id)&&m.available),rates=Object.fromEntries(known.map(m=>[m.id,m.rate]));return {catalogRef,available:known.map(m=>m.id),rates};
 }
 async function enqueue(id,r,delay=0){
  try{await tasks.enqueue('pollGeneration',{heliVideo:{id,requestId:r}},{delay});}catch{}
@@ -437,7 +521,7 @@ async function videoAdmin(input,ctx){
    const idx=await projectIndex(id),p=await getProject(id,input.projectId);if(!p||!idx.items.some(x=>x.id===p.id))fail('SHORTS_STALE','Проект не найден. Обнови данные.');
    if(action==='video_project_select'){idx.selected=p.id;await kv.set(projectIndexKey(id),idx);return state(id);}
    if(action==='video_project_save'){
-    let next;try{next=editShortsProject(p,input);}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Проверь поля проекта или обнови его с сервера.');}
+    let next;try{next=editShortsProject(p,input,Date.now(),await liveModels(id,await config(id)));}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Проверь поля проекта или обнови его с сервера.');}
     await writeProject(id,next,idx);return state(id);
    }
    if(input.confirmed!==true||jobs.some(x=>activeVideo(x)&&x.projectId===p.id))fail('SHORTS_INVALID','Сначала заверши активную сцену.');
@@ -448,7 +532,7 @@ async function videoAdmin(input,ctx){
    if(!keyValid(key)||input.confirmed!==true)fail('VIDEO_KEY_FORMAT','Введи ключ Heli или отдельный секрет моста nmbridge-… и подтверди хранение на 48 часов.');
    let c;try{c=await verify(key);}catch(e){fail('KEY_'+errCode(e),'Проверка ключа Heli: '+errCode(e));}
    if(jobs.some(x=>activeVideo(x)&&x.keyId!==c.keyId))fail('VIDEO_ACTIVE','Нельзя сменить ключ во время активной или неопределённой задачи.');
-   const prev=await config(id);if(prev?.keyId===c.keyId&&isBridge(prev.key)===isBridge(c.key)){c.available=prev.available??[];c.rates=prev.rates??{};c.catalogAt=prev.catalogAt??null;c.audioRates=prev.audioRates??{};c.audioAt=prev.audioAt??null;}
+   const prev=await config(id);if(prev?.keyId===c.keyId&&isBridge(prev.key)===isBridge(c.key)){c.available=prev.available??[];c.rates=prev.rates??{};c.catalogAt=prev.catalogAt??null;c.catalogRef=prev.catalogRef??null;c.audioRates=prev.audioRates??{};c.audioAt=prev.audioAt??null;}
    await kv.set(keyId(id),c,{ttl:KEY_TTL});return state(id);
   }
   if(action==='video_disconnect'){
@@ -462,7 +546,7 @@ async function videoAdmin(input,ctx){
   }
   if(action==='video_catalog'){
    const c=await requireConfig(id);
-   try{const catalog=await verifyCatalog(c.key);await kv.set(keyId(id),{...c,...catalog,catalogAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail('CATALOG_'+errCode(e),'Не удалось загрузить каталог Heli: '+errCode(e));}
+   try{const catalog=await verifyCatalog(id,c.key);await kv.set(keyId(id),{...c,...catalog,catalogAt:Date.now()},{ttl:KEY_TTL});}catch(e){fail('CATALOG_'+errCode(e),'Не удалось загрузить каталог Heli: '+errCode(e));}
    return state(id);
   }
   if(action==='video_source'){
@@ -541,12 +625,12 @@ async function videoAdmin(input,ctx){
    await save(id,r);await rememberJob(id,r);await enqueue(id,r.requestId);return state(id);
   }
   if(action==='video_start'){
-   let spec;try{spec=videoSpec(input,c.available);}catch{fail('VIDEO_INVALID','Проверь модель, длительность, промпт и подтверждение стоимости.');}
+   const models=await liveModels(id,c);let spec;try{spec=videoSpec(input,models.filter(m=>m.available).map(m=>m.id),models);}catch{fail('VIDEO_INVALID','Проверь модель, длительность, промпт и подтверждение стоимости.');}
    const previous=await read(runId(id,input.requestId));if(previous)return state(id);
    if(!availableSlot(jobs,input.parallel===true))fail('VIDEO_ACTIVE','Лимит активных тестов или незавершённая сверка.');
    const p=await economyPolicy();if(p.paused||p.cap===0)fail('VIDEO_PAUSED','Студия на паузе.');
-   let project={};if(input.projectId!=null||input.sceneId!=null){try{project=shortsProjectLink(await getProject(id,input.projectId),input,spec);}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Сохрани проект и заново выбери сцену.');}}
-   const model=HELI_MODELS.find(m=>m.id===spec.model),mode=videoMode(model),slots=videoSlots(model),all=await media(id),sources={};
+   let project={};if(input.projectId!=null||input.sceneId!=null){try{project=shortsProjectLink(await getProject(id,input.projectId),input,spec,models);}catch(e){fail(e.message==='SHORTS_STALE'?'SHORTS_STALE':'SHORTS_INVALID','Сохрани проект и заново выбери сцену.');}}
+   const model=models.find(m=>m.id===spec.model),mode=videoMode(model),slots=videoSlots(model),all=await media(id),sources={};
    if(model.directOnly&&isBridge(c.key))fail('VIDEO_TRANSPORT','Этот инструмент требует прямого подключения Heli.');
    for(const slot of slots){
     const value=all[slot],expected=input.sourceMessages?.[slot]??(slot==='first'?input.sourceMessage:null);
@@ -558,14 +642,14 @@ async function videoAdmin(input,ctx){
    const daily='heli-video:daily:'+id+':'+new Date(Date.now()+10800000).toISOString().slice(0,10),count=Number(await read(daily))||0;
    if(count>=6)fail('VIDEO_LIMIT','Лимит: 6 тестов в день.');
    if(!c.catalogAt||Date.now()-c.catalogAt>=VIDEO_CATALOG_TTL)fail('VIDEO_PRICE','Обнови список моделей и актуальные тарифы Heli.');
-   let quote;try{quote=videoCreditQuote(spec,c.rates);}catch{fail('VIDEO_PRICE','Актуальная цена модели недоступна. Обнови каталог.');}
+   let quote;try{quote=videoCreditQuote(spec,{[model.id]:model.rate},models);}catch{fail('VIDEO_PRICE','Актуальная цена модели недоступна. Обнови каталог.');}
    if(input.billingMode!=null&&!['estimate','wallet'].includes(input.billingMode))fail('VIDEO_INVALID','Некорректный режим расчёта.');
    const billingMode=input.billingMode??'estimate';
-   if((billingMode==='wallet'||input.expectedMaxMinor!=null)&&(input.expectedMaxMinor!==quote.maxMinor||input.expectedCredits!==quote.reserveCredits))fail('VIDEO_PRICE_CHANGED','Цена изменилась. Подтверди актуальную стоимость.');
+   if((model.directOnly||billingMode==='wallet'||input.expectedMaxMinor!=null)&&(input.expectedMaxMinor!==quote.maxMinor||input.expectedCredits!==quote.reserveCredits))fail('VIDEO_PRICE_CHANGED','Цена изменилась. Подтверди актуальную стоимость.');
    if(billingMode==='wallet'&&(!db||quote.reserveCredits<1||quote.reserveCredits>10000))fail('VIDEO_WALLET','Кошелёк теста недоступен.');
    if(c.balance!==null&&c.balance<quote.maxMinor/100)fail('VIDEO_BALANCE','Недостаточный остаток Heli по оценке. Обнови баланс.');
    await kv.set(daily,count+1,{ttl:172800});
-   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,duration:spec.duration,spec,quote,billingMode,...project,source:s,sources,status:'local_queued',createdAt:now,updatedAt:now};
+   const now=Date.now(),r={requestId:input.requestId,keyId:c.keyId,model:spec.model,modelConfig:model,duration:spec.duration,spec,quote,billingMode,...project,source:s,sources,status:'local_queued',createdAt:now,updatedAt:now};
    await save(id,r);await rememberJob(id,r);await enqueue(id,r.requestId);return state(id);
   }
   if(!j||input.requestId!==j.requestId)fail('VIDEO_STALE','Обнови текущую задачу.');
@@ -697,7 +781,7 @@ async function runHeliVideo(x){
     }catch{await save(id,j,{code:'VIDEO_WALLET_PENDING'});return;}
    }
    let mediaPayload={};
-   const model=HELI_MODELS.find(m=>m.id===j.model),slots=j.mediaType==='audio'?[]:videoSlots(model);
+   const model=j.modelConfig??HELI_MODELS.find(m=>m.id===j.model),slots=j.mediaType==='audio'?[]:videoSlots(model);
    if(slots.length){
     j=await save(id,j,{status:'uploading'});
     try{
@@ -723,7 +807,8 @@ async function runHeliVideo(x){
    const policy=await economyPolicy();
    if(policy.paused||policy.cap===0){await save(id,j,{status:'failed',code:'START_EXPIRED_OR_PAUSED'});return;}
    j=await save(id,j,{status:'submitting'});
-   try{j=await save(id,j,parseJob(j,await json(c.key,j.mediaType==='audio'?'/jobs':'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...j.spec,...mediaPayload})}))); }
+   const providerSpec=model?.sourceDuration?{model:j.spec.model,duration:j.spec.duration}:j.spec;
+   try{j=await save(id,j,parseJob(j,await json(c.key,j.mediaType==='audio'?'/jobs':'/videos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...providerSpec,...mediaPayload})}))); }
    catch(e){const code=errCode(e);await save(id,j,{status:/^HELI_HTTP_(400|401|402|403|404|413|422|429)$/.test(code)?'failed':'unknown',code});return;}
   }else if(['queued','in_progress'].includes(j.status)&&(j.mediaType==='audio'?AUDIO_JOB_ID:VIDEO_ID).test(j.providerId??'')){
    try{j=await save(id,j,parseJob(j,await json(c.key,providerPath(j)),j.providerId));}

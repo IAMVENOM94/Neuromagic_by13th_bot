@@ -2811,18 +2811,19 @@ const heliLabels={local_queued:'Принято сервером',uploading:'За
 const heliClosed=['completed','failed','expired','cancelled','resolved'];
 const heliActive=()=>!!heliState?.job&&(!heliClosed.includes(heliState.job.status)||heliState.job.billingMode==='wallet'&&!heliState.job.walletSettled);
 // A dedicated owner workspace: only the selected activity is shown.
-let videoView='home',videoTrail=[];
-const videoTitles={home:'Видеостудия',projects:'Shorts / Reels',generate:'Создание видео',montage:'Монтаж',render:'Серверный монтаж',audio:'Аудиостудия',result:'Задачи и медиатека',settings:'Настройки'};
+let videoView='home',videoTrail=[],heliCatalogPage=0;
+const videoTitles={home:'Видеостудия',projects:'Shorts / Reels',generate:'Создание видео',montage:'Монтаж',render:'Серверный монтаж',audio:'Аудиостудия',result:'Задачи и медиатека',settings:'Настройки',catalog:'Каталог Heli'};
 function videoNavigate(view,{back=false,scroll=true}={}){
  if(!Object.hasOwn(videoTitles,view)||!can('video'))return;
  if(view!==videoView){if(view==='home')videoTrail=[];else if(!back)videoTrail.push(videoView);videoView=view;}
  for(const pane of document.querySelectorAll('#video-workspace [data-video-view]'))pane.hidden=pane.dataset.videoView!==view;
  $('video-subnav').hidden=view==='home';$('video-view-title').textContent=videoTitles[view];
  const prev=videoTrail.at(-1);$('video-back').textContent=prev&&prev!=='home'?'‹ '+videoTitles[prev]:'‹ Назад';
+ if(view==='catalog')renderHeliCatalog();
  if(scroll)$('video-workspace').scrollIntoView({block:'start',behavior:'smooth'});
 }
-const videoModeLabels={text:'Видео из текста',image:'Видео из фото',keyframes:'Ключевые кадры',video:'Редактирование видео',motion:'Motion Control',lipsync:'Lip Sync'};
-const videoSlots={text:[],image:['first'],keyframes:['first','last'],video:['video'],motion:['first','video'],lipsync:['video','audio']};
+const videoModeLabels={text:'Видео из текста',image:'Видео из фото',keyframes:'Ключевые кадры',video:'Редактирование видео',motion:'Motion Control',lipsync:'Lip Sync',reference:'Видео по референсу',avatar:'Говорящий аватар',utility:'Обработка и субтитры',soundtrack:'Наложение аудио'};
+const videoSlots={text:[],image:['first'],reference:['first'],keyframes:['first','last'],video:['video'],motion:['first','video'],lipsync:['video','audio'],avatar:['first','audio'],utility:['video'],soundtrack:['video','audio']};
 const jobIsActive=j=>!!j&&(!heliClosed.includes(j.status)||j.billingMode==='wallet'&&!j.walletSettled);
 const allVideoJobs=()=>heliState?.jobs??(heliState?.job?[heliState.job]:[]);
 const canStartVideo=()=>{const active=allVideoJobs().filter(jobIsActive);return active.length<(heliState?.activeLimit??1)&&!active.some(x=>x.status==='unknown'||heliClosed.includes(x.status));};
@@ -2849,6 +2850,7 @@ function videoViewControls(){
  $('video-generation-settings').hidden=!s||s.connected;$('video-generation-catalog').hidden=!s?.connected||!!s.pricing?.catalogFresh;$('video-generation-catalog').disabled=heliBusy;
  $('video-generation-result').hidden=!s?.job;
  for(const id of ['heli-video-model','heli-video-duration','heli-video-aspect'])$(id).disabled=linked||heliBusy;
+ if(heliSelected()?.sourceDuration){$('heli-video-aspect').disabled=true;$('heli-video-duration').disabled=linked||heliBusy||!!sourceMap().video?.duration;}
  $('heli-video-prompt').readOnly=linked;
  $('video-home-connection').textContent=s?(s.connected?(s.balance!=null?'Heli · '+number(s.balance)+' ₽':'Heli подключён'):'Heli не подключён · открой настройки'):'Проверяем подключение…';
  $('video-home-job-status').textContent=j?(heliLabels[j.status]||j.status)+(j.model?' · '+(s.models.find(m=>m.id===j.model)?.name||j.model):''):'Задач пока нет';
@@ -2859,7 +2861,7 @@ function videoViewControls(){
 let shortsDraft=null,shortsDirty=false,shortsLink=null,shortsCreateId=null,shortsCreating=false,shortsOpenScene=null;
 const shortsId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const shortsProject=()=>heliState?.projects?.selected??null;
-function shortsModels(s){return (heliState?.models||[]).filter(m=>(m.inputKind||'image')===s.inputKind&&m.durations.includes(s.duration));}
+function shortsModels(s){return (heliState?.models||[]).filter(m=>(m.inputKind||'image')===s.inputKind&&m.durations.includes(s.duration)&&(!m.aspects||m.aspects.includes('9:16'))&&!m.sourceDuration);}
 function shortsLinkedMatches(m,d){
  if(!shortsLink)return true;
  const p=shortsProject(),s=p?.scenes.find(x=>x.id===shortsLink.sceneId);
@@ -2902,8 +2904,8 @@ function shortsTimeline(){
   function select(label,key,options,value,change){const id='shorts-'+s.id+'-'+key,l=el('label',label);l.htmlFor=id;const x=el('select','');x.id=id;heliOptions(x,options,value);x.onchange=()=>change(x);box.append(l,x);return x;}
   let modelSelect;
   function updateModels(){const options=shortsModels(s);if(!options.some(m=>m.id===s.model))s.model=options[0]?.id??'';heliOptions(modelSelect,options.map(m=>[m.id,m.name+(heliState?.catalogAt&&!m.available?' · недоступна':'')]),s.model);}
-  select('Источник','inputKind',Object.entries(videoModeLabels),s.inputKind,x=>{s.inputKind=x.value;updateModels();shortsChanged();});
-  select('Длительность','duration',[[5,'5 сек.'],[10,'10 сек.'],[15,'15 сек.']],s.duration,x=>{s.duration=Number(x.value);updateModels();shortsChanged();shortsSummaries();});
+  select('Источник','inputKind',Object.entries(videoModeLabels).filter(([id])=>!['utility','soundtrack'].includes(id)),s.inputKind,x=>{s.inputKind=x.value;updateModels();shortsChanged();});
+  select('Длительность','duration',[...new Set([5,10,15,s.duration,...(heliState?.models||[]).filter(m=>!m.sourceDuration&&m.available).flatMap(m=>m.durations)])].sort((a,b)=>a-b).map(d=>[d,d+' сек.']),s.duration,x=>{s.duration=Number(x.value);updateModels();shortsChanged();shortsSummaries();});
   modelSelect=select('Модель','model',shortsModels(s).map(m=>[m.id,m.name+(heliState?.catalogAt&&!m.available?' · недоступна':'')]),s.model,x=>{s.model=x.value;shortsChanged();});
   const row=el('div','','shorts-order');for(const [dir,title] of [[-1,'↑ Выше'],[1,'↓ Ниже']]){const b=el('button',title,'secondary');b.type='button';b.disabled=i+dir<0||i+dir>=p.scenes.length;b.onclick=()=>{[p.scenes[i],p.scenes[i+dir]]=[p.scenes[i+dir],p.scenes[i]];shortsTimeline();shortsChanged();};row.append(b);}const remove=el('button','Удалить сцену','secondary');remove.type='button';remove.disabled=p.scenes.length<=1;remove.onclick=()=>{if(p.scenes.length<=1)return;catalogConfirm('Удалить сцену из сценария? Готовые клипы сохранятся в истории.',()=>{p.scenes.splice(i,1);shortsTimeline();shortsChanged();});};row.append(remove);box.append(row);
   const status=el('p','','detail shorts-run');status.dataset.shortsRun=s.id;box.append(status);const b=el('button','Создать эту сцену');b.type='button';b.dataset.shortsGenerate=s.id;b.onclick=()=>shortsLoadScene(s.id);box.append(b);const speak=el('button','Озвучить сцену','secondary');speak.type='button';speak.onclick=()=>{if(shortsDirty){$('shorts-status').textContent='Сначала сохрани сценарий.';return;}if(!s.voice.trim()){$('shorts-status').textContent='Добавь текст озвучки.';return;}audioSceneLink={projectId:p.id,projectVersion:p.version,sceneId:s.id};$('audio-text').value=s.voice;audioControls();videoNavigate('audio');};box.append(speak);list.append(box);
@@ -3044,20 +3046,24 @@ function heliRpc(input,timeout=45000){return new Promise((resolve,reject)=>{
 function heliSelected(){return heliState?.models.find(m=>m.id===$('heli-video-model').value);}
 function heliOptions(select,items,value){select.replaceChildren();for(const [v,label,disabled] of items){const o=el('option',label);o.value=String(v);o.disabled=!!disabled;select.append(o);}if([...select.options].some(o=>o.value===String(value)&&!o.disabled))select.value=String(value);else{const o=[...select.options].find(o=>!o.disabled);if(o)select.value=o.value;}}
 function heliModelChanged(){
- const m=heliSelected();if(!m)return;
- heliOptions($('heli-video-duration'),m.durations.map(d=>[d,d+' сек.']),$('heli-video-duration').value||5);
- heliOptions($('heli-video-resolution'),[['','Авто'],...m.resolutions.map(r=>[r,r])],$('heli-video-resolution').value);
+ const m=heliSelected();if(!m){$('heli-video-duration').replaceChildren();$('heli-video-resolution').replaceChildren();return;}
+ const sourceDuration=m.sourceDuration?sourceMap().video?.duration:null;
+ heliOptions($('heli-video-duration'),m.durations.map(d=>[d,d+' сек.']),sourceDuration??($('heli-video-duration').value||5));
+ heliOptions($('heli-video-aspect'),(m.aspects??['9:16','16:9','1:1']).map(a=>[a,a]),$('heli-video-aspect').value||'9:16');
+ $('heli-video-aspect').disabled=!!m.sourceDuration;$('heli-video-duration').disabled=!!m.sourceDuration&&!!sourceDuration;
+ heliOptions($('heli-video-resolution'),[...(m.requireResolution?[]:[['','Авто']]),...m.resolutions.map(r=>[r,r])],$('heli-video-resolution').value);
  $('video-generation-advanced').hidden=!m.resolutions.length&&!m.audio;$('heli-video-resolution-wrap').hidden=!m.resolutions.length;$('heli-video-audio-wrap').hidden=!m.audio;if(!m.audio)$('heli-video-audio').checked=false;heliControls();
 }
 function heliQuote(m,d,res=$('heli-video-resolution').value){
  const r=m?.rate,p=heliState?.pricing;
  if(!p?.catalogFresh||!r||!m.durations.includes(d)||!Number.isSafeInteger(r.min)||!Number.isSafeInteger(r.max)||!Number.isSafeInteger(r.image))return null;
- const selected=r.resolutions?.[res],min=(Number.isSafeInteger(selected)?selected:r.min)*d+r.image,max=r.max*d+r.image;
+ const units=r.unit==='generation'?1:r.unit==='minute'?Math.ceil(d/60):d,selected=r.resolutions?.[res],min=Math.ceil((Number.isSafeInteger(selected)?selected:r.min)*units)+r.image,max=Math.ceil(r.max*units)+r.image;
  return {min,max,credits:Math.ceil(max*p.multiplier/p.creditRubMinor)};
 }
 function heliControls(){
  const s=heliState,m=heliSelected(),j=s?.job,active=heliActive(),d=Number($('heli-video-duration').value);
  const q=heliQuote(m,d);
+ $('heli-catalog-refresh').disabled=heliBusy||!s?.connected;
  $('heli-video-price').textContent=q?'Heli: '+number(q.min/100)+(q.min!==q.max?'–'+number(q.max/100):'')+' ₽':'Обнови список моделей для расчёта актуальной цены.';
  $('heli-video-client-price').textContent=q?'Клиентский резерв: '+number(q.credits)+' кр.':'Клиентский тариф не рассчитан.';
  const wallet=$('heli-wallet-test').checked,availableWallet=Number.isSafeInteger(s?.walletBalance)&&q&&s.walletBalance>=q.credits;
@@ -3095,12 +3101,12 @@ function heliModeOptions(){
  if(!heliState)return;
  const mode=$('heli-video-input-mode').value,existing=$('heli-video-model').value;
  $('heli-video-source-wrap').hidden=!(videoSlots[mode]??[]).includes('first');
- heliOptions($('heli-video-model'),heliState.models.filter(m=>(m.inputKind||'image')===mode).map(m=>[m.id,m.name+(heliState.connected&&!m.available?(heliState.catalogAt?' · недоступна':' · проверяем') :''),heliState.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
+ heliOptions($('heli-video-model'),heliState.models.filter(m=>(m.inputKind||'image')===mode&&(!heliState.catalogAt||m.available||m.id===existing)).map(m=>[m.id,m.name+(heliState.connected&&!m.available?(heliState.catalogAt?' · недоступна':' · проверяем') :''),heliState.connected&&!m.available]),existing||'kling-video/v2.5-turbo/pro/image-to-video');
 
  heliModelChanged();
 }
 function heliRender(s){
- heliState=s;shortsRender();const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
+ const catalogChanged=heliState?.catalogAt!==s.catalogAt;heliState=s;renderHeliCatalog();shortsRender();if(catalogChanged&&!shortsDirty&&shortsDraft)shortsTimeline();const j=s.job;if(j?.requestId===heliDraftId)heliDraftId=null;const existing=$('heli-video-model').value;
  $('heli-video-connection').textContent=s.connected?'Heli подключён'+(s.transport==='bridge'?' через n8n':'')+' · '+(s.balance===null?'баланс скрыт или недоступен':'остаток '+number(s.balance)+' ₽')+(s.balanceAt?' · '+new Date(s.balanceAt).toLocaleTimeString('ru-RU'):''):'Heli не подключён';
  $('heli-video-source').textContent=s.source?'Исходник принят · сообщение '+s.source.messageId+' · '+new Date(s.source.at).toLocaleTimeString('ru-RU'):'Фото не выбрано или срок 1 час истёк.';
  heliModeOptions();
@@ -3168,7 +3174,8 @@ $('heli-video-reveal').onclick=()=>{
 };
 async function heliCatalog(){
  const s=await heliAction('video_catalog',{},'Каталог обновлён.');
- if(s){const count=s.models.filter(m=>m.available).length;$('heli-video-key-status').textContent=count?'Ключ подтверждён. Доступно моделей: '+count+' из '+s.models.length+'.':'Ключ подтверждён, но ни одна из выбранных моделей не найдена в каталоге Heli.';}
+ if(s){const count=s.models.filter(m=>m.available).length;$('heli-video-key-status').textContent=count?'Ключ подтверждён. Доступно моделей: '+count+' из '+s.models.length+'.':'Ключ подтверждён, но ни одна модель не готова к запуску с текущими параметрами.';}
+ return s;
 }
 $('heli-video-connect').onclick=async()=>{
  if(heliBusy||!can('video'))return;
@@ -3312,3 +3319,27 @@ $('render-from-project').onclick=()=>{const p=shortsProject();if(!p)return;catal
 $('render-connect').onclick=async()=>{if(heliBusy)return;const s=await heliAction('video_renderer_connect',{url:$('render-url').value,token:$('render-token').value,confirmed:true},'FFmpeg подключён.');$('render-status').textContent=s?'FFmpeg подключён.':$('heli-video-status').textContent;if(s)$('render-token').value='';};
 $('render-disconnect').onclick=()=>catalogConfirm('Отключить сервер рендера?',async()=>{const s=await heliAction('video_renderer_disconnect',{confirmed:true},'Сервер отключён.');$('render-status').textContent=s?'Сервер отключён.':$('heli-video-status').textContent;});
 $('render-start').onclick=()=>{if($('render-start').disabled)return;const payload={aspect:$('render-aspect').value,resolution:Number($('render-res').value),fit:$('render-fit').value,clips:renderClips.map(({requestId,start,end,volume,caption})=>({requestId,start,end,volume,caption})),tracks:renderTracks.map(({requestId,offset,volume,loop})=>({requestId,offset,volume,loop})),confirmed:true};catalogConfirm('Собрать MP4 на собственном сервере? Кредиты Heli не расходуются.',async()=>{renderDraftId??=shortsId();const s=await heliAction('video_render_start',{...payload,requestId:renderDraftId},'Монтаж поставлен в очередь.');if(s){renderDraftId=null;videoNavigate('result');}else{$('render-status').textContent=$('heli-video-status').textContent;await heliLoad();}});};
+
+function renderHeliCatalog(){
+ const all=heliState?.models??[],live=!!heliState?.catalogAt,total=all.filter(m=>m.available).length,filter=$('heli-catalog-filter').value,q=$('heli-catalog-search').value.trim().toLowerCase();
+ $('heli-catalog-summary').textContent=live?'Моделей в реестре '+all.length+' · готовы к тесту '+total+' · требуют проверки '+(all.length-total):'Подключи прямой ключ Heli и обнови официальный каталог.';
+ const rows=all.filter(m=>(!q||[m.name,m.id,m.provider,m.category].some(x=>String(x??'').toLowerCase().includes(q)))&&(filter==='ready'?m.available:filter==='blocked'?!m.available:filter?((m.inputKind||'image')===filter):true));
+ const pageCount=Math.max(1,Math.ceil(rows.length/24));heliCatalogPage=Math.min(heliCatalogPage,pageCount-1);
+ const area=$('heli-catalog-list');area.replaceChildren();
+ for(const m of rows.slice(heliCatalogPage*24,heliCatalogPage*24+24)){
+  const box=el('div','','shorts-clip');box.append(el('strong',m.name),el('p',m.id,'detail'));
+  const r=m.rate;box.append(el('p',(videoModeLabels[m.inputKind||'image']??m.category??'Другая операция')+' · '+(r?number(r.min/100)+(r.min!==r.max?'–'+number(r.max/100):'')+' ₽ / '+(r.unit==='generation'?'задачу':r.unit==='minute'?'мин.':'сек.'):'цена не подтверждена'),'detail'));
+  if(m.available){const b=el('button','Выбрать','secondary');b.type='button';b.onclick=()=>{videoQuick(m.inputKind||'image');$('heli-video-model').value=m.id;heliModelChanged();};box.append(b);}
+  else box.append(el('p',m.reason??'Недоступно для текущего подключения','detail'));
+  area.append(box);
+ }
+ if(!rows.length)area.append(el('p','Ничего не найдено.','detail'));
+ $('heli-catalog-page').textContent=(heliCatalogPage+1)+' / '+pageCount+' · '+rows.length;
+ $('heli-catalog-prev').disabled=heliCatalogPage===0;$('heli-catalog-next').disabled=heliCatalogPage+1>=pageCount;
+}
+for(const [id,label] of Object.entries(videoModeLabels)){const o=el('option',label);o.value=id;$('heli-catalog-filter').append(o);}
+$('heli-catalog-search').oninput=()=>{heliCatalogPage=0;renderHeliCatalog();};
+$('heli-catalog-filter').onchange=()=>{heliCatalogPage=0;renderHeliCatalog();};
+$('heli-catalog-prev').onclick=()=>{if(heliCatalogPage>0)heliCatalogPage--;renderHeliCatalog();};
+$('heli-catalog-next').onclick=()=>{heliCatalogPage++;renderHeliCatalog();};
+$('heli-catalog-refresh').onclick=async()=>{if(heliBusy||!heliState?.connected)return;$('heli-catalog-summary').textContent='Загружаем официальный каталог…';const s=await heliCatalog();renderHeliCatalog();if(!s)$('heli-catalog-summary').textContent=$('heli-video-key-status').textContent;};
