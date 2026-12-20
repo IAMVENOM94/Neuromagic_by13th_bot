@@ -543,3 +543,7 @@ export async function adminBackups(input,ctx){
   throw new EndpointError(code==='MODEL_UNAVAILABLE'?'Старая модель недоступна для текущего ключа OpenAI.':'Операция резервного копирования не подтверждена. Обнови данные.',{code});
  }
 }
+
+
+import {createHeliVideoService} from './nativeAdminModel.js';
+export const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64});

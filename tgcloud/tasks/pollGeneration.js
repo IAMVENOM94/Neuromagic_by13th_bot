@@ -1,5 +1,5 @@
 import { fetch, kv, cache, tasks } from 'sdk';
-import {pollLabWorker} from '../lib/nativeAdminOps.js';
+import {pollLabWorker,runHeliVideo} from '../lib/nativeAdminOps.js';
 import {deleteVisionFile,terminalResponse} from '../lib/visionFile.js';
 import {pollRecoveryAllowed,shouldRetryRead} from '../lib/pollRecovery.js';
 import {activeJob} from '../lib/resetModel.js';
@@ -8,7 +8,8 @@ import { mark, fail, checkResponse, responseKey, httpCode, apiError,batchDeliver
 import {imageResult} from '../lib/generationDiagnostics.js';
 import {decodeBase64} from '../lib/base64.js';
 import {runQualityReview} from '../lib/generationMetrics.js';
-export default async function({id,mid,lab,quality,qualityPoll,batchDeliveryRecovery}){
+export default async function({id,mid,lab,quality,qualityPoll,batchDeliveryRecovery,heliVideo}){
+ if(heliVideo)return runHeliVideo(heliVideo);
  if(batchDeliveryRecovery===true){
   try{
    if(!await studioAccess(id))return;
@@ -53,3 +54,4 @@ export default async function({id,mid,lab,quality,qualityPoll,batchDeliveryRecov
  }
  }finally{try{if(String(await cache.get(lock))===token)await cache.delete(lock);}catch{}}
 }
+

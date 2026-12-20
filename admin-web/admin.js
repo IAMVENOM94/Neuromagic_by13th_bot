@@ -2812,7 +2812,7 @@ const heliClosed=['completed','failed','expired','cancelled','resolved'];
 const heliActive=()=>!!heliState?.job&&!heliClosed.includes(heliState.job.status);
 function heliRpc(input,timeout=45000){return new Promise((resolve,reject)=>{
  let settled=false;const finish=(e,x)=>{if(settled)return;settled=true;clearTimeout(timer);if(e||!x){const c=e?.parameters?.code;reject(Error(c?'Ошибка: '+c:'Ответ не получен. Не повторяй платный запрос, обнови статус.'));}else resolve(x);};
- const timer=setTimeout(()=>finish(null,null),timeout);try{tg.Serverless.call('adminVideo',input,finish);}catch(e){finish(e);}
+ const timer=setTimeout(()=>finish(null,null),timeout);try{tg.Serverless.call('adminInsights',input,finish);}catch(e){finish(e);}
 });}
 function heliSelected(){return heliState?.models.find(m=>m.id===$('heli-video-model').value);}
 function heliOptions(select,items,value){select.replaceChildren();for(const [v,label,disabled] of items){const o=el('option',label);o.value=String(v);o.disabled=!!disabled;select.append(o);}if([...select.options].some(o=>o.value===String(value)&&!o.disabled))select.value=String(value);else{const o=[...select.options].find(o=>!o.disabled);if(o)select.value=o.value;}}

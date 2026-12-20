@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerHooks} from 'node:module';
-import {videoSpec,providerJob,HELI_MODELS,publicVideo} from './tgcloud/lib/heliVideoModel.js';
+import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService} from './tgcloud/lib/nativeAdminModel.js';
+import {downloadSource} from './tgcloud/lib/downloadSource.js';
+import {decodeBase64} from './tgcloud/lib/base64.js';
 const key='sk-heli-fixture-12345678',owner=31,model=HELI_MODELS[1].id,requestId='a'.repeat(32);
 const spec={model,duration:5,aspect:'9:16',resolution:'',audio:false,prompt:'Slow camera',confirmed:true,requestId,sourceMessage:20};
 test('video model allowlist and explicit confirmation',()=>{
@@ -47,12 +48,7 @@ export async function fetch(url,options){
  throw Error('unexpected path '+path);
 }
 test('owner-only integration; source, key check, exactly one paid submission, poll and MP4',async()=>{
- const hook=registerHooks({resolve(s,c,next){
-  if(c.parentURL?.endsWith('/heliVideo.js')&&['sdk','./nativeAdminModel.js','./photoFlow.js','./economy.js'].includes(s))return {url:import.meta.url,shortCircuit:true};
-  return next(s,c);
- }});
- try{
-  const {videoAdmin,runHeliVideo}=await import('./tgcloud/lib/heliVideo.js');
+ const {videoAdmin,runHeliVideo}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64});
   const ctx=id=>({initData:{user:{id}}});
   const setup=async()=>{
    f=fixture();await f.kv.set('private:config',{allowedIds:[owner]});await f.kv.set('lab:source:'+owner,{messageId:20,fileId:'telegram-source',mime:'image/jpeg',at:Date.now()});
@@ -77,5 +73,5 @@ test('owner-only integration; source, key check, exactly one paid submission, po
   await runHeliVideo({id:owner,requestId});s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.delivery,'sent');
   await setup();f.pause=true;await assert.rejects(start(),e=>e.parameters.code==='VIDEO_PAUSED');
   await setup();f.postMode='reject';await start();await runHeliVideo({id:owner,requestId});s=await videoAdmin({action:'video_state'},ctx(owner));assert.equal(s.job.status,'failed');assert.equal(s.job.code,'HELI_HTTP_402');
- }finally{hook.deregister();}
+
 });

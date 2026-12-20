@@ -188,7 +188,7 @@ jobs:
           grep -q 'id="studio-upload-title"' /tmp/nm-admin.html
           code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/adminDashboard")
           test "$code" = 401
-          for endpoint in adminVideo adminInsights adminPause adminCampaigns adminPromo adminCampaignCreate adminCampaignSend adminMetrics adminDirectory adminUserCard; do
+          for endpoint in adminInsights adminPause adminCampaigns adminPromo adminCampaignCreate adminCampaignSend adminMetrics adminDirectory adminUserCard; do
             code=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$host/api/$endpoint")
             test "$code" = 401
           done

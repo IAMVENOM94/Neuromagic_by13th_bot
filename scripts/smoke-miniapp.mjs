@@ -51,7 +51,7 @@ try{
     return {body:{access:{role:mode,rights:roles[mode]},users:[],page:0,pages:1,userCount:0,stars:0,rubMinor:0,
      starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
    }
-   if(endpoint==='adminVideo'){
+   if(endpoint==='adminInsights'&&action?.startsWith('video_')){
     assert.equal(mode,'owner');
     if(action==='video_connect'){assert.equal(input.confirmed,true);heli.connected=true;heli.balance=1000;heli.models[0].available=true;}
     if(action==='video_start'){assert.equal(input.confirmed,true);assert.equal(input.duration,5);assert.equal(input.aspect,'9:16');heli.job={requestId:input.requestId,model:input.model,status:'queued',duration:5,providerId:'video_fixture'};}
