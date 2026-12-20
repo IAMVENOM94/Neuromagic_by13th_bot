@@ -221,3 +221,24 @@ body.member-mode{background:radial-gradient(ellipse at 92% 0%,#382744 0,transpar
 #style-cover-file{max-width:100%;width:100%;box-sizing:border-box}
 #style-cover-crop input[type=range]{width:100%;min-width:0}
 #style-cover-current[hidden],#style-cover-source[hidden],#style-cover-crop[hidden]{display:none}
+
+/* Compact mobile workspace: choose a task before selecting the source. */
+.member-hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.member-hero-actions button{margin:0!important;min-height:44px!important;font-size:12px!important;padding:8px!important;white-space:normal}
+.member-mode .member-hero{padding:12px;margin:10px 0 14px}
+.member-mode .member-hero .eyebrow{margin:8px 0 4px}
+.member-mode .member-hero #member-balance{margin:6px 0 10px}
+.member-mode .member-hero #member-job{margin:8px 0 0}
+.studio-tool-group{margin:8px 0 12px}
+.studio-tool-group h3{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.member-mode .studio-tool-grid button{min-height:70px;padding:9px 10px;gap:3px}
+.studio-tool-grid button>span{font-size:18px}.studio-tool-grid button>small{font-size:10px}
+.studio-more-tools{margin:9px 0 12px;padding:9px 10px;border:1px solid #55435d;border-radius:12px}
+.studio-more-tools .studio-tool-grid{margin-top:10px}
+#studio-photo-format,#studio-editor-assets{margin:12px 0}
+#prompt-helper{margin:12px 0}
+#gallery-more-filters{margin:2px 0 6px}
+#api-cost-list,#api-cost-preview-list{overflow-wrap:anywhere;max-width:100%}
+#api-cost-list button{min-height:40px}
+#api-cost-rows{font-family:monospace}
+@media(min-width:640px){.studio-tool-group .studio-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
