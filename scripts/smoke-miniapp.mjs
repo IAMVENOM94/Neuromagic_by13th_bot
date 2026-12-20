@@ -38,7 +38,8 @@ try{
    if(url.startsWith(origin+'/'))return route.continue();
    return route.fulfill({body:'',contentType:'text/javascript'});
   });
-  let galleryCount=0,searchFailed=false,saved=null;
+  let galleryCount=0,searchFailed=false,saved=null,active=false,starts=0,completed=0,profileFailed=false;
+  const sessions=new Set();
   const covers=new Map(),costs=new Map();
   const presets=[{id:'auto',name:'Авто'},{id:'wolf',name:'Волк'}],lab={activeModel:'gpt-image-1',version:1,catalogVersion:0,source:null,session:null,remaining:2,paused:false,styleNewLimit:10,styles:[{id:'magic',name:'Сказка',extra:'',published:true,presets,publishedPresets:presets}],intensities:[{id:'medium',name:'Средняя'}],collection:[{id:'magic',name:'Сказка',published:true,publishedName:'Сказка',prompt:'prompt',variants:presets,coverChoices:[]}]};
   const actions=[];
@@ -69,7 +70,10 @@ try{
     if(action==='lab_style_cover_preview')return {body:{available:covers.has(input.preset),mime:'image/jpeg',base64:covers.get(input.preset)}};
    }
    if(endpoint==='adminDashboard'){
-    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true}};
+    if(action==='member_profile'){
+     if(opts.repeat&&completed===1&&!profileFailed){profileFailed=true;return {error:{type:'FIXTURE_NETWORK'}};}
+     return {body:{...profile,paused:opts.paused===true,active,balance:{free:4-starts,paid:2,total:6-starts,admin:false},lastJob:starts?{stage:active?'Обработка':'Готово'}:null}};
+    }
     if(action==='member_gallery'){
      if(++galleryCount===1)await new Promise(resolve=>setTimeout(resolve,900));
      if(input.search==='ошибка'&&!searchFailed){searchFailed=true;return {error:{type:'FIXTURE'}};}
@@ -80,13 +84,21 @@ try{
      ...(input.original?{offset:0,total:pngBytes,nextOffset:null}:{})}};
     if(action==='member_pack_list')return {body:{packs:[]}};
     if(action==='member_studio_prepare'){
-     assert.equal(input.sources.length,1);return {body:{session:input.session,quote:{count:1,total:1,affordable:true,charged:true,free:1,paid:0}}};
+     assert.equal(input.sources.length,1);assert.equal(active,false);
+     return {body:{session:input.session,quote:{count:1,total:1,affordable:true,charged:true,free:1,paid:0}}};
     }
+    if(opts.repeat&&action==='member_studio_chunk')return {body:{received:input.offset+Buffer.from(input.body,'base64').length}};
+    if(opts.repeat&&action==='member_studio_seal')return {body:{ready:true}};
+    if(opts.repeat&&action==='member_studio_start'){
+     assert.equal(input.confirmed,true);assert.equal(active,false);assert.ok(!sessions.has(input.session));sessions.add(input.session);
+     active=true;starts++;return {body:{started:true,unknown:false,count:1,mid:'mock_'+starts}};
+    }
+    if(opts.repeat&&action==='member_studio_draft_delete'){saved=null;return {body:{saved:true}};}
     if(action==='member_studio_draft_get')return {body:{draft:saved}};
     if(action==='member_studio_draft_save'){saved=input.draft;return {body:{saved:true}};}
     if(action==='member_preferences')return {body:prefs};
     if(action==='member_support_list')return {body:{tickets:[]}};
-    if(action==='member_studio_status')return {body:{active:false,activity:[]}};
+    if(action==='member_studio_status')return {body:{active,job:starts?{stage:active?'Обработка':'Готово'}:null,activity:[]}};
     if(action==='member_retention_estimate')return {body:{archive:0,gallery:1,plannedDays:null,estimate:1,requests:[]}};
     if(action==='admin_casework_list')return {body:{tickets:[],requests:[]}};
    }
@@ -97,7 +109,7 @@ try{
     Serverless:{call(endpoint,input,done){window.fixtureRPC(endpoint,input).then(x=>done(x.error??null,x.body));}}}};
   });
   await page.goto(origin+(mode==='profile'?'/?view=profile&tab=works':'/'));
-  return {page,actions,covers,costs};
+  return {page,actions,covers,costs,finish:()=>{assert.equal(active,true);active=false;completed++;},profileFailed:()=>profileFailed};
  }
  for(const width of [360,390,430]){
   const {page,actions}=await open(width);
@@ -212,6 +224,40 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.close();
   console.log('Compact studio, '+width+' px: sequential files, safe single quote, invalidation and no paid action passed');
+ }
+ // The first post-completion profile refresh fails; a second paid-action fixture
+ // must still use a fresh quote and session without closing/reloading the app.
+ for(const width of [360,390,430]){
+  const {page,actions,finish,profileFailed}=await open(width,'profile',{repeat:true});
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  await page.locator('[data-member-tab="home"]').click();
+  const upload=name=>page.locator('#studio-file').setInputFiles({name,mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  for(let i=1;i<=2;i++){
+   await upload('repeat-'+i+'.png');
+   await page.locator('#studio-prepare').click();
+   await page.locator('#studio-quote').waitFor();
+   await page.locator('#studio-start').click();
+   await page.waitForFunction(()=>document.querySelector('#studio-status').textContent.includes('Обработка запущена'));
+   await page.waitForFunction(()=>document.querySelector('#studio-progress-title').textContent==='Обработка');
+   assert.equal(await page.locator('#studio-prepare').isDisabled(),true);
+   assert.equal(await page.locator('#studio-start').isDisabled(),true);
+   finish();
+   await page.waitForFunction(()=>!document.querySelector('#studio-prepare').disabled,{},{timeout:20000});
+   assert.equal(await page.locator('#studio-quote').isVisible(),false);
+   assert.equal(await page.locator('#studio-start').isDisabled(),true);
+   assert.equal(await page.locator('#studio-photos .studio-source-card').count(),0);
+   if(i===1){
+    // Give the failed profile request a chance to resolve and verify it cannot
+    // remove the last known user data or relock the studio.
+    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Баланс пока не обновился'));
+    assert.ok(profileFailed());
+    assert.equal(await page.locator('#studio-prepare').isDisabled(),false);
+   }
+  }
+  assert.equal(actions.filter(a=>a==='member_studio_start').length,2);
+  assert.equal(actions.filter(a=>a==='member_studio_prepare').length,2);
+  await page.close();
+  console.log('Repeat generation, '+width+' px: two independent mock launches, failed profile refresh, no app reload');
  }
  {
   const {page,actions}=await open(390,'profile',{paused:true});
