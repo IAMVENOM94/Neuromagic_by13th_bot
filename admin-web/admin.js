@@ -2836,7 +2836,7 @@ $('video-back').onclick=()=>videoNavigate(videoTrail.pop()||'home',{back:true});
 $('video-generation-catalog').onclick=async()=>{if(heliBusy)return;$('heli-video-form-status').textContent='Обновляем каталог…';await heliCatalog();$('heli-video-form-status').textContent=$('heli-video-key-status').textContent;heliControls();};
 function videoViewControls(){
  const s=heliState,j=s?.job,mode=$('heli-video-input-mode').value,linked=!!shortsLink;
- $('video-generation-title').textContent=linked?'Генерация сцены':mode==='text'?'Видео из текста':'Оживить фото';
+ $('video-generation-title').textContent=linked?'Генерация сцены':mode==='text'?'Видео из текста':'Видео из фото';
  $('video-generation-connection').hidden=!s||s.connected;$('video-generation-connection').textContent='Подключи Heli перед генерацией.';
  $('video-generation-settings').hidden=!s||s.connected;$('video-generation-catalog').hidden=!s?.connected||!!s.pricing?.catalogFresh;$('video-generation-catalog').disabled=heliBusy;
  $('video-generation-result').hidden=!heliActive();$('video-style-controls').hidden=linked;
