@@ -1,8 +1,9 @@
 import {db,kv,cache,EndpointError} from 'sdk';
 import {requireStaff} from './nativeAdminData.js';
+import {generationAccessFor} from './accounts.js';
 import {authorizedAdmin,adminPage,ADMIN_PAGE_SIZE} from './nativeAdminModel.js';
 import {configuredUsers} from './adminUsersModel.js';
-import {adminIds,normalizeAccount} from './accountModel.js';
+import {normalizeAccount} from './accountModel.js';
 import {policy} from './economyModel.js';
 import {snapshotUser} from './adminSnapshotModel.js';
 import {giftHistory} from './adminGiftModel.js';
@@ -18,7 +19,7 @@ async function requireAdmin(ctx){
 }
 async function userSnapshot(row,cfg){
  const [raw,identity,lock]=await Promise.all([safe(async()=>await kv.get('account:v1:'+row.user_id,{consistent:true})??null),safe(()=>kv.get('user:identity:v1:'+row.user_id,{consistent:true})),safe(async()=>({active:(await cache.get('busy:'+row.user_id))!=null}))]);
- return snapshotUser(row,raw,identity??(typeof row.indexed_username==='string'?{username:row.indexed_username}:null),adminIds(cfg).includes(row.user_id),lock?.active??null);
+ return snapshotUser(row,raw,identity??(typeof row.indexed_username==='string'?{username:row.indexed_username}:null),(await generationAccessFor(row.user_id,cfg)).unlimited,lock?.active??null);
 }
 export async function backfillAdminIdentity(configured,limit=100){
  const q=directorySearch(configured,''),rows=await db.all(q.backfill,{':limit':limit});
