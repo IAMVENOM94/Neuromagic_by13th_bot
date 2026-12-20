@@ -51,6 +51,12 @@ try{
      starsPurchases:0,rubPurchases:0,control:{paused:false,audit:{version:0}},generatedAt:Date.now()}};
    }
    if(endpoint==='adminInsights'){
+    if(action==='staff_list')return {body:{owners:[31],staff:[{target_id:32,role:'administrator',version:1,unlimited:true},{target_id:33,role:'moderator',version:1,unlimited:false}],roles:[],audit:[]}};
+    if(action==='staff_lookup'){
+     assert.equal(mode,'owner');
+     const admin=input.target===32;
+     return {body:{target:input.target,role:admin?'administrator':'moderator',version:1,unlimited:admin,rights:admin?['members','finance']:['quality','quality_close'],usage:{started:6,completed:5,giftCredits:20,measured:5,priced:2,knownRubMinor:1250}}};
+    }
     if(action==='cost_missing')return {body:{items:[{id:'31:sample',style:'magic',status:'completed',created_at:Date.now(),base_tokens:6,image_tokens:8}],cursor:null}};
     if(action==='cost_preview'||action==='cost_commit'){
      assert.equal(mode,'owner');assert.match(input.rows,/^31:sample;12,50$/);assert.equal(input.source,'Тестовый отчёт');
@@ -69,7 +75,7 @@ try{
     if(action==='lab_style_cover_preview')return {body:{available:covers.has(input.preset),mime:'image/jpeg',base64:covers.get(input.preset)}};
    }
    if(endpoint==='adminDashboard'){
-    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true}};
+    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true,teamRole:opts.teamRole||null,balance:{...profile.balance,admin:opts.teamRole==='administrator'}}};
     if(action==='member_gallery'){
      if(++galleryCount===1)await new Promise(resolve=>setTimeout(resolve,900));
      if(input.search==='ошибка'&&!searchFailed){searchFailed=true;return {error:{type:'FIXTURE'}};}
@@ -80,7 +86,7 @@ try{
      ...(input.original?{offset:0,total:pngBytes,nextOffset:null}:{})}};
     if(action==='member_pack_list')return {body:{packs:[]}};
     if(action==='member_studio_prepare'){
-     assert.equal(input.sources.length,1);return {body:{session:input.session,quote:{count:1,total:1,affordable:true,charged:true,free:1,paid:0}}};
+     assert.equal(input.sources.length,1);const unlimited=opts.teamRole==='administrator';return {body:{session:input.session,quote:{count:1,total:unlimited?0:1,affordable:true,charged:!unlimited,free:unlimited?0:1,paid:0}}};
     }
     if(action==='member_studio_draft_get')return {body:{draft:saved}};
     if(action==='member_studio_draft_save'){saved=input.draft;return {body:{saved:true}};}
@@ -243,6 +249,40 @@ try{
   assert.ok(actions.every(a=>!(/member_studio_start|apply_invoice|CampaignSend/.test(a))));
   await page.close();
   console.log('Cost reconciliation: owner preview, invalidation and confirmed commit passed');
+ }
+ {
+  const {page,actions}=await open(390,'owner');
+  await page.locator('[data-tab="staff"]').click();
+  await page.getByText('ID 32',{exact:true}).waitFor();
+  assert.match(await page.locator('#staff-list').innerText(),/∞ генераций/);
+  await page.locator('#staff-target').fill('32');
+  await page.locator('#staff-lookup').click();
+  await page.waitForFunction(()=>document.querySelector('#staff-benefit').textContent.includes('∞'));
+  assert.equal(await page.locator('#staff-bonus').isVisible(),false);
+  assert.match(await page.locator('#staff-usage').innerText(),/2 из 5/);
+  await page.locator('#staff-target').fill('33');
+  await page.locator('#staff-lookup').click();
+  await page.locator('#staff-bonus').waitFor();
+  assert.match(await page.locator('#staff-rights').innerText(),/Закрытие жалоб/);
+  await page.locator('#staff-role').selectOption('administrator');
+  assert.match(await page.locator('#staff-role-hint').innerText(),/∞/);
+  assert.ok(!actions.includes('staff_change'));
+  await page.close();
+  console.log('Team role, entitlement, usage coverage and manual gift entry passed');
+ }
+ {
+  const {page,actions}=await open(390,'profile',{teamRole:'administrator'});
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  assert.equal(await page.locator('#member-total').innerText(),'∞');
+  await page.locator('#member-team-open').waitFor();
+  await page.locator('[data-member-tab="home"]').click();
+  await page.locator('#studio-file').setInputFiles({name:'staff.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await page.locator('#studio-prepare').click();
+  await page.locator('#studio-quote').waitFor();
+  assert.match(await page.locator('#studio-quote-total').innerText(),/Без списания личных кредитов/);
+  assert.ok(!actions.includes('member_studio_start'));
+  await page.close();
+  console.log('Delegated administrator member studio: zero-price confirmed quote passed');
  }
  for(const role of ['owner','support','denied']){
   const {page}=await open(430,role);
