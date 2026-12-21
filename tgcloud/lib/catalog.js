@@ -1,9 +1,8 @@
 import {visibleStyle} from './styles.js';
 import {styles} from './styles.js';
-import {balanceLines} from './balanceModel.js';
 import {paidBalance} from './wallet.js';
-import {ARCHIVE_NOTICE} from './archiveModel.js';
 import {markArchiveNotice} from './archive.js';
+import {welcomeText} from './homeModel.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
 import {economyPolicy,studioSettings,publishedStyles} from './economy.js';
@@ -15,10 +14,10 @@ import {screen,homeScreen} from './ui.js';
 import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
- if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
+ if(!member)return homeScreen(id,welcomeText(),publicRows(),mid);
  await tryWelcome(id);
  const [a,admin,paid]=await Promise.all([account(id),isAdmin(id),paidBalance(id).catch(()=>null)]);
- const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':balanceLines(a,paid,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Открой студию: стили, обработка, галерея, баланс и настройки — в одном приложении.\n\n'+ARCHIVE_NOTICE+'\n\nЕсли приложение не открывается: /photo — обработка в чате, /shop — оплата, /status — прогресс, /paysupport — помощь. Все команды: /commands.'),memberRows(admin),mid);
+ const sent=await homeScreen(id,welcomeText({member:true,account:a,paid,admin}),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
 }
 export async function publicStyles(id,mid){

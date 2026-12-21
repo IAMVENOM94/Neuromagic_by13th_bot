@@ -10,7 +10,7 @@ export function archiveSpec(uid,mid,kind,mime){
 export function consentValid(c){return c?.enabled===true&&c.version===ARCHIVE_VERSION&&typeof c.epoch==='string'&&c.epoch.length>0;}
 // Existing opt-outs always win. Default archiving applies only after the
 // member has been shown the notice; notice is not recorded as consent.
-export const ARCHIVE_NOTICE='Исходные фото и готовые портреты автоматически сохраняются в закрытом облачном хранилище студии. Поставщик — Яндекс Диск. Отключить сохранение или запросить удаление: /archive.';
+export const ARCHIVE_NOTICE='Фото и результаты автоматически сохраняются в закрытом архиве студии (Яндекс Диск), если ты не отключил сохранение. Отключение и запрос удаления: /archive.';
 export function effectiveArchiveConsent(saved,admin=false,notified=false){
  if(saved?.enabled===false)return null;
  if(consentValid(saved))return saved;

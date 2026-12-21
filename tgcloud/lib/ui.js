@@ -2,6 +2,7 @@ import {api,kv,fetch,InputFile} from 'sdk';
 import {renderScreenWith,renderHomeWith} from './uiModel.js';
 import {adminIds} from './accountModel.js';
 import {rememberNavigation} from './chatCleanup.js';
+import {BRAND_BANNER_URL,BRAND_BANNER_KEY} from './homeModel.js';
 export const screen=async(id,text,rows,mid)=>rememberNavigation(id,await renderScreenWith(api,id,text,rows,mid));
 const ROOT='app:/Neuromagic/assets/';
 const KEY='studio:disk-banner:v2';
@@ -54,16 +55,31 @@ async function diskBanner(){
  if(!png&&!jpg)throw Error('BANNER_UNSUPPORTED_FORMAT');
  return new InputFile(bytes,png?'banner.png':'banner.jpg',{type:png?'image/png':'image/jpeg'});
 }
+async function brandBanner(){
+ const saved=await kv.get(BRAND_BANNER_KEY).catch(()=>null);
+ if(typeof saved?.fileId==='string'&&saved.fileId)return saved.fileId;
+ let response;
+ try{response=await fetch(BRAND_BANNER_URL);}catch{throw Error('BANNER_BRAND_REQUEST_FAILED');}
+ if(!response.ok)throw Error(code('BANNER_BRAND_HTTP',response));
+ const bytes=await loadBytes(response);
+ if(bytes.length<8||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)throw Error('BANNER_BRAND_INVALID_JPEG');
+ return new InputFile(bytes,'neuromagic-welcome.jpg',{type:'image/jpeg'});
+}
 const safeCode=e=>/^BANNER_[A-Z0-9_]+$/.test(String(e?.message||''))?e.message:'BANNER_UNEXPECTED_ERROR';
 async function owner(id){
  try{return adminIds(await kv.get('private:config')).includes(id);}catch{return false;}
 }
 export async function homeScreen(id,text,rows,mid){
- let photo;
- try{photo=await diskBanner();}
+ let photo,key=BRAND_BANNER_KEY;
+ // The bundled branded artwork is primary. Retain the previous Disk banner as a safe fallback.
+ try{photo=await brandBanner();}
  catch(e){
-  const suffix=await owner(id)?'\n\n⚠ Баннер: '+safeCode(e):'';
-  return screen(id,text+suffix,rows,mid);
+  key=KEY;
+  try{photo=await diskBanner();}
+  catch(fallback){
+   const suffix=await owner(id)?'\n\n⚠ Баннер: '+safeCode(e)+' / '+safeCode(fallback):'';
+   return screen(id,text+suffix,rows,mid);
+  }
  }
  if(text.length>1024){
   const suffix=await owner(id)?'\n\n⚠ Баннер: BANNER_CAPTION_TOO_LONG':'';
@@ -72,10 +88,10 @@ export async function homeScreen(id,text,rows,mid){
  const sent=await renderHomeWith(api,id,text,rows,mid,photo);
  const photos=sent?.photo||sent?.result?.photo;
  const fileId=photos?.[photos.length-1]?.file_id;
- if(fileId&&typeof photo!=='string')try{await kv.set(KEY,{fileId},{ttl:3600});}catch{}
+ if(fileId&&typeof photo!=='string')try{await kv.set(key,{fileId},{ttl:3600});}catch{}
  // A text response means Telegram rejected the photo and the renderer used its safe fallback.
  if(!fileId&&(sent?.text||sent?.result?.text)){
-  if(typeof photo==='string')try{await kv.delete(KEY);}catch{}
+  if(typeof photo==='string')try{await kv.delete(key);}catch{}
   if(await owner(id))try{await api.sendMessage({chat_id:id,text:'⚠ Баннер: BANNER_TELEGRAM_PHOTO_FAILED'});}catch{}
  }
  return rememberNavigation(id,sent);
