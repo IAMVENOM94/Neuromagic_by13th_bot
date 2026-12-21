@@ -84,7 +84,8 @@ try{
     if(action==='lab_style_cover_preview')return {body:{available:covers.has(input.preset),mime:'image/jpeg',base64:covers.get(input.preset)}};
    }
    if(endpoint==='adminDashboard'){
-    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true}};
+    if(action==='member_profile')return {body:{...profile,paused:opts.paused===true,catalog:opts.publishedSample?catalog.map(x=>({...x,sampleAvailable:true})):catalog}};
+    if(action==='member_catalog_preview')return {body:{available:true,mime:'image/png',base64:png,source:'published_cover'}};
     if(action==='member_gallery'){
      if(++galleryCount===1)await new Promise(resolve=>setTimeout(resolve,900));
      if(input.search==='ошибка'&&!searchFailed){searchFailed=true;return {error:{type:'FIXTURE'}};}
@@ -170,6 +171,9 @@ try{
   await page.reload();
   await page.locator('[data-member-tab="home"]').click();
   await page.waitForFunction(()=>document.querySelector('#studio-prompt').value.includes('Лес на рассвете'));
+  await page.locator('#studio-continue').click();
+  assert.equal(await page.locator('#studio-workspace').isVisible(),true);
+  assert.match(await page.locator('#studio-prompt').inputValue(),/Лес на рассвете/);
   assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend/.test(action))));
   await page.close();
   console.log('Mini App, '+width+' px: gallery, editor, mask preview and local prompt/draft passed');
@@ -203,16 +207,48 @@ try{
   await page.close();
   console.log('Admin cover editor, '+width+' px: upload, crop, gallery, scopes and removal passed');
  }
+ // Public cover only, catalog navigation and responsive landing without starting any processing.
+ for(const width of [360,390,430]){
+  const {page,actions}=await open(width,'profile',{publishedSample:true});
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  await page.locator('[data-member-tab="home"]').click();
+  await page.locator('#studio-landing-preview img').waitFor();
+  assert.equal(await page.locator('#studio-landing-sample').isVisible(),true);
+  assert.equal(await page.locator('#studio-landing-caption').textContent(),'Сказка');
+  assert.equal(await page.locator('#studio-workspace').isVisible(),false);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.locator('#studio-open-catalog').click();
+  await page.locator('#member-catalog .catalog-cover img').waitFor();
+  await page.locator('#member-catalog').getByRole('button',{name:'Выбрать образ'}).click();
+  assert.equal(await page.locator('#studio-workspace').isVisible(),true);
+  assert.equal(await page.locator('#studio-style').inputValue(),'magic');
+  assert.equal(await page.locator('#studio-preset').inputValue(),'auto');
+  assert.equal(await page.locator('#studio-ratio').inputValue(),'9:16');
+  assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend|member_studio_chunk|member_studio_seal/.test(action))));
+  await page.close();
+  console.log('Photo landing, '+width+' px: published cover, catalog selection and workspace passed');
+ }
  // Safe quote-only path: no uploads or provider calls, even after an invalidation.
  for(const width of [360,390,430]){
   const {page,actions}=await open(width);
   await page.getByText('Зимний портрет',{exact:true}).waitFor();
   await page.locator('[data-member-tab="home"]').click();
   assert.ok(await page.locator('#studio-more-tools').evaluate(x=>!x.open));
+  assert.equal(await page.locator('#studio-landing').isVisible(),true);
+  assert.equal(await page.locator('#studio-workspace').isVisible(),false);
+  assert.equal(await page.locator('#studio-landing-sample').isVisible(),false);
+  assert.equal(actions.includes('member_catalog_preview'),false);
+  const picker=page.waitForEvent('filechooser');await page.locator('#studio-create-portrait').click();await (await picker).setFiles([]);
+  assert.equal(await page.locator('#studio-workspace').isVisible(),true);
+  assert.equal(await page.locator('#studio-landing').isVisible(),false);
   assert.equal(await page.locator('#studio-start').isDisabled(),true);
   assert.ok(await page.locator('#studio-photo-format').evaluate(e=>!!(e.compareDocumentPosition(document.querySelector('#studio-prepare'))&Node.DOCUMENT_POSITION_FOLLOWING)));
   const upload=name=>page.locator('#studio-file').setInputFiles({name,mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await upload('one.png');await upload('two.png');
+  assert.equal(await page.locator('#studio-photos .studio-source-card').count(),2);
+  await page.locator('#studio-workspace-back').click();
+  assert.equal(await page.locator('#studio-landing').isVisible(),true);
+  await page.locator('#studio-continue').click();
   assert.equal(await page.locator('#studio-photos .studio-source-card').count(),2);
   await page.getByRole('button',{name:'Убрать фото 2'}).click();
   assert.equal(await page.locator('#studio-photos .studio-source-card').count(),1);

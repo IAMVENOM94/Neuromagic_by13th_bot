@@ -166,7 +166,7 @@ test('batch intake SQL limits concurrent album uploads, ignores duplicates and s
 test('member batch action opens native studio with legacy bot fallback',()=>{
  assert.equal(memberMenuAction('batch').callback,'photo_batch');
  const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8');
- assert.match(html,/id="member-batch"/);assert.match(js,/\$\('member-batch'\)\.onclick=\(\)=>\{if\(studioBusy\)return;studioBatch=studioFiles\.length>1\|\|!studioBatch/);
+ assert.match(html,/id="member-batch"/);assert.match(js,/\$\('member-batch'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;.*studioBatch=studioFiles\.length>1\|\|!studioBatch;.*studioOpenWorkspace\(\);if\(studioBatch&&!studioFiles.length&&!studioWork\)\$\('studio-file'\)\.click\(\)/);
 });
 
 test('registry mutation stays behind owner-only laboratory endpoint and catalog reads published names only',()=>{
@@ -243,7 +243,7 @@ test('native portrait creation selects a tool locally without closing the app or
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.match(html,/id="member-create"[^>]*data-studio-mode="ready"/);
  const init=js.slice(js.indexOf('function initStudio(){'),js.indexOf('function renderMember(x){'));
- assert.match(init,/b.onclick=\(\)=>studioModeSet\(b.dataset.studioMode\)/);
+ assert.match(init,/b.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;studioModeSet\(b.dataset.studioMode\);studioOpenWorkspace\(\);\}/);
  const member=js.slice(js.indexOf('function initMember(){'));
  assert.doesNotMatch(member,/\['member-create','create'\]|\['member-editor','editor'\]|\['member-batch','batch'\]/);
  assert.match(js,/studioChoosePersonal\(row.id\)/);assert.match(js,/studioUseWork\(w\)/);
@@ -252,9 +252,19 @@ test('native portrait creation selects a tool locally without closing the app or
 test('portrait CTA remains local and opens the photo picker',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.match(html,/id="studio-create-portrait"/);
- assert.match(js,/\$\('studio-create-portrait'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;memberTab\('home'\);studioModeSet\('ready'\)/);
+ assert.match(js,/\$\('studio-create-portrait'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;memberTab\('home'\);studioModeSet\('ready'\);studioOpenWorkspace\(\);if\(!studioFiles.length&&!studioWork\)\$\('studio-file'\)\.click\(\)/);
 });
 
+test('photo landing separates workspace from home and uses published catalog covers only',()=>{
+ const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="studio-landing"[\s\S]*id="studio-workspace" hidden/);
+ const landing=js.slice(js.indexOf('function studioShowLanding(){'),js.indexOf('function memberButtons(disabled)'));
+ assert.match(landing,/\$\('studio-workspace'\).hidden=true/);
+ assert.match(landing,/\$\('studio-workspace'\).hidden=false/);
+ assert.match(landing,/sampleAvailable/);
+ assert.match(landing,/action:'member_catalog_preview'/);
+ assert.doesNotMatch(landing,/member_preview|memberData\.history|studioClearSource\(|studioInvalidate\(|member_studio_start/);
+});
 import {nativeStarsOrderId,nativeStarsInvoiceSpec,validNativeInvoiceLink,nativeStarsStatus} from './tgcloud/lib/paymentModel.js';
 test('native Stars orders use exact server prices and owner-scoped settlement',()=>{
  const id=nativeStarsOrderId(42,'a'.repeat(32)),o={id,user_id:42,package_id:'start',stars:120,credits:5,created_at:100,status:'issued'};

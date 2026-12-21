@@ -1140,6 +1140,40 @@ function memberTab(name){
  for(const b of document.querySelectorAll('[data-member-tab]'))b.setAttribute('aria-pressed',String(b.dataset.memberTab===name));
  for(const p of document.querySelectorAll('[data-member-panel]'))p.hidden=p.dataset.memberPanel!==name;
  if(name==='works'&&memberData)renderMemberGallery();
+ if(name==='home')studioShowLanding();
+}
+// The member's landing and workspace are independent views; switching never discards
+// files, selected mode, prompt, references or the active/pending generation.
+let studioWorkspaceVisited=false,landingPreviewSeq=0,landingPreviewKey=null,landingPreviewLoading=false;
+function studioShowLanding(){
+ $('studio-landing').hidden=false;$('studio-workspace').hidden=true;
+ $('studio-continue').hidden=!studioWorkspaceVisited;
+ if(memberData)renderStudioLandingPreview();
+ if(memberMode)window.scrollTo(0,0);
+}
+function studioOpenWorkspace(){
+ studioWorkspaceVisited=true;$('studio-continue').hidden=false;
+ $('studio-landing').hidden=true;$('studio-workspace').hidden=false;
+ $('studio-workspace-mode').textContent=studioLabels[studioMode];
+ if(memberMode)window.scrollTo(0,0);
+}
+function renderStudioLandingPreview(){
+ // Only published catalog samples may appear here; never use private member history.
+ const styles=memberData?.catalog??[];
+ const style=styles.find(x=>x.id==='magic'&&(x.sampleAvailable||x.presets?.some(p=>p.sampleAvailable)))??styles.find(x=>x.sampleAvailable||x.presets?.some(p=>p.sampleAvailable));
+ const sample=$('studio-landing-sample'),preview=$('studio-landing-preview');
+ if(!style){++landingPreviewSeq;landingPreviewKey=null;landingPreviewLoading=false;sample.hidden=true;$('studio-landing-hero').classList.remove('has-example');preview.replaceChildren();return;}
+ const preset=style.sampleAvailable?null:style.presets.find(p=>p.sampleAvailable);
+ const key=style.id+'|'+(preset?.id??'');
+ if(key===landingPreviewKey&&(landingPreviewLoading||preview.querySelector('img')))return;
+ landingPreviewKey=key;landingPreviewLoading=true;const seq=++landingPreviewSeq;
+ sample.hidden=true;$('studio-landing-hero').classList.remove('has-example');preview.replaceChildren();
+ $('studio-landing-caption').textContent=style.title+(preset?' · '+preset.name:'');
+ loadPrivatePreview({action:'member_catalog_preview',style:style.id,...(preset?{preset:preset.id}:{})},preview,()=>seq===landingPreviewSeq&&preview.isConnected,()=>{
+  if(seq!==landingPreviewSeq)return;
+  landingPreviewLoading=false;const img=preview.querySelector('img');sample.hidden=!img;$('studio-landing-hero').classList.toggle('has-example',!!img);
+  if(img)img.alt='Опубликованный пример: '+$('studio-landing-caption').textContent;
+ },false,540);
 }
 function memberButtons(disabled){
  for(const b of document.querySelectorAll('#member-cabinet button'))if(b.id!=='member-back'&&!b.dataset.memberTab)b.disabled=disabled;
@@ -1647,7 +1681,7 @@ function changeCatalogSample(style,mid){
   rpc('adminDashboard',{action:removing?'member_catalog_remove':'member_catalog_publish',style,mid,confirmed:true},(e,x)=>{
    memberBusy=false;memberButtons(false);
    if(e||!Array.isArray(x?.catalog)){$('member-action-status').textContent='Изменение не подтверждено. Обнови кабинет.';return;}
-   memberData.catalog=x.catalog;renderStyleCatalog();
+   memberData.catalog=x.catalog;landingPreviewKey=null;renderStyleCatalog();
    $('member-action-status').textContent=removing?'Пример убран.':'Пример опубликован.';
   });
  });
@@ -1789,7 +1823,7 @@ function studioAddReference(w){
  }
  const role=Object.keys(referenceNames).find(r=>!studioRefs.some(ref=>ref.role===r));
  studioRefs.push({mid:w.mid,title:w.title,role});
- memberTab('home');studioModeSet('editor');studioRenderReferences();$('studio-editor-assets').scrollIntoView({block:'start'});
+ memberTab('home');studioModeSet('editor');studioOpenWorkspace();studioRenderReferences();$('studio-editor-assets').scrollIntoView({block:'start'});
 }
 function initStudioMask(){
  const dialog=$('studio-mask'),image=$('studio-mask-image'),canvas=$('studio-mask-canvas'),frame=$('studio-mask-frame');
@@ -1891,7 +1925,7 @@ async function restoreStudioFields(id){
   const {draft,work,missing,pendingSession}=await studioRpc({action:'member_studio_draft_get'});
   if(pendingSession){setStudioPending(pendingSession);studioUncertain=true;studioStatus('Проверяем предыдущий запуск.');studioSyncAvailability();studioPoll(true);}
   if(draft&&memberData?.profile.id===id&&!studioBusy&&!studioDraftEdited){
-   studioWork=work;studioModeSet(draft.mode);
+   studioWork=work;studioModeSet(draft.mode);studioWorkspaceVisited=true;$('studio-continue').hidden=false;
    studioRefs.splice(0,studioRefs.length,...(draft.references??[]));studioRenderReferences();
    for(const [name,value] of Object.entries(draft.fields)){
     const field=$(name);if(!studioDraftFields.includes(name)||!field)continue;
@@ -1962,15 +1996,14 @@ function studioModeSet(mode){
  $('studio-photo-format').hidden=['logo','sticker'].includes(mode);
  $('studio-editor-assets').hidden=mode!=='editor';
  if(mode==='editor')studioRenderReferences();
- $('studio-tool-title').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
+ $('studio-tool-title').textContent=studioLabels[mode];$('studio-workspace-mode').textContent=studioLabels[mode];$('studio-mode-hint').textContent=studioHints[mode];
  $('studio-prompt').placeholder=mode==='editor'?studioToolHints[$('studio-tool').value]:mode==='sticker'?'Например: персонаж держит фразу в руке, буквы объёмные, красная обводка.':mode==='logo'?'Расскажи о бренде, нише, символах и композиции.':'Например: мягкий свет, сохранить лицо и одежду.';studioLogoEditRender();
 }
 function studioChooseCatalog(id,preset){
- if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);
- $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ if(memberBusy)return;memberTab('home');studioModeSet('ready');$('studio-style').value=id;studioPreset(preset);studioOpenWorkspace();
 }
 function studioChoosePersonal(id){
- if(memberBusy)return;studioPopulate();memberTab('home');studioModeSet('personal');$('studio-personal-select').value=id;$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ if(memberBusy)return;studioPopulate();memberTab('home');studioModeSet('personal');$('studio-personal-select').value=id;studioOpenWorkspace();
 }
 // The picker returns only its latest selection. Preserve existing File objects.
 function studioMergeFiles(existing,incoming,maxFile=STUDIO_FILE_MAX,maxTotal=STUDIO_TOTAL){
@@ -2016,7 +2049,7 @@ function studioUseWork(work){
  }else{
   $('studio-tool').value='free';studioModeSet('editor');
  }
- studioRenderSources();memberTab('home');$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
+ studioRenderSources();memberTab('home');studioOpenWorkspace();$('studio-config').scrollIntoView({block:'start',behavior:'smooth'});
  studioStatus('Выбрана готовая работа. Опиши, что нужно доработать.');
 }
 function studioDetails(){
@@ -2229,9 +2262,12 @@ function initStudio(){
   studioRefs.length=0;studioRenderReferences();
   deleteStudioFields();
  };
- $('studio-create-portrait').onclick=()=>{if(studioBusy||memberBusy)return;memberTab('home');studioModeSet('ready');if(!studioFiles.length&&!studioWork)$('studio-file').click();else $('studio-config').scrollIntoView({block:'start',behavior:'smooth'});};
- for(const b of document.querySelectorAll('[data-studio-mode]'))b.onclick=()=>studioModeSet(b.dataset.studioMode);
- $('member-batch').onclick=()=>{if(studioBusy)return;studioBatch=studioFiles.length>1||!studioBatch;studioInvalidate();studioRenderSources();studioStatus(studioBatch?'Добавь 2–5 фото по одному или сразу несколько.':'Можно выбрать одно фото.');if(studioBatch&&!studioFiles.length&&!studioWork)$('studio-file').click();};
+ $('studio-create-portrait').onclick=()=>{if(studioBusy||memberBusy)return;memberTab('home');studioModeSet('ready');studioOpenWorkspace();if(!studioFiles.length&&!studioWork)$('studio-file').click();};
+ $('studio-open-catalog').onclick=()=>memberTab('catalog');
+ $('studio-continue').onclick=()=>{if(memberData)studioOpenWorkspace();};
+ $('studio-workspace-back').onclick=()=>studioShowLanding();
+ for(const b of document.querySelectorAll('[data-studio-mode]'))b.onclick=()=>{if(studioBusy||memberBusy)return;studioModeSet(b.dataset.studioMode);studioOpenWorkspace();};
+ $('member-batch').onclick=()=>{if(studioBusy||memberBusy)return;if(['logo','sticker','shoot'].includes(studioMode))studioModeSet('ready');studioBatch=studioFiles.length>1||!studioBatch;studioInvalidate();studioRenderSources();studioStatus(studioBatch?'Добавь 2–5 фото по одному или сразу несколько.':'Можно выбрать одно фото.');studioOpenWorkspace();if(studioBatch&&!studioFiles.length&&!studioWork)$('studio-file').click();};
  $('studio-file').onchange=()=>{
   const files=Array.from($('studio-file').files||[]);$('studio-file').value='';
   if(!files.length||studioBusy||memberBusy)return;
@@ -2325,6 +2361,7 @@ function initPromptHelper(){
 
 function renderMember(x){
  memberData=x;
+ if(!$('studio-home').hidden&&!$('studio-landing').hidden)renderStudioLandingPreview();
  studioPopulate();
  restoreStudioFields(x.profile.id);
  $('member-name').textContent=[x.profile.name,x.profile.username?'@'+x.profile.username:'','ID '+x.profile.id].filter(Boolean).join(' · ');
@@ -2347,7 +2384,7 @@ function renderMember(x){
 }
 function loadMember(){
  if(memberBusy)return;
- resetMemberGallery();catalogSeq++;$('personal-list').replaceChildren();$('member-catalog').replaceChildren();$('member-works').replaceChildren();
+ resetMemberGallery();catalogSeq++;landingPreviewSeq++;landingPreviewKey=null;landingPreviewLoading=false;$('studio-landing-sample').hidden=true;$('studio-landing-hero').classList.remove('has-example');$('studio-landing-preview').replaceChildren();$('personal-list').replaceChildren();$('member-catalog').replaceChildren();$('member-works').replaceChildren();
  if(!tg?.initData||typeof tg.Serverless?.call!=='function'){$('status').textContent='Открой личный кабинет из Telegram. При необходимости обнови приложение.';return;}
  memberBusy=true;memberButtons(true);const seq=++memberSeq;$('status').textContent='Загружаем твой кабинет…';
  rpc('adminDashboard',{action:'member_profile'},(e,x)=>{
