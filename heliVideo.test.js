@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {videoSpec,providerJob,HELI_MODELS,publicVideo,createHeliVideoService,VIDEO_CHUNK_BYTES,MAX_VIDEO_BYTES,normalizeVideoRates,videoCreditQuote,videoCreditSettlement,videoCreditsForCost,VIDEO_STYLES} from './tgcloud/lib/nativeAdminModel.js';
 import {DatabaseSync} from 'node:sqlite';
-import {normalizeVideoCatalog,bridgeModelAllowed,validateBridgeVideoRequest,audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
+import {videoModelDisplayName,normalizeVideoCatalog,bridgeModelAllowed,validateBridgeVideoRequest,audioSpec,AUDIO_MODELS,normalizeAudioRates,videoInputPayload,videoMediaSpec,renderSpec,editShortsProject,createShortsProject} from './tgcloud/lib/videoStudio.js';
 import {BALANCE_SQL} from './tgcloud/lib/walletSql.js';
 import {downloadSource} from './tgcloud/lib/downloadSource.js';
 import {decodeBase64,encodeBase64} from './tgcloud/lib/base64.js';
@@ -250,6 +250,42 @@ test('advanced inputs, custom voice permission and private render selection',()=
 });
 
 const catalogFixture=(id,extra={})=>({id,kind:'video',category:'text-to-video',endpoint:'/v1/videos',video:{durations:[4,8],aspect_ratios:['16:9','9:16'],resolutions:['720p'],generate_audio:false},pricing:{currency:'RUB',per_second:2},...extra});
+test('Heli model labels retain brand, version and operation instead of technical paths',()=>{
+ const examples=[
+  ['blackforestlabs/flux-3/keyframes-to-video/draft','image','FLUX 3 Draft — ключевые кадры'],
+  ['ltx-2.3-quality/image-to-video','image','LTX 2.3 Quality — из фото'],
+  ['vidu/q2/image-to-video/pro','image','Vidu Q2 Pro — из фото'],
+  ['framepack','image','FramePack — из фото'],
+  ['framepack/f1','image','FramePack F1 — из фото'],
+  ['framepack/flf2v','image','FramePack — первый и последний кадр'],
+  ['longcat-video/image-to-video/480p','image','LongCat Video 480p — из фото'],
+  ['minimax/video-01-subject-reference','image','MiniMax Video 01 — референс персонажа'],
+  ['minimax/video-01-director/image-to-video','image','MiniMax Video 01 Director — из фото'],
+  ['ltx-2.3-quality/ingredient','image','LTX 2.3 Quality — референсы элементов'],
+  ['ltx-2.3-22b/image-to-video/lora','image','LTX 2.3 22B LoRA — из фото'],
+  ['ltx-2.3-quality/image-to-video/lora','image','LTX 2.3 Quality LoRA — из фото'],
+  ['ltx-2.3-22b/distilled/image-to-video/lora','image','LTX 2.3 22B Distilled LoRA — из фото'],
+  ['kling-video/v3/pro/text-to-video','text','Kling 3.0 Pro — из текста'],
+  ['workflow-utilities/auto-subtitle','utility','Видеоредактор — автоматические субтитры'],
+  ['example/new-model-4k/text-to-video','text','Example New Model 4K — из текста']
+ ];
+ const labels=examples.map(([id,mode,expected])=>{const name=videoModelDisplayName(id,mode);assert.equal(name,expected);assert.ok(!name.includes('/'));return name;});
+ assert.equal(new Set(labels).size,labels.length);
+ assert.equal(publicVideo({requestId,model:'framepack/f1',modelConfig:{inputKind:'image'},status:'completed'}).modelName,'FramePack F1 — из фото');
+});
+test('existing cached Heli catalog displays friendly names without fetching or mutating saved models',async()=>{
+ const {videoAdmin}=createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64});
+ f=fixture();const ctx={initData:{user:{id:owner}}},call=input=>videoAdmin(input,ctx);
+ await f.kv.set('private:config',{allowedIds:[owner]});
+ const raw=normalizeVideoCatalog([catalogFixture('vidu/q2/image-to-video/pro',{category:'image-to-video'})])[0];
+ const revision=Date.now(),chunkKey='heli-video:catalog:'+owner+':'+revision+':0';
+ await f.kv.set('private:heli-video:key:'+owner,{key,keyId:'key_fixture',catalogAt:revision,catalogRef:{revision,chunks:1},rates:{}});
+ await f.kv.set(chunkKey,[{...raw,name:raw.id}]);
+ const s=await call({action:'video_state'});
+ assert.deepEqual(s.models,[{...raw,name:'Vidu Q2 Pro — из фото'}]);
+ assert.equal((await f.kv.get(chunkKey))[0].name,raw.id);
+ assert.equal(f.calls.length,0);
+});
 test('full video catalog: validated metadata, modes, pricing units, and unsupported operations',()=>{
  const rows=Array.from({length:387},(_,i)=>catalogFixture('fixture/model-'+i+'/text-to-video'));
  rows.push(catalogFixture('ffmpeg-api/merge-videos',{pricing:{currency:'RUB',per_compute_second:2}}),
