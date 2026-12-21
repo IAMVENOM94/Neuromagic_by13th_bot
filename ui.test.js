@@ -57,8 +57,9 @@ test('member home is a compact Mini App entry with recovery and admin-only contr
  assert.ok(!member.some(b=>['admin','admin_web'].includes(b.callback_data)));
 });
 
-import {welcomeText,BRAND_BANNER_URL,BRAND_BANNER_KEY,renderHomeWith} from './tgcloud/lib/uiModel.js';
+import {welcomeText,BRAND_BANNER_URL,BRAND_BANNER_KEY,BRAND_BANNER_REVISION,bundledWelcomeBytes,cachedWelcomeId,welcomePhotoFileId,renderHomeWith} from './tgcloud/lib/uiModel.js';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 test('welcome caption is compact, scoped to the visitor, and preserves archive notice and recovery commands',()=>{
  const raw={completed:77,testCredits:5};
  const member=welcomeText({member:true,account:raw,paid:3}),admin=welcomeText({member:true,account:raw,paid:3,admin:true}),unknown=welcomeText({member:true,account:raw,paid:null}),visitor=welcomeText({account:raw,paid:3,admin:true});
@@ -78,8 +79,16 @@ test('welcome caption is compact, scoped to the visitor, and preserves archive n
 test('brand banner is a bundled valid JPEG and separately cached',()=>{
  const jpeg=readFileSync(new URL('./admin-web/neuromagic-welcome.jpg',import.meta.url));
  assert.deepEqual([...jpeg.subarray(0,3)],[255,216,255]);assert.ok(jpeg.length>10000&&jpeg.length<1024*1024);
- assert.match(BRAND_BANNER_URL,/^https:\/\/[^/]+\.tgcloud\.ai\/neuromagic-welcome\.jpg\?v=1$/);
+ assert.match(BRAND_BANNER_URL,/^https:\/\/[^/]+\.tgcloud\.ai\/neuromagic-welcome\.jpg\?v=2$/);
  assert.notEqual(BRAND_BANNER_KEY,'studio:disk-banner:v2');
+ assert.notEqual(BRAND_BANNER_KEY,'studio:brand-banner:v1');
+ assert.deepEqual(Buffer.from(bundledWelcomeBytes()),jpeg);
+ assert.equal(createHash('sha256').update(jpeg).digest('hex'),BRAND_BANNER_REVISION);
+ assert.equal(cachedWelcomeId({fileId:'old-disk'}),null);
+ assert.equal(cachedWelcomeId({revision:'outdated',fileId:'old-brand'}),null);
+ assert.equal(cachedWelcomeId({revision:BRAND_BANNER_REVISION,fileId:'current-brand'}),'current-brand');
+ assert.equal(welcomePhotoFileId({result:{photo:[{file_id:'small'},{file_id:'large'}]}}),'large');
+ assert.equal(welcomePhotoFileId({text:'menu'}),null);
 });
 test('welcome banner renderer preserves active buttons when photo fails',async()=>{
  const text=welcomeText({member:true,account:{completed:77,testCredits:1},paid:2}),rows=memberRows(true),calls=[];
@@ -88,4 +97,19 @@ test('welcome banner renderer preserves active buttons when photo fails',async()
  assert.deepEqual(calls.map(x=>x[0]),['photo','text']);
  assert.deepEqual(calls[0][1].reply_markup,calls[1][1].reply_markup);
  assert.equal(calls[1][1].text,text);
+});
+test('a rejected cached banner retries once with bundled bytes, and never uses old Disk artwork',async()=>{
+ const text=welcomeText({member:true}),rows=memberRows(),calls=[],fresh={bytes:bundledWelcomeBytes()};
+ const api={editMessageMedia:async p=>{calls.push(['edit',p]);throw Error('wrong file identifier');},sendPhoto:async p=>{calls.push(['photo',p]);if(p.photo==='stale')throw Error('wrong file identifier');return {message_id:43,photo:[{file_id:'new'}]};},deleteMessage:async p=>calls.push(['delete',p])};
+ const result=await renderHomeWith(api,123,text,rows,42,'stale',()=>fresh);
+ assert.equal(welcomePhotoFileId(result),'new');
+ assert.deepEqual(calls.map(x=>x[0]),['edit','photo','photo','delete']);
+ assert.equal(calls[2][1].photo,fresh);assert.equal(calls[2][1].caption,text);assert.deepEqual(calls[2][1].reply_markup.inline_keyboard,rows);
+ assert.equal(calls[3][1].message_id,42);
+});
+test('fresh binary uploads are sent as top-level attachments rather than nested edit payloads',async()=>{
+ const fresh={bytes:bundledWelcomeBytes()},calls=[],rows=memberRows(true);
+ const api={editMessageMedia:async()=>{throw Error('must not edit binary');},sendPhoto:async p=>{calls.push(p);return {message_id:43,photo:[{file_id:'new'}]};},deleteMessage:async()=>{}};
+ await renderHomeWith(api,123,'same text',rows,42,fresh);
+ assert.equal(calls.length,1);assert.equal(calls[0].photo,fresh);assert.equal(calls[0].caption,'same text');
 });

@@ -196,7 +196,7 @@ jobs:
           grep -Fq 'src="/neuromagic-brand.webp?v=13"' /tmp/nm-admin.html
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-brand.webp?v=13" -o /tmp/nm-brand.webp
           cmp -s admin-web/neuromagic-brand.webp /tmp/nm-brand.webp
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-welcome.jpg?v=1" -o /tmp/nm-welcome.jpg
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-welcome.jpg?v=2" -o /tmp/nm-welcome.jpg
           cmp -s admin-web/neuromagic-welcome.jpg /tmp/nm-welcome.jpg
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           grep -q 'id="member-gallery-favorites"' /tmp/nm-admin.html
@@ -211,6 +211,11 @@ jobs:
             test "$code" = 401
           done
           echo 'Native HTTPS verified; anonymous endpoint rejected.'
+      - name: Verify actual Telegram welcome banner
+        run: |
+          if [ -n "$TGCLOUD_TOKEN" ] && [ "$(git log -1 --format=%s)" = 'Telegram: fix welcome banner delivery' ]; then
+            npx --no-install tgcloud run tasks/checkNativeAdmin '{"scope":"welcome_banner"}'
+          fi
       - name: Inspect background task queue
         if: always()
         run: |

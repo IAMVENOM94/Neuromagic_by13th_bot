@@ -10,10 +10,12 @@ import {readDirectory,readUserCard,backfillAdminIdentity} from '../lib/nativeAdm
 import {configuredUsers} from '../lib/adminUsersModel.js';
 import {policy} from '../lib/economyModel.js';
 import {studioSettings,studioSettingsView,saveStudioSettings} from '../lib/economy.js';
+import {probeWelcomeBanner} from '../lib/ui.js';
 export default async function(input={}){
  if(input?.notifications===true)return runAdminNotices({dryRun:input.dryRun===true});
  const cfg=await kv.get('private:config',{consistent:true}),ids=adminIds(cfg);
  if(!ids.length)throw Error('ADMIN_MISSING');
+ if(input?.scope==='welcome_banner')return probeWelcomeBanner(ids[0]);
  if(input?.backups===true){
   const ctx={initData:{user:{id:ids[0]}}},settings=await studioSettingsView();
   const backups=await adminBackups({action:'backup_list'},ctx);
