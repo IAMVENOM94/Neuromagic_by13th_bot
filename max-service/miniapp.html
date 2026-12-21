@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Нейромагия | by 13th</title>
+<script src="https://st.max.ru/js/max-web-app.js"></script>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#100e16;color:#f4efe6}body{margin:0;padding:24px}main{max-width:480px;margin:auto}h1{font-size:clamp(28px,8vw,42px);letter-spacing:.04em;margin:28px 0 4px;color:#e5c181}small{color:#aaa2b1}section{margin:32px 0;padding:20px;border:1px solid #3e3548;border-radius:20px;background:#1a1621}h2{font-size:20px;margin-top:0}p{line-height:1.55}#status{color:#e5c181}a{color:#e5c181}ul{padding-left:20px;line-height:1.9}
+</style></head>
+<body><main><h1>НЕЙРОМАГИЯ</h1><small>by 13th · MAX</small><section><h2>Кабинет</h2><p id="status" role="status">Проверяем авторизацию MAX…</p><p id="identity" hidden></p></section><section><h2>Подключение студии</h2><p>Это тестовая версия в MAX. Генерация, кошелёк, галерея и привязка аккаунта пока отключены.</p><p>Действующий бот: <a href="https://t.me/Neuromagic_by13th_bot">Нейромагия в Telegram</a>.</p></section></main>
+<script>
+(async()=>{
+ const status=document.getElementById('status'), identity=document.getElementById('identity');
+ const initData=window.WebApp?.initData;
+ if(!initData){status.textContent='Откройте кабинет через бота MAX.';return;}
+ try{
+  const res=await fetch('/api/max/session',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({initData})});
+  if(!res.ok)throw Error();
+  const {account}=await res.json();
+  status.textContent='Авторизация подтверждена';
+  identity.textContent=(account.firstName||'Пользователь')+' · MAX ID '+account.id;
+  identity.hidden=false;
+ }catch{status.textContent='Не удалось подтвердить сессию. Закройте и заново откройте кабинет из MAX.';}
+})();
+</script></body></html>
