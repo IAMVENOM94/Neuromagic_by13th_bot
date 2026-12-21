@@ -43,17 +43,26 @@ jobs:
             --data-urlencode "audience=$OIDC_AUDIENCE" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)')"
           echo "::add-mask::$oidc_token"
+          OIDC_TOKEN="$oidc_token" node -e 'const p=JSON.parse(Buffer.from(process.env.OIDC_TOKEN.split(".")[1],"base64url")); console.log(JSON.stringify({iss:p.iss,aud:p.aud,sub:p.sub}));'
           echo "Exchanging GitHub OIDC token for Yandex IAM"
-          iam_token="$(curl --fail --silent --show-error \
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"; docker logout cr.yandex >/dev/null 2>&1 || true' EXIT
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
             --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
             --data-urlencode 'requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
             --data-urlencode "audience=$YC_SERVICE_ACCOUNT_ID" \
             --data-urlencode "subject_token=$oidc_token" \
             --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:id_token' \
-            https://auth.yandex.cloud/oauth/token | jq -er '.access_token | select(type == "string" and length > 0)')"
+            https://auth.yandex.cloud/oauth/token)"
+          if [[ "$status" != "200" ]]; then
+            echo "Yandex IAM exchange HTTP $status"
+            jq -r '.error // .code // "unknown" | tostring | if test("^[A-Za-z0-9_.-]{1,80}$") then . else "redacted" end' "$response_file" || true
+            exit 1
+          fi
+          iam_token="$(jq -er '.access_token | select(type == "string" and length > 0)' "$response_file")"
+          rm -f "$response_file"
           echo "::add-mask::$iam_token"
           echo "Logging into Yandex Container Registry"
-          trap 'docker logout cr.yandex >/dev/null 2>&1 || true' EXIT
           printf '%s' "$iam_token" | docker login cr.yandex --username iam --password-stdin
           image="cr.yandex/${YC_REGISTRY_ID}/neuromagic-max:${GITHUB_SHA}"
           docker tag neuromagic-max:test "$image"
