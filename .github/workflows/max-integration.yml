@@ -37,11 +37,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "Requesting GitHub OIDC token"
           oidc_token="$(curl --fail --silent --show-error --get \
             -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             --data-urlencode "audience=$OIDC_AUDIENCE" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)')"
           echo "::add-mask::$oidc_token"
+          echo "Exchanging GitHub OIDC token for Yandex IAM"
           iam_token="$(curl --fail --silent --show-error \
             --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
             --data-urlencode 'requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
@@ -50,6 +52,7 @@ jobs:
             --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:id_token' \
             https://auth.yandex.cloud/oauth/token | jq -er '.access_token | select(type == "string" and length > 0)')"
           echo "::add-mask::$iam_token"
+          echo "Logging into Yandex Container Registry"
           trap 'docker logout cr.yandex >/dev/null 2>&1 || true' EXIT
           printf '%s' "$iam_token" | docker login cr.yandex --username iam --password-stdin
           image="cr.yandex/${YC_REGISTRY_ID}/neuromagic-max:${GITHUB_SHA}"
