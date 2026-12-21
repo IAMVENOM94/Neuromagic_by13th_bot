@@ -196,6 +196,8 @@ jobs:
           grep -Fq 'src="/neuromagic-brand.webp?v=13"' /tmp/nm-admin.html
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-brand.webp?v=13" -o /tmp/nm-brand.webp
           cmp -s admin-web/neuromagic-brand.webp /tmp/nm-brand.webp
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-welcome.jpg?v=1" -o /tmp/nm-welcome.jpg
+          cmp -s admin-web/neuromagic-welcome.jpg /tmp/nm-welcome.jpg
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           grep -q 'id="member-gallery-favorites"' /tmp/nm-admin.html
           grep -q 'member_favorite_set' /tmp/nm-admin.js

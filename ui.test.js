@@ -56,3 +56,36 @@ test('member home is a compact Mini App entry with recovery and admin-only contr
  assert.equal(admin.length,6);assert.ok(admin.some(b=>b.callback_data==='admin_web'));assert.ok(admin.some(b=>b.callback_data==='admin'));
  assert.ok(!member.some(b=>['admin','admin_web'].includes(b.callback_data)));
 });
+
+import {welcomeText,BRAND_BANNER_URL,BRAND_BANNER_KEY,renderHomeWith} from './tgcloud/lib/uiModel.js';
+import {readFileSync} from 'node:fs';
+test('welcome caption is compact, scoped to the visitor, and preserves archive notice and recovery commands',()=>{
+ const raw={completed:77,testCredits:5};
+ const member=welcomeText({member:true,account:raw,paid:3}),admin=welcomeText({member:true,account:raw,paid:3,admin:true}),unknown=welcomeText({member:true,account:raw,paid:null}),visitor=welcomeText({account:raw,paid:3,admin:true});
+ for(const text of [member,admin,unknown]){
+  assert.ok(text.length<600,'Telegram photo caption has room for diagnostics');
+  assert.match(text,/Готовых работ: 77/);
+  for(const command of ['/archive','/photo','/shop','/status','/paysupport','/commands'])assert.ok(text.includes(command));
+  assert.match(text,/Яндекс Диск/);
+  assert.match(text,/автоматически сохраняются/);
+  assert.match(text,/если ты не отключил сохранение/);
+ }
+ assert.match(member,/Баланс: 8 кр\./);assert.match(member,/Бесплатные и подарочные: 5 · Кошелёк: 3/);
+ assert.match(admin,/Администратор · генерации бесплатно/);assert.doesNotMatch(admin,/Баланс: 8/);
+ assert.match(unknown,/Баланс: не удалось загрузить/);assert.doesNotMatch(unknown,/Баланс: 5 кр/);
+ assert.match(visitor,/витрина/i);assert.doesNotMatch(visitor,/Администратор|77|Баланс:/);
+});
+test('brand banner is a bundled valid JPEG and separately cached',()=>{
+ const jpeg=readFileSync(new URL('./admin-web/neuromagic-welcome.jpg',import.meta.url));
+ assert.deepEqual([...jpeg.subarray(0,3)],[255,216,255]);assert.ok(jpeg.length>10000&&jpeg.length<1024*1024);
+ assert.match(BRAND_BANNER_URL,/^https:\/\/[^/]+\.tgcloud\.ai\/neuromagic-welcome\.jpg\?v=1$/);
+ assert.notEqual(BRAND_BANNER_KEY,'studio:disk-banner:v2');
+});
+test('welcome banner renderer preserves active buttons when photo fails',async()=>{
+ const text=welcomeText({member:true,account:{completed:77,testCredits:1},paid:2}),rows=memberRows(true),calls=[];
+ const api={sendPhoto:async p=>{calls.push(['photo',p]);throw Error('photo unavailable');},sendMessage:async p=>{calls.push(['text',p]);return {message_id:7,text:p.text};}};
+ await renderHomeWith(api,123,text,rows,null,'branded-photo');
+ assert.deepEqual(calls.map(x=>x[0]),['photo','text']);
+ assert.deepEqual(calls[0][1].reply_markup,calls[1][1].reply_markup);
+ assert.equal(calls[1][1].text,text);
+});
