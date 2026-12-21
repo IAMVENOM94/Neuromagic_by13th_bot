@@ -2,7 +2,6 @@ import {visibleStyle} from './styles.js';
 import {styles} from './styles.js';
 import {paidBalance} from './wallet.js';
 import {markArchiveNotice} from './archive.js';
-import {welcomeText} from './homeModel.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
 import {economyPolicy,studioSettings,publishedStyles} from './economy.js';
@@ -11,7 +10,7 @@ import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText,tryWelcome} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
-import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
+import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section,welcomeText} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,welcomeText(),publicRows(),mid);

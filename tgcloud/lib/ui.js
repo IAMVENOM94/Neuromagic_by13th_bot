@@ -1,8 +1,7 @@
 import {api,kv,fetch,InputFile} from 'sdk';
-import {renderScreenWith,renderHomeWith} from './uiModel.js';
+import {renderScreenWith,renderHomeWith,BRAND_BANNER_URL,BRAND_BANNER_KEY} from './uiModel.js';
 import {adminIds} from './accountModel.js';
 import {rememberNavigation} from './chatCleanup.js';
-import {BRAND_BANNER_URL,BRAND_BANNER_KEY} from './homeModel.js';
 export const screen=async(id,text,rows,mid)=>rememberNavigation(id,await renderScreenWith(api,id,text,rows,mid));
 const ROOT='app:/Neuromagic/assets/';
 const KEY='studio:disk-banner:v2';

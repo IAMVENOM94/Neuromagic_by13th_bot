@@ -57,8 +57,7 @@ test('member home is a compact Mini App entry with recovery and admin-only contr
  assert.ok(!member.some(b=>['admin','admin_web'].includes(b.callback_data)));
 });
 
-import {welcomeText,BRAND_BANNER_URL,BRAND_BANNER_KEY} from './tgcloud/lib/homeModel.js';
-import {renderHomeWith} from './tgcloud/lib/uiModel.js';
+import {welcomeText,BRAND_BANNER_URL,BRAND_BANNER_KEY,renderHomeWith} from './tgcloud/lib/uiModel.js';
 import {readFileSync} from 'node:fs';
 test('welcome caption is compact, scoped to the visitor, and preserves archive notice and recovery commands',()=>{
  const raw={completed:77,testCredits:5};

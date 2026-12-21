@@ -1,4 +1,23 @@
-import {MEMBER_WEB_URL} from './nativeAdminModel.js';
+import {MEMBER_WEB_URL,ADMIN_WEB_URL} from './nativeAdminModel.js';
+import {normalizeAccount} from './accountModel.js';
+import {balanceSummary} from './balanceModel.js';
+import {ARCHIVE_NOTICE} from './archiveModel.js';
+
+export const BRAND_BANNER_URL=ADMIN_WEB_URL+'neuromagic-welcome.jpg?v=1';
+// Separate from the legacy disk banner so a cached old file_id cannot hide a new release.
+export const BRAND_BANNER_KEY='studio:brand-banner:v1';
+
+export function welcomeText({member=false,account=null,paid=null,admin=false}={}){
+ const heading='✦ Нейромагия | by 13th\nТвоя AI-фотостудия в Telegram';
+ const intro='Авторские образы, журнальная ретушь, фоторедактор, стикеры и логотипы.';
+ if(!member)return heading+'\n\n'+intro+'\n\nОткрыта витрина. Генерации пока доступны участникам тестирования; оплата недоступна.';
+ const a=normalizeAccount(account),b=balanceSummary(a,paid,admin);
+ const status=admin?'👑 Администратор · генерации бесплатно':
+  '💎 Баланс: '+(b.total===null?'не удалось загрузить':b.total+' кр.')+'\nБесплатные и подарочные: '+b.free+' · Кошелёк: '+(b.paid===null?'недоступен':b.paid);
+ return heading+'\n\n'+intro+'\n\n'+status+'\n📸 Готовых работ: '+a.completed+
+  '\n\n🔒 '+ARCHIVE_NOTICE+'\n\n'+
+  'Не открывается студия? /photo — фото · /shop — оплата\n/status — прогресс · /paysupport — помощь\n/commands — все команды.';
+}
 // Screen navigation is separate from portrait draft panels and payment actions.
 export function screenPayload(id,text,rows=[]){
  return {chat_id:id,text,reply_markup:{inline_keyboard:rows}};
