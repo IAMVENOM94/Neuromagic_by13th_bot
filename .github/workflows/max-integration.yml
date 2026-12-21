@@ -1,7 +1,7 @@
-name: MAX integration (test and optional image)
+name: MAX integration (test and publish)
 on:
   push:
-    branches: [feature/max-integration, main]
+    branches: [feature/max-integration]
     paths:
       - 'max-service/**'
       - '.github/workflows/max-integration.yml'
@@ -19,18 +19,39 @@ jobs:
       - run: node --test max-service/server.test.mjs
       - run: node --check max-service/register-webhook.mjs
       - run: docker build --platform linux/amd64 -t neuromagic-max:test max-service
-      - name: Publish image to Yandex Container Registry (opt-in)
-        if: vars.YC_MAX_PUBLISH == 'true'
-        env:
-          YC_REGISTRY_KEY: ${{ secrets.YC_REGISTRY_KEY }}
-          YC_REGISTRY_ID: ${{ vars.YC_REGISTRY_ID }}
+  publish:
+    needs: verify
+    if: github.repository == 'IAMVENOM94/Neuromagic_by13th_bot' && github.ref == 'refs/heads/feature/max-integration'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      YC_SERVICE_ACCOUNT_ID: ajepulflsb8bm3vcsqc9
+      YC_REGISTRY_ID: crpml0ntfvm7ovosgk26
+      OIDC_AUDIENCE: https://github.com/IAMVENOM94
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -t neuromagic-max:test max-service
+      - name: Publish MAX image with short-lived IAM token
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$YC_REGISTRY_KEY"
-          [[ "$YC_REGISTRY_ID" =~ ^[a-z0-9]+$ ]]
+          oidc_token="$(curl --fail --silent --show-error --get \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$OIDC_AUDIENCE" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value | select(type == "string" and length > 0)')"
+          echo "::add-mask::$oidc_token"
+          iam_token="$(curl --fail --silent --show-error \
+            --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+            --data-urlencode 'requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
+            --data-urlencode "audience=$YC_SERVICE_ACCOUNT_ID" \
+            --data-urlencode "subject_token=$oidc_token" \
+            --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:id_token' \
+            https://auth.yandex.cloud/oauth/token | jq -er '.access_token | select(type == "string" and length > 0)')"
+          echo "::add-mask::$iam_token"
           trap 'docker logout cr.yandex >/dev/null 2>&1 || true' EXIT
-          printf '%s' "$YC_REGISTRY_KEY" | docker login cr.yandex --username json_key --password-stdin
+          printf '%s' "$iam_token" | docker login cr.yandex --username iam --password-stdin
           image="cr.yandex/${YC_REGISTRY_ID}/neuromagic-max:${GITHUB_SHA}"
           docker tag neuromagic-max:test "$image"
           docker push "$image"
