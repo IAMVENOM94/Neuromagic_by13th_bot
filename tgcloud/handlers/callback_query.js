@@ -10,7 +10,7 @@ import {activeJob,resetRows} from '../lib/resetModel.js';
 import { progressKey, mark,startBatch } from '../lib/generation.js';
 import { showEconomy, showShop, showStarsShop, showRubShop, economyPolicy } from '../lib/economy.js';
 import {showPayments,paySupport,issueInvoice,showInvoicePreview,showPurchases,showStarsPreviews,starsRecoveryCommand} from '../lib/payments.js';
-import {publicMenu,publicStyles,publicAbout,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
+import {publicMenu,publicStyles,publicAbout,publicGuide,showPackage,publicStyleInfo,photoMenu} from '../lib/catalog.js';
 import {publicAction} from '../lib/catalogModel.js';
 import {myRequests,cancelRequest,adminRequests} from '../lib/orderRequests.js';
 import {validPhotoMode,waitingDraft,selectPhotoMode,clearPhotoMode,PHOTO_MODES,refinementDraft,catalogChoice,catalogWaitingDraft,validPersonalStyleId,personalWaitingDraft,batchDraft,validBatchId,BATCH_INPUT_LIST,BATCH_INPUT_CLEAR,editorTool,selectEditorTool} from '../lib/photoFlow.js';
@@ -38,6 +38,7 @@ export default async function(q){
  if(String(q.data||'').startsWith('stars_buy:')){await ack();return issueInvoice(id,q.data.slice(10),q.id);}
  if(publicAction(q.data)){
   await ack();
+  if(q.data==='guide'||q.data.startsWith('guide:'))return publicGuide(id,q.data==='guide'?'':q.data.slice(6),screenId);
   if(q.data==='shop')return showShop(id,screenId);
   if(q.data==='shop_stars')return showStarsShop(id,screenId);
   if(q.data==='shop_rub')return showRubShop(id,screenId);
@@ -261,3 +262,4 @@ export default async function(q){
  }
  return ack('Кнопка больше не актуальна');
 }
+

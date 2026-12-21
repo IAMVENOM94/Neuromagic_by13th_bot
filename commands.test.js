@@ -8,6 +8,7 @@ test('command lists are role-specific and valid for Telegram',()=>{
   assert.ok(list.every(c=>/^[a-z0-9_]{1,32}$/.test(c.command)&&c.description.length<=256));
  }
  assert.ok(!visitor.some(c=>c.command==='photo'));
+ assert.ok([visitor,member,admin].every(list=>list.some(c=>c.command==='guide')));
  assert.ok(member.some(c=>c.command==='photo'));
  assert.ok(member.some(c=>c.command==='batch'));assert.ok(!visitor.some(c=>c.command==='batch'));
  assert.ok(!member.some(c=>c.command==='admin'));
@@ -25,3 +26,4 @@ test('only exact disposable commands are removed; user data is protected',()=>{
  assert.equal(disposableCommand({...m,text:'/start',successful_payment:{}}),false);
  assert.equal(disposableCommand({...m,text:'/start',chat:{type:'group'}}),false);
 });
+

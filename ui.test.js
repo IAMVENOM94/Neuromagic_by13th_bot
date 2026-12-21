@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderScreenWith,styleInfo,memberRows,STYLE_INFO} from './tgcloud/lib/uiModel.js';
+import {renderScreenWith,styleInfo,memberRows,STYLE_INFO,memberHomeText,guidePage,guideAction} from './tgcloud/lib/uiModel.js';
 import {publicAction,publicRows} from './tgcloud/lib/catalogModel.js';
 import {styles} from './tgcloud/lib/styles.js';
 test('all actual collections have safe public detail screens',()=>{
@@ -52,7 +52,30 @@ test('member home is a compact Mini App entry with recovery and admin-only contr
  assert.equal(member.length,4);assert.equal(member[0].text,'✦ Открыть Нейромагию');
  assert.ok(member[0].web_app.url.includes('view=profile'));
  assert.ok(member.some(b=>b.web_app?.url.endsWith('&tab=wallet')));assert.ok(member.some(b=>b.web_app?.url.endsWith('&tab=more')));
- assert.deepEqual(member.filter(b=>b.callback_data).map(b=>b.callback_data),['generation_reset']);
+ assert.deepEqual(member.filter(b=>b.callback_data).map(b=>b.callback_data),['guide']);
  assert.equal(admin.length,6);assert.ok(admin.some(b=>b.callback_data==='admin_web'));assert.ok(admin.some(b=>b.callback_data==='admin'));
  assert.ok(!member.some(b=>['admin','admin_web'].includes(b.callback_data)));
+});
+
+
+test('home stays within banner caption limit and discloses archive for all member roles',()=>{
+ for(const admin of [false,true])for(const paid of [null,7]){
+  const caption=memberHomeText({testCredits:5,completed:77},paid,admin);
+  assert.ok(caption.length<=1024);assert.ok(caption.includes('Яндекс Диск'));assert.ok(caption.includes('/archive'));
+  assert.ok(caption.includes('77'));
+  if(!admin)assert.ok(caption.includes(paid===null?'баланс уточняется':'Доступно: 12'));
+ }
+});
+test('guide routes are public, bounded and role-aware; recovery remains available',()=>{
+ const index=guidePage();
+ assert.equal(index.rows.length,7);
+ for(const row of index.rows.slice(0,-1)){
+  const data=row[0].callback_data;assert.ok(guideAction(data));assert.ok(publicAction(data));
+  const page=guidePage(data.slice(6),false);
+  assert.ok(page.text.length<4096);assert.ok(page.rows.flat().every(b=>publicAction(b.callback_data)));
+ }
+ for(const bad of ['guide:__proto__','guide:constructor','guide:private'])assert.equal(publicAction(bad),false);
+ assert.ok(guidePage('troubleshooting',true).rows.flat().some(b=>b.callback_data==='generation_reset'));
+ assert.ok(!guidePage('troubleshooting',false).rows.flat().some(b=>b.callback_data==='generation_reset'));
+ assert.ok(guidePage('privacy',true).rows.flat().some(b=>b.callback_data==='archive'));
 });

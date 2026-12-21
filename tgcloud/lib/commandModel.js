@@ -1,5 +1,5 @@
 const common=[
- ['start','Открыть главное меню'],['menu','Главное меню'],['styles','Коллекции образов'],
+ ['start','Открыть главное меню'],['menu','Главное меню'],['guide','Гайд по работе со студией'],['styles','Коллекции образов'],
  ['shop','Тарифы и пополнение'],['purchases','История покупок'],['orders','Мои заявки'],
  ['about','О студии'],['terms','Условия покупки'],['paysupport','Помощь с оплатой'],['stars_recover','Проверить и восстановить оплату Stars'],['commands','Все быстрые команды'],['news_on','Подписаться на новости и акции'],['news_off','Отписаться от новостей']
 ];
@@ -24,9 +24,10 @@ export function commandText(role){
 }
 // Only exact navigation/control commands; never remove messages with payment
 // evidence, source photos, free-form prompts, support tickets or admin arguments.
-const removable=new Set(['start','menu','help','commands','styles','shop','purchases','orders','about','photo','editor','batch','profile','history','balance','limit','wallet','id','admin','users','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
+const removable=new Set(['start','menu','help','guide','commands','styles','shop','purchases','orders','about','photo','editor','batch','profile','history','balance','limit','wallet','id','admin','users','admin_orders','payments','status','diagnose','cancel','referral','referral_admin']);
 export function disposableCommand(message){
  if(!message||message.chat?.type!=='private'||message.photo||message.document||message.successful_payment||!Number.isSafeInteger(message.message_id))return false;
  const match=/^\/([a-z_]+)(?:@Neuromagic_by13th_bot)?$/i.exec(String(message.text||''));
  return !!match&&removable.has(match[1].toLowerCase());
 }
+

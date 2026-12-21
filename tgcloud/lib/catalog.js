@@ -1,8 +1,6 @@
 import {visibleStyle} from './styles.js';
 import {styles} from './styles.js';
-import {balanceLines} from './balanceModel.js';
 import {paidBalance} from './wallet.js';
-import {ARCHIVE_NOTICE} from './archiveModel.js';
 import {markArchiveNotice} from './archive.js';
 import {publicRows} from './catalogModel.js';
 import {packageDefinition,starsLabel} from './paymentModel.js';
@@ -12,14 +10,18 @@ import {packageRows} from './shopModel.js';
 import {allowed} from './state.js';
 import {account,isAdmin,balanceText,tryWelcome} from './accounts.js';
 import {screen,homeScreen} from './ui.js';
-import {STYLE_INFO,styleInfo,memberRows,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
+import {STYLE_INFO,styleInfo,memberRows,memberHomeText,guidePage,photoMenuRows,uiButton as btn,homeRow,section} from './uiModel.js';
 export async function publicMenu(id,mid){
  const member=await allowed(id);
  if(!member)return homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nПреврати фотографию в историю, которой ещё не было.\n\nКоллекции образов · индивидуальные детали · PNG 9:16\n\nВитрина открыта. Оплата пока недоступна, генерации — только для участников тестирования.'),publicRows(),mid);
  await tryWelcome(id);
  const [a,admin,paid]=await Promise.all([account(id),isAdmin(id),paidBalance(id).catch(()=>null)]);
- const sent=await homeScreen(id,section('✦  Н Е Й Р О М А Г И Я','by 13th · творческая AI-студия\n\nТвоя фантазия. Твои правила. Твоя магия.\n\n'+(admin?'👑 Администратор · бесплатная генерация':balanceLines(a,paid,false))+'\nГотовых портретов: '+a.completed+'\n\n✧ Открой студию: стили, обработка, галерея, баланс и настройки — в одном приложении.\n\n'+ARCHIVE_NOTICE+'\n\nЕсли приложение не открывается: /photo — обработка в чате, /shop — оплата, /status — прогресс, /paysupport — помощь. Все команды: /commands.'),memberRows(admin),mid);
+ const sent=await homeScreen(id,memberHomeText(a,paid,admin),memberRows(admin),mid);
  await markArchiveNotice(id);return sent;
+}
+export async function publicGuide(id,topic,mid){
+ const page=guidePage(topic,await allowed(id));
+ return screen(id,page.text,page.rows,mid);
 }
 export async function publicStyles(id,mid){
  const definitions=await publishedStyles();
@@ -55,3 +57,4 @@ export async function showPackage(id,key,mid){
 export function photoMenu(id,mid){
  return screen(id,section('✦  МАСТЕРСКАЯ ОБРАЗОВ','Каким будет твоё преображение?\n\n🎨 Готовые стили\nАвторские коллекции by 13th — от мистики до кинематографа.\n\n✍️ Ваш запрос\nТвоя идея, твой стиль: от деликатной ретуши до нового образа.\n\n🛠 Умный фоторедактор\nФон, одежда, причёска, макияж, объекты, свет и цвет.\n\n📚 Пакетная обработка\n2–5 снимков, общий стиль и отдельные результаты.\n\n📷 Можно также сразу отправить фотографию.'),photoMenuRows(),mid);
 }
+
