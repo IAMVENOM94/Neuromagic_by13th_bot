@@ -2655,6 +2655,11 @@ function initMemberPreferences(){
 }
 function initMember(){
  document.title='Нейромагия · AI-фотостудия';document.body.classList.add('member-mode');
+ // Keep the readable text brand until the self-hosted artwork really loads.
+ const brand=$('member-brand-logo'),brandHeader=$('app-brand-header');
+ const showBrand=()=>{const ready=brand.naturalWidth>0;brand.hidden=!ready;brandHeader.classList.toggle('brand-ready',ready);};
+ brand.addEventListener('load',showBrand);brand.addEventListener('error',()=>{brand.hidden=true;brandHeader.classList.remove('brand-ready');});
+ if(brand.complete)showBrand();
  $('page-eyebrow').textContent='Твоя AI-фотостудия';$('page-title').replaceChildren(document.createTextNode('Твоя '),el('em','фотостудия'));
  for(const id of ['dashboard','refresh','back','admin-footer'])$(id).hidden=true;
  for(const b of document.querySelectorAll('[data-member-tab]'))b.onclick=()=>memberTab(b.dataset.memberTab);

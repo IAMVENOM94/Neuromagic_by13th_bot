@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import {createShortsProject,editShortsProject,SHORTS_TEMPLATES,recordShortsRun} from '../tgcloud/lib/nativeAdminModel.js';
 
-const assets=new Map([['/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']]]);
+const assets=new Map([['/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/neuromagic-brand.webp',['neuromagic-brand.webp','image/webp']]]);
 const server=createServer(async (req,res)=>{
  const asset=assets.get(new URL(req.url,'http://127.0.0.1').pathname);
  if(!asset){res.writeHead(404).end();return;}
- res.setHeader('content-type',asset[1]+'; charset=utf-8');
+ res.setHeader('content-type',asset[1]+(asset[1].startsWith('image/')?'':'; charset=utf-8'));
  res.end(await readFile(new URL('../admin-web/'+asset[0],import.meta.url)));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -36,6 +36,7 @@ try{
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>{
    const url=route.request().url();
+   if(opts.brandUnavailable&&url.startsWith(origin+'/neuromagic-brand.webp'))return route.abort();
    if(url.startsWith(origin+'/'))return route.continue();
    return route.fulfill({body:'',contentType:'text/javascript'});
   });
@@ -212,6 +213,9 @@ try{
   const {page,actions}=await open(width,'profile',{publishedSample:true});
   await page.getByText('Зимний портрет',{exact:true}).waitFor();
   await page.locator('[data-member-tab="home"]').click();
+  await page.locator('#member-brand-logo').waitFor();
+  assert.ok(await page.locator('#member-brand-logo').evaluate(img=>img.complete&&img.naturalWidth===960&&img.naturalHeight===320));
+  assert.equal(await page.locator('#app-brand-header .brand-fallback').first().isVisible(),false);
   await page.locator('#studio-landing-preview img').waitFor();
   assert.equal(await page.locator('#studio-landing-sample').isVisible(),true);
   assert.equal(await page.locator('#studio-landing-caption').textContent(),'Сказка');
@@ -227,6 +231,13 @@ try{
   assert.ok(actions.every(action=>!(/start|apply_invoice|CampaignSend|member_studio_chunk|member_studio_seal/.test(action))));
   await page.close();
   console.log('Photo landing, '+width+' px: published cover, catalog selection and workspace passed');
+ }
+ {
+  const {page}=await open(390,'profile',{brandUnavailable:true});
+  await page.getByText('Зимний портрет',{exact:true}).waitFor();
+  assert.equal(await page.locator('#member-brand-logo').isVisible(),false);
+  assert.equal(await page.locator('#app-brand-header .brand-fallback').first().isVisible(),true);
+  await page.close();
  }
  // Safe quote-only path: no uploads or provider calls, even after an invalidation.
  for(const width of [360,390,430]){
