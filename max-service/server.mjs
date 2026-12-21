@@ -4,6 +4,18 @@ import { createHmac, timingSafeEqual, X509Certificate } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
+const catalog=JSON.parse(await readFile(new URL('./catalog.json',import.meta.url),'utf8'));
+export const studioCapabilities=Object.freeze({generation:false,payments:false,accountLink:false,draftPreview:true});
+export function validateDraft(input){
+  if(!input||typeof input!=='object'||Array.isArray(input)) return null;
+  const style=catalog.styles.find(s=>s.id===input.style);
+  if(!style||!catalog.intensities.some(x=>x.id===input.intensity)||!['9:16','1:1','16:9','4:5'].includes(input.aspect)||!Number.isInteger(input.photoCount)||input.photoCount<1||input.photoCount>5||!Number.isInteger(input.resultCount)||input.resultCount<1||input.resultCount>5||typeof input.details!=='string'||input.details.length>1000) return null;
+  if(style.variants.length? !style.variants.some(v=>v.id===input.variant):input.variant!=='') return null;
+  const details=input.details.trim();
+  if(style.id==='custom'&&!details)return null;
+  return {style:style.id,variant:input.variant,intensity:input.intensity,aspect:input.aspect,photoCount:input.photoCount,resultCount:input.resultCount,details};
+}
+
 const API = 'https://platform-api2.max.ru';
 const LIMIT = 128 * 1024;
 const MAX_AGE_SECONDS = 3600;
@@ -58,9 +70,9 @@ export function normalizeUpdate(update) {
 
 export function menu(config) {
   const buttons=[];
-  if(config.miniAppEnabled && config.botUsername) buttons.push([{type:'open_app',text:'Открыть кабинет',web_app:config.botUsername}]);
+  if(config.miniAppEnabled && config.botUsername) buttons.push([{type:'open_app',text:'Открыть фотостудию',web_app:config.botUsername}]);
   buttons.push([{type:'message',text:'Мой ID'},{type:'message',text:'Помощь'}]);
-  return {text:'✦ Нейромагия | by 13th\n\nТестовое подключение MAX. Фото- и видеостудия, баланс и галерея пока доступны в Telegram. Перенос аккаунтов ещё не открыт.',attachments:[{type:'inline_keyboard',payload:{buttons}}]};
+  return {text:'✦ Нейромагия | by 13th\n\nMAX: каталог и подготовка фотозапроса. Генерации, видео, баланс и галерея пока доступны в Telegram. Перенос аккаунтов ещё не открыт.',attachments:[{type:'inline_keyboard',payload:{buttons}}]};
 }
 
 export function replyFor(event,config) {
@@ -133,7 +145,7 @@ export function createServer(config,{fetcher=maxApiFetch}={}) {
   return http.createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     try {
-      if(req.method==='GET' && path==='/health') return json(res,200,{ok:true,service:'neuromagic-max',stage:'integration'});
+      if(req.method==='GET' && path==='/health') return json(res,200,{ok:true,service:'neuromagic-max',stage:'integration',studio:'draft-preview-v1'});
       if(req.method==='GET' && (path==='/'||path==='/miniapp')) {
         const html=await readFile(new URL('./miniapp.html',import.meta.url));
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(html);
@@ -142,7 +154,14 @@ export function createServer(config,{fetcher=maxApiFetch}={}) {
         const data=await readJson(req);
         const account=verifyInitData(data?.initData,config.token);
         if(!account) return json(res,401,{error:'INVALID_MAX_SESSION'});
-        return json(res,200,{account,capabilities:{generation:false,payments:false,accountLink:false}});
+        return json(res,200,{account,capabilities:studioCapabilities,catalog});
+      }
+      if(req.method==='POST' && path==='/api/max/draft'){
+        const data=await readJson(req);
+        if(!verifyInitData(data?.initData,config.token))return json(res,401,{error:'INVALID_MAX_SESSION'});
+        const draft=validateDraft(data?.draft);
+        if(!draft)return json(res,400,{error:'INVALID_DRAFT'});
+        return json(res,200,{status:'validated',draft,submitted:false,charged:false});
       }
       if(req.method==='POST' && path==='/webhooks/max'){
         if(!equal(req.headers['x-max-bot-api-secret'],config.secret)) return json(res,403,{error:'FORBIDDEN'});

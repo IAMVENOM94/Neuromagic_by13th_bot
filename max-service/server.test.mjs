@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {once} from 'node:events';
-import {verifyInitData,normalizeUpdate,menu,readConfig,createServer,maxRequest,maxApiFetch} from './server.mjs';
+import {verifyInitData,normalizeUpdate,menu,readConfig,createServer,maxRequest,maxApiFetch,validateDraft} from './server.mjs';
 
 const config={token:'synthetic-token',secret:'a'.repeat(48),botUsername:'example_bot',miniAppEnabled:true};
 const signed=(fields,token=config.token)=>{
@@ -60,7 +60,7 @@ test('Webhook and session endpoints: fail closed, no real API calls',async t=>{
   assert.equal(response.status,200);
   const data=await response.json();
   assert.equal(data.account.id,'42');
-  assert.deepEqual(data.capabilities,{generation:false,payments:false,accountLink:false});
+  assert.deepEqual(data.capabilities,{generation:false,payments:false,accountLink:false,draftPreview:true});
 });
 test('MAX API refuses failure payload and non-200',async()=>{
   for(const response of [new Response('{"success":false}'),new Response('{}',{status:401})])
@@ -71,4 +71,22 @@ test('Scoped MAX TLS refuses foreign origins before loading certificates or conn
   await assert.rejects(maxApiFetch('https://example.com/me'),/Invalid MAX API origin/);
   await assert.rejects(maxApiFetch('https://user@platform-api2.max.ru/me'),/Invalid MAX API origin/);
   await assert.rejects(maxApiFetch('http://platform-api2.max.ru/me'),/Invalid MAX API origin/);
+});
+
+test('Only known styles and valid photo drafts; custom requires details',()=>{
+ const draft={style:'magic',variant:'wolf',intensity:'medium',aspect:'9:16',photoCount:2,resultCount:1,details:'  золотой свет  '};
+ assert.equal(validateDraft(draft).details,'золотой свет');
+ for(const x of [{style:'unknown'},{variant:'unknown'},{photoCount:6},{photoCount:0},{resultCount:0},{aspect:'2:7'},{style:'custom',variant:'',details:' '},{intensity:'bad'}])assert.equal(validateDraft({...draft,...x}),null);
+ assert.equal(validateDraft({...draft,style:'custom',variant:'',details:'Мой запрос'}).style,'custom');
+});
+test('Draft endpoint validates session, never submits or charges',async t=>{
+ let calls=0; const server=createServer(config,{fetcher:async()=>{calls++;throw Error('unexpected');}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const url='http://127.0.0.1:'+server.address().port+'/api/max/draft';
+ const draft={style:'magic',variant:'wolf',intensity:'medium',aspect:'9:16',photoCount:2,resultCount:1,details:'test'};
+ const send=body=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await send({initData:'user=42',draft})).status,401);
+ assert.equal((await send({initData:signed(valid),draft:{...draft,photoCount:9}})).status,400);
+ const res=await send({initData:signed(valid),draft});assert.equal(res.status,200);
+ const data=await res.json();assert.equal(data.status,'validated');assert.equal(data.submitted,false);assert.equal(data.charged,false);assert.equal(calls,0);
 });

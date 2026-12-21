@@ -1,0 +1,298 @@
+{
+  "version": "telegram-static-5f16876b",
+  "styles": [
+    {
+      "id": "magic",
+      "name": "🐺 by_13th_magic",
+      "variants": [
+        {
+          "id": "wolf",
+          "name": "🐺 Тёмный волк"
+        },
+        {
+          "id": "icewolf",
+          "name": "❄️ Ледяной волк"
+        },
+        {
+          "id": "dragon",
+          "name": "🐉 Дракон"
+        },
+        {
+          "id": "phoenix",
+          "name": "🔥 Феникс"
+        },
+        {
+          "id": "panther",
+          "name": "🐈‍⬛ Пантера"
+        },
+        {
+          "id": "fox",
+          "name": "🦊 Лиса"
+        },
+        {
+          "id": "bear",
+          "name": "🐻 Медведь"
+        },
+        {
+          "id": "lynx",
+          "name": "🐈 Рысь"
+        },
+        {
+          "id": "caracal",
+          "name": "🐈 Каракал"
+        },
+        {
+          "id": "tiger",
+          "name": "🐅 Тигр"
+        },
+        {
+          "id": "deer",
+          "name": "🦌 Олень"
+        },
+        {
+          "id": "raven",
+          "name": "🐦‍⬛ Ворон"
+        },
+        {
+          "id": "cat",
+          "name": "🐈 Кот"
+        },
+        {
+          "id": "griffin",
+          "name": "🦅 Грифон"
+        },
+        {
+          "id": "leopard",
+          "name": "🐆 Снежный барс"
+        },
+        {
+          "id": "snake",
+          "name": "🐍 Змея"
+        },
+        {
+          "id": "auto",
+          "name": "✨ Подобрать тотем"
+        }
+      ]
+    },
+    {
+      "id": "art1",
+      "name": "🐉 by_13th_magic_art1",
+      "variants": [
+        {
+          "id": "wolf",
+          "name": "🐺 Тёмный волк"
+        },
+        {
+          "id": "icewolf",
+          "name": "❄️ Ледяной волк"
+        },
+        {
+          "id": "dragon",
+          "name": "🐉 Дракон"
+        },
+        {
+          "id": "phoenix",
+          "name": "🔥 Феникс"
+        },
+        {
+          "id": "panther",
+          "name": "🐈‍⬛ Пантера"
+        },
+        {
+          "id": "fox",
+          "name": "🦊 Лиса"
+        },
+        {
+          "id": "bear",
+          "name": "🐻 Медведь"
+        },
+        {
+          "id": "lynx",
+          "name": "🐈 Рысь"
+        },
+        {
+          "id": "caracal",
+          "name": "🐈 Каракал"
+        },
+        {
+          "id": "tiger",
+          "name": "🐅 Тигр"
+        },
+        {
+          "id": "deer",
+          "name": "🦌 Олень"
+        },
+        {
+          "id": "raven",
+          "name": "🐦‍⬛ Ворон"
+        },
+        {
+          "id": "cat",
+          "name": "🐈 Кот"
+        },
+        {
+          "id": "griffin",
+          "name": "🦅 Грифон"
+        },
+        {
+          "id": "leopard",
+          "name": "🐆 Снежный барс"
+        },
+        {
+          "id": "snake",
+          "name": "🐍 Змея"
+        },
+        {
+          "id": "auto",
+          "name": "✨ Подобрать тотем"
+        }
+      ]
+    },
+    {
+      "id": "winter",
+      "name": "❄️ Зимняя нежность",
+      "variants": [
+        {
+          "id": "soft",
+          "name": "🤍 Снежная нежность"
+        },
+        {
+          "id": "ice",
+          "name": "❄️ Ледяная сказка"
+        },
+        {
+          "id": "warm",
+          "name": "🕯 Тёплая зима"
+        },
+        {
+          "id": "auto",
+          "name": "✨ На усмотрение ИИ"
+        }
+      ]
+    },
+    {
+      "id": "fairy",
+      "name": "👑 Сказочные персонажи",
+      "variants": [
+        {
+          "id": "snowqueen",
+          "name": "❄️ Снежная королева"
+        },
+        {
+          "id": "elsa",
+          "name": "🧊 Эльза"
+        },
+        {
+          "id": "witch",
+          "name": "🔮 Ведьма"
+        },
+        {
+          "id": "royal",
+          "name": "👑 Королевский образ"
+        },
+        {
+          "id": "elf",
+          "name": "🧝 Лесной эльф"
+        },
+        {
+          "id": "fairy",
+          "name": "🧚 Фея"
+        },
+        {
+          "id": "warrior",
+          "name": "⚔️ Герой фэнтези"
+        },
+        {
+          "id": "auto",
+          "name": "✨ На усмотрение ИИ"
+        }
+      ]
+    },
+    {
+      "id": "cinema",
+      "name": "🎬 Кинематограф",
+      "variants": [
+        {
+          "id": "gold",
+          "name": "🌅 Золотой свет"
+        },
+        {
+          "id": "noir",
+          "name": "🎞 Нуар"
+        },
+        {
+          "id": "night",
+          "name": "🌃 Ночной город"
+        },
+        {
+          "id": "auto",
+          "name": "✨ На усмотрение ИИ"
+        }
+      ]
+    },
+    {
+      "id": "dark",
+      "name": "🌑 Тёмное фэнтези",
+      "variants": [
+        {
+          "id": "witch",
+          "name": "🌙 Ночная ведьма"
+        },
+        {
+          "id": "gothic",
+          "name": "🖤 Готический образ"
+        },
+        {
+          "id": "shadow",
+          "name": "🐉 Владыка теней"
+        },
+        {
+          "id": "auto",
+          "name": "✨ На усмотрение ИИ"
+        }
+      ]
+    },
+    {
+      "id": "mafia",
+      "name": "🎭 Мафия",
+      "variants": [
+        {
+          "id": "classic",
+          "name": "🕴 Классическая мафия"
+        },
+        {
+          "id": "luxury",
+          "name": "🥀 Элитная мафия"
+        },
+        {
+          "id": "dogs",
+          "name": "🐕 Мафия с собаками"
+        },
+        {
+          "id": "auto",
+          "name": "✨ На усмотрение ИИ"
+        }
+      ]
+    },
+    {
+      "id": "custom",
+      "name": "✍️ Ваш запрос",
+      "variants": []
+    }
+  ],
+  "intensities": [
+    {
+      "id": "low",
+      "name": "🌫 Лёгкая"
+    },
+    {
+      "id": "medium",
+      "name": "✨ Средняя"
+    },
+    {
+      "id": "high",
+      "name": "🔥 Сильная"
+    }
+  ]
+}
