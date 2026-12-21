@@ -1,0 +1,129 @@
+import http from 'node:http';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+const API = 'https://platform-api2.max.ru';
+const LIMIT = 128 * 1024;
+const MAX_AGE_SECONDS = 3600;
+const safeId = id => Number.isSafeInteger(id) && id > 0;
+const equal = (a,b) => typeof a === 'string' && typeof b === 'string' &&
+  Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
+
+export function verifyInitData(raw, token, now = Math.floor(Date.now()/1000)) {
+  if(typeof raw !== 'string' || raw.length > 24000 || !token) return null;
+  try {
+    const pairs = new URLSearchParams(raw);
+    const fields = new Map();
+    for(const [key,value] of pairs) {
+      if(fields.has(key)) return null;
+      fields.set(key,value);
+    }
+    const hash = fields.get('hash');
+    if(!/^[a-f0-9]{64}$/.test(hash || '')) return null;
+    fields.delete('hash');
+    const data = [...fields].sort(([a],[b]) => a<b?-1:a>b?1:0).map(([key,value]) => key+'='+value).join('\n');
+    const secret = createHmac('sha256','WebAppData').update(token).digest();
+    const expected = createHmac('sha256',secret).update(data).digest('hex');
+    if(!equal(hash,expected)) return null;
+    const time = fields.get('auth_date');
+    if(!/^\d+$/.test(time || '')) return null;
+    const age = now-Number(time);
+    if(!Number.isSafeInteger(Number(time)) || age > MAX_AGE_SECONDS || age < -30) return null;
+    const user = JSON.parse(fields.get('user'));
+    if(!safeId(user?.id)) return null;
+    return { platform:'max', id:String(user.id), firstName:typeof user.first_name === 'string' ? user.first_name.slice(0,100) : '' };
+  } catch { return null; }
+}
+
+export function readConfig(env = process.env) {
+  const token=env.MAX_BOT_TOKEN;
+  const secret=env.MAX_WEBHOOK_SECRET;
+  const botUsername=env.MAX_BOT_USERNAME || '';
+  if(!token || !/^[A-Za-z0-9_-]{32,256}$/.test(secret || '')) throw new Error('Missing MAX bot credentials or webhook secret');
+  if(botUsername && !/^[a-zA-Z0-9_]+$/.test(botUsername)) throw new Error('Invalid MAX_BOT_USERNAME');
+  return {token,secret,botUsername,miniAppEnabled:env.MAX_MINIAPP_ENABLED==='true'};
+}
+
+export function normalizeUpdate(update) {
+  if(update?.update_type==='bot_started' && safeId(update?.user?.user_id) && !update.user.is_bot)
+    return {id:update.user.user_id,command:'/start'};
+  const m=update?.message;
+  if(update?.update_type!=='message_created' || m?.recipient?.chat_type!=='dialog' || m?.sender?.is_bot || !safeId(m?.sender?.user_id)) return null;
+  const input=typeof m.body?.text==='string' ? m.body.text.trim().toLowerCase() : '';
+  const command=input==='мой id'?'/id':input==='помощь'?'/help':input.split(/\s+/)[0];
+  return {id:m.sender.user_id,command,hasMedia:Array.isArray(m.body?.attachments)&&m.body.attachments.length>0};
+}
+
+export function menu(config) {
+  const buttons=[];
+  if(config.miniAppEnabled && config.botUsername) buttons.push([{type:'open_app',text:'Открыть кабинет',web_app:config.botUsername}]);
+  buttons.push([{type:'message',text:'Мой ID'},{type:'message',text:'Помощь'}]);
+  return {text:'✦ Нейромагия | by 13th\n\nТестовое подключение MAX. Фото- и видеостудия, баланс и галерея пока доступны в Telegram. Перенос аккаунтов ещё не открыт.',attachments:[{type:'inline_keyboard',payload:{buttons}}]};
+}
+
+export function replyFor(event,config) {
+  if(event.command==='/id') return {text:'Ваш MAX ID: '+event.id+'\nЭто не Telegram ID.'};
+  if(event.command==='/help') return {text:'MAX подключается поэтапно. /start — меню, /id — ID. Генерации, оплата и объединение аккаунтов пока отключены. Не отправляйте токены или платёжные данные.'};
+  if(event.hasMedia) return {text:'Приём медиа для генерации пока отключён. Файл не загружен в Нейромагию и не передан AI.'};
+  return menu(config);
+}
+
+export async function maxRequest(token,path,{method='GET',body,fetcher=fetch}={}) {
+  const res=await fetcher(API+path,{
+    method,headers:{Authorization:token,'Content-Type':'application/json'},
+    ...(body===undefined?{}:{body:JSON.stringify(body)}),
+    redirect:'error',signal:AbortSignal.timeout(7000)
+  });
+  if(!res.ok) throw new Error('MAX API HTTP '+res.status);
+  const data=await res.json();
+  if(data?.success===false || data?.success==='false' || data?.code) throw new Error('MAX API rejected request');
+  return data;
+}
+
+const json=(res,status,data)=>{
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  res.end(JSON.stringify(data));
+};
+async function readJson(req){
+  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) throw Object.assign(new Error(),{status:415});
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>LIMIT) throw Object.assign(new Error(),{status:413});chunks.push(chunk);}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error(),{status:400});}
+}
+
+export function createServer(config,{fetcher=fetch}={}) {
+  return http.createServer(async(req,res)=>{
+    const path=new URL(req.url,'http://localhost').pathname;
+    try {
+      if(req.method==='GET' && path==='/health') return json(res,200,{ok:true,service:'neuromagic-max',stage:'integration'});
+      if(req.method==='GET' && (path==='/'||path==='/miniapp')) {
+        const html=await readFile(new URL('./miniapp.html',import.meta.url));
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(html);
+      }
+      if(req.method==='POST' && path==='/api/max/session'){
+        const data=await readJson(req);
+        const account=verifyInitData(data?.initData,config.token);
+        if(!account) return json(res,401,{error:'INVALID_MAX_SESSION'});
+        return json(res,200,{account,capabilities:{generation:false,payments:false,accountLink:false}});
+      }
+      if(req.method==='POST' && path==='/webhooks/max'){
+        if(!equal(req.headers['x-max-bot-api-secret'],config.secret)) return json(res,403,{error:'FORBIDDEN'});
+        const update=await readJson(req);
+        const event=normalizeUpdate(update);
+        if(event) await maxRequest(config.token,'/messages?user_id='+event.id,{method:'POST',body:replyFor(event,config),fetcher});
+        return json(res,200,{ok:true});
+      }
+      return json(res,404,{error:'NOT_FOUND'});
+    } catch(err) {
+      // Do not log request content, raw initData or bot tokens.
+      if(!res.headersSent) json(res,err.status||502,{error:err.status?'INVALID_REQUEST':'UPSTREAM_ERROR'});
+    }
+  });
+}
+
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+  const config=readConfig();
+  const port=Number(process.env.PORT||8080);
+  createServer(config).listen(port,'0.0.0.0',()=>console.info('MAX integration listening on port '+port));
+}
