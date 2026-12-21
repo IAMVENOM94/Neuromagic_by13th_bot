@@ -1,0 +1,37 @@
+name: MAX integration (test and optional image)
+on:
+  push:
+    branches: [feature/max-integration, main]
+    paths:
+      - 'max-service/**'
+      - '.github/workflows/max-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test max-service/server.test.mjs
+      - run: node --check max-service/register-webhook.mjs
+      - run: docker build --platform linux/amd64 -t neuromagic-max:test max-service
+      - name: Publish image to Yandex Container Registry (opt-in)
+        if: vars.YC_MAX_PUBLISH == 'true'
+        env:
+          YC_REGISTRY_KEY: ${{ secrets.YC_REGISTRY_KEY }}
+          YC_REGISTRY_ID: ${{ vars.YC_REGISTRY_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$YC_REGISTRY_KEY"
+          [[ "$YC_REGISTRY_ID" =~ ^[a-z0-9]+$ ]]
+          trap 'docker logout cr.yandex >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$YC_REGISTRY_KEY" | docker login cr.yandex --username json_key --password-stdin
+          image="cr.yandex/${YC_REGISTRY_ID}/neuromagic-max:${GITHUB_SHA}"
+          docker tag neuromagic-max:test "$image"
+          docker push "$image"
+          echo "Published image: $image" >> "$GITHUB_STEP_SUMMARY"
