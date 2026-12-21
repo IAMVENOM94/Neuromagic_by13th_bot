@@ -17,7 +17,7 @@ import {archiveMenu,queueArchive,retryArchive,archiveNoticeSeen,deletionPrompt,m
 import {resetPrompt} from '../lib/resetGeneration.js';
 import {collectDiagnostic,collectEditDiagnostic} from '../lib/jobDiagnostic.js';
 import {myRequests,adminRequests} from '../lib/orderRequests.js';
-import {publicMenu,publicStyles,publicAbout,photoMenu} from '../lib/catalog.js';
+import {publicMenu,publicStyles,publicAbout,publicGuide,photoMenu} from '../lib/catalog.js';
 import {showWallet} from '../lib/wallet.js';
 import {showAdminUsers} from '../lib/adminUsers.js';
 import {openAdminMiniApp} from '../lib/adminMiniApp.js';
@@ -62,6 +62,7 @@ async function handleMessage(m) {
  if(m.text==='/paysupport')return paySupport(id);
  if(/^\/payhelp(?:\s|$)/.test(m.text||''))return forwardSupport(id,m.text);
  if (m.text === '/id') return screen(id,'Ваш Telegram ID: '+m.from.id,[homeRow()]);
+ if(m.text==='/guide')return publicGuide(id,'');
  if (/^\/start(?:\s+[A-Za-z0-9_-]{1,64})?$/.test(m.text||'') || m.text === '/menu' || m.text === '/help' || m.text === '/commands'){
   const role=await commandRole(id);
   await syncCommands(id,role,m.text==='/commands');
@@ -177,3 +178,4 @@ async function handleMessage(m) {
  }
  return say(id,'📸 Пришли фотографию или выбери действие на кнопках.');
 }
+
