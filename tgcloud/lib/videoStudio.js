@@ -367,10 +367,99 @@ export function providerJob(data,expected){
  if(!VIDEO_ID.test(data?.id??'')||(expected&&data.id!==expected)||!PROVIDER_STATES.includes(data?.status))throw Error('HELI_BAD_RESPONSE');
  return {providerId:data.id,status:data.status,cost:money(data.cost_rub),expiresAt:Number.isSafeInteger(data.expires_at)?data.expires_at*1000:null,code:data.status==='failed'?'HELI_FAILED':null};
 }
+// Presentation only: canonical Heli IDs, pricing and validated input schemas never change.
+// Technical variants (LoRA, 22B, Distilled, 4K, Fast, Pro) stay visible and distinct.
+const VIDEO_BRANDS=Object.freeze({
+ 'bytedance':'','black-forest-labs':'','blackforestlabs':'','alibaba':'','x-ai':'','xai':'','google':'','meta':'',
+ 'minimax':'MiniMax','kling-video':'Kling','kling':'Kling','runway':'Runway','tbc':'TBC','heygen':'HeyGen',
+ 'sync-lipsync':'Sync LipSync','bytedance-upscaler':'ByteDance','veo3.1':'Veo 3.1','veo3':'Veo 3',
+ 'ffmpeg-api':'FFmpeg','workflow-utilities':'Видеоредактор','latentsync':'LatentSync','seedvr':'SeedVR',
+ 'sand-ai':'Sand AI','mmaudio-v2':'MMAudio V2','veed':'VEED','pixverse':'PixVerse','wan':'Wan',
+ 'ltx-2.3':'LTX 2.3','ltx-2.3-22b':'LTX 2.3 22B','ltx-2.3-quality':'LTX 2.3 Quality',
+ 'ltx-video':'LTX Video','ltx-video-13b-distilled':'LTX Video 13B Distilled',
+ 'ltxv-13b-098-distilled':'LTXV 13B 0.9.8 Distilled','bria':'BRIA','depth-anything-video':'Depth Anything Video',
+ 'birefnet':'BiRefNet','rife':'RIFE','wan-25-preview':'Wan 2.5 Preview','luma':'Luma',
+ 'mirelo-ai':'Mirelo AI','descript':'Descript','film':'FILM','elevenlabs':'ElevenLabs','openimaginglab':'OpenImagingLab',
+ 'longcat-video':'LongCat Video','vidu':'Vidu','sam2':'SAM 2','ben':'BEN','video-upscaler':'Video Upscaler',
+ 'live-portrait':'LivePortrait','sonilo':'Sonilo','pixelcut':'Pixelcut','dwpose':'DWPose','ovi':'Ovi',
+ 'framepack':'FramePack','mureka':'Mureka','cassetteai':'CassetteAI','vast':'VAST'
+});
+const VIDEO_WORDS=Object.freeze({
+ 'flux':'FLUX','seedance':'Seedance','omnihuman':'OmniHuman','dreamactor':'DreamActor','happywan':'HappyWan',
+ 'happyhorse':'HappyHorse','hailuo':'Hailuo','ltx':'LTX','lora':'LoRA','hdr':'HDR','exr':'EXR','us':'US',
+ 'sfx2.0':'SFX 2.0','flashvsr':'FlashVSR','vibemv':'VibeMV','video-01':'Video 01','ai':'AI',
+ 'q2':'Q2','q3':'Q3','f1':'F1','o1':'O1','o3':'O3','avatar3':'Avatar 3','avatar4':'Avatar 4','avatar5':'Avatar 5',
+ '5b':'5B','14b':'14B','22b':'22B','4k':'4K','2k':'2K','ray':'Ray'
+});
+const VIDEO_OPERATIONS=Object.freeze({
+ 'image-to-video':'из фото','text-to-video':'из текста','reference-to-video':'по референсу',
+ 'reference-video-to-video':'по видеореференсу','video-to-video':'из видео','video-to-video/edit':'редактирование видео',
+ 'video-to-video/reference':'по видеореференсу','video-to-video-music':'музыка к видео',
+ 'video-to-video-sound-effects':'звуковые эффекты к видео','first-last-frame-to-video':'первый и последний кадр',
+ 'keyframes-to-video':'ключевые кадры','transition':'переход между кадрами','audio-to-video':'из аудио',
+ 'edit-video':'редактирование видео','edit':'редактирование','continue-video':'продолжение видео',
+ 'extend-video':'продление видео','extend':'продление','video-extension':'продление видео','retake-video':'пересъёмка видео',
+ 'draft-to-video':'из черновика','draft-enhance':'улучшение черновика','motion-control':'перенос движения',
+ 'camera-controls':'управление камерой','lip-sync/image-to-video':'из фото с синхронизацией губ','lipsync':'синхронизация губ',
+ 'lip-sync':'синхронизация губ','ai-avatar':'говорящий аватар','digital-twin':'цифровой двойник',
+ 'subject-reference':'референс персонажа','ingredient':'референсы элементов','flf2v':'первый и последний кадр',
+ 'multiconditioning':'комбинированные референсы','insert-video':'вставка в видео','reframe':'перекадрирование',
+ 'upscale/video':'улучшение разрешения видео','upscale':'улучшение разрешения','increase-resolution':'улучшение разрешения',
+ 'video/background-removal':'удаление фона','background-removal':'удаление фона','green-screen-despill':'удаление зелёного оттенка',
+ 'erase/mask':'удаление по маске','erase/prompt':'удаление по описанию','erase/keypoints':'удаление по точкам',
+ 'render-to-real':'фотореализм из рендера','inpaint':'восстановление области','outpaint':'расширение кадра','clean-plate':'очистка фона',
+ 'colorization':'раскрашивание','day-to-night':'день в ночь','deblur':'устранение размытия','decompression':'устранение артефактов сжатия',
+ 'water-simulation':'симуляция воды','cross-eyed':'эффект косоглазия','instant-shave':'удаление бороды',
+ 'merge-videos':'объединение видео','merge-audio-video':'наложение аудио на видео','compose':'монтаж видео',
+ 'images-to-video':'видео из изображений','trim-video':'обрезка видео','scale-video':'масштабирование видео',
+ 'auto-subtitle':'автоматические субтитры','blend-video':'смешивание видео','reverse-video':'видео в обратном направлении',
+ 'video-translation':'перевод видео','translate':'перевод','dubbing':'дубляж','filler-word-removal':'удаление слов-паразитов',
+ 'video-agent':'видеоагент','looping-video':'зацикливание видео','effects':'видеоэффекты','swap':'замена в кадре',
+ 'api/generate/lyrics-video':'видео с текстом песни','video-sound-effects-generator':'звуковые эффекты к видео'
+});
+const VIDEO_MODE_NAMES=Object.freeze({image:'из фото',text:'из текста',reference:'по референсу',keyframes:'первый и последний кадр',video:'из видео',motion:'перенос движения',lipsync:'синхронизация губ',avatar:'говорящий аватар',soundtrack:'наложение аудио',utility:'обработка видео'});
+function readableVideoWords(value){
+ return value.split(/[-_:]+/).filter(Boolean).map(word=>Object.hasOwn(VIDEO_WORDS,word)?VIDEO_WORDS[word]:/^\d+p$/.test(word)?word:/^v\d/.test(word)?'V'+word.slice(1):word.charAt(0).toUpperCase()+word.slice(1)).join(' ');
+}
+export function videoModelDisplayName(id,inputKind){
+ if(id==='local/ffmpeg'||id==='ffmpeg')return 'Монтаж FFmpeg';
+ if(typeof id!=='string'||!MODEL_SLUG.test(id))return 'Неизвестная модель';
+ const legacy=HELI_MODELS.find(m=>m.id===id);
+ if(legacy){const mode=VIDEO_MODE_NAMES[videoMode(legacy)],name=id.startsWith('google/gemini-omni-flash/v1.2/')?'Gemini Omni Flash V1.2':legacy.name;return name+(mode?' — '+mode:'');}
+ const parts=id.split('/'),root=parts.shift();
+ let base=Object.hasOwn(VIDEO_BRANDS,root)?VIDEO_BRANDS[root]:readableVideoWords(root);
+ const qualifiers=[],operations=[];
+ // Prefer compound operations before their individual path components.
+ for(let i=0;i<parts.length;i++){
+  const triple=parts.slice(i,i+3).join('/'),pair=parts.slice(i,i+2).join('/');
+  const key=[triple,pair,parts[i]].find(value=>Object.hasOwn(VIDEO_OPERATIONS,value));
+  if(key){operations.push(VIDEO_OPERATIONS[key]);i+=key.split('/').length-1;continue;}
+  let part=parts[i];
+  for(const [suffix,op] of [['-subject-reference','референс персонажа'],['-upscale','улучшение разрешения']]){
+   if(part.endsWith(suffix)){part=part.slice(0,-suffix.length);operations.push(op);break;}
+  }
+  if(root==='kling-video'||root==='kling')part=part.replace(/^v(\d+)/,'$1').replace(/^3(?=$|-)/,'3.0');
+  if(root==='minimax'&&/^h3(?:-|$)/.test(part))part='hailuo-'+part;
+  if(root==='minimax'&&/^hailuo[-]/.test(part))base='';
+  if(part==='heygen-video')part='video';
+  if(part==='heygen-video-1')part='video-1';
+  if(part==='flux-3-1-video')part='flux-3.1-video';
+  if(root==='bria'&&part==='bria_video_eraser')part='eraser';
+  if(root==='alibaba'&&part==='happy-wan')part='happywan';
+  if(root==='alibaba'&&part==='happy-horse')part='happyhorse';
+  if(part==='video'&&['bria','sam2','ben','rife','film','birefnet','dwpose'].includes(root)){if(root==='bria')qualifiers.push('Video');continue;}
+  qualifiers.push(readableVideoWords(part));
+ }
+ const title=[base,...qualifiers].filter(Boolean).join(' ');
+ const mode=operations.join(', ')||(Object.hasOwn(VIDEO_MODE_NAMES,inputKind)?VIDEO_MODE_NAMES[inputKind]:'');
+ return (title||'Видеомодель')+(mode?' — '+mode:'');
+}
+function displayVideoModel(m){return {...m,name:videoModelDisplayName(m.id,m.inputKind??'image')};}
+
 export function publicVideo(j){
  if(!j)return null;
  const {requestId,model,status,providerId,duration,createdAt,updatedAt,cost,expiresAt,code,delivery}=j;
- return {requestId,model,status,mediaType:j.mediaType??'video',audioKind:j.audioKind??null,assetReady:!!j.assetFileId&&j.delivery==='sent',projectId:j.projectId??null,sceneId:j.sceneId??null,telegramMessageId:j.telegramMessageId??null,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null,billingMode:j.billingMode??'estimate',walletHeld:j.walletHeld===true,walletSettled:j.walletSettled===true,walletSettlement:j.walletSettlement??null,walletError:j.walletError??null,quote:j.quote??null,clientCredits:status==='completed'&&toMinor(cost)!==null?videoCreditsForCost(toMinor(cost)):null};
+ return {requestId,model,modelName:j.mediaType==='render'?'Монтаж FFmpeg':AUDIO_MODELS.find(m=>m.id===model)?.name??videoModelDisplayName(model,j.modelConfig?.inputKind),status,mediaType:j.mediaType??'video',audioKind:j.audioKind??null,assetReady:!!j.assetFileId&&j.delivery==='sent',projectId:j.projectId??null,sceneId:j.sceneId??null,telegramMessageId:j.telegramMessageId??null,providerId:providerId??null,duration,createdAt,updatedAt,cost:cost??null,expiresAt:expiresAt??null,code:code??null,delivery:delivery??null,billingMode:j.billingMode??'estimate',walletHeld:j.walletHeld===true,walletSettled:j.walletSettled===true,walletSettlement:j.walletSettlement??null,walletError:j.walletError??null,quote:j.quote??null,clientCredits:status==='completed'&&toMinor(cost)!==null?videoCreditsForCost(toMinor(cost)):null};
 }
 
 export function createHeliVideoService({kv,cache,api,fetch,FormData,InputFile,tasks,EndpointError,economyPolicy,downloadSource,decodeBase64,encodeBase64,db}){
@@ -521,7 +610,7 @@ async function state(id){
  const [c,s,j,p]=await Promise.all([config(id),source(id),current(id),economyPolicy()]);
  const projects=await projectState(id,j),inputs=await media(id),models=await liveModels(id,c);
  let walletBalance=null;try{const w=db&&await db.get(BALANCE_SQL,{':uid':id});if(Number.isSafeInteger(w?.balance)&&w.balance>=0)walletBalance=w.balance;}catch{}
- return {projects,walletBalance,rendererConnected:!!await configuredRenderer(id),voices:(await voices(id)).filter(v=>v.keyId===c?.keyId).map(({id,name,createdAt})=>({id,name,createdAt})),audioModels:AUDIO_MODELS.map(m=>({...m,rate:c?.audioRates?.[m.id]??null,available:!isBridge(c?.key)&&!!c?.audioRates?.[m.id]})),audioCatalogFresh:!!c?.audioAt&&Date.now()-c.audioAt<VIDEO_CATALOG_TTL,jobs:(await jobList(id)).map(publicVideo),activeLimit:VIDEO_ACTIVE_LIMIT,connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models,bridgeProtocol:c?.bridgeProtocol??1,pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:[],preset:'',source:s?{messageId:s.messageId,at:s.at}:null,sources:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v?{messageId:v.messageId,at:v.at,duration:v.duration??null}:null])),job:publicVideo(j),paused:p.paused||p.cap===0};
+ return {projects,walletBalance,rendererConnected:!!await configuredRenderer(id),voices:(await voices(id)).filter(v=>v.keyId===c?.keyId).map(({id,name,createdAt})=>({id,name,createdAt})),audioModels:AUDIO_MODELS.map(m=>({...m,rate:c?.audioRates?.[m.id]??null,available:!isBridge(c?.key)&&!!c?.audioRates?.[m.id]})),audioCatalogFresh:!!c?.audioAt&&Date.now()-c.audioAt<VIDEO_CATALOG_TTL,jobs:(await jobList(id)).map(publicVideo),activeLimit:VIDEO_ACTIVE_LIMIT,connected:!!c,transport:c?(isBridge(c.key)?'bridge':'direct'):null,balance:c?.balance??null,balanceAt:c?.checkedAt??null,catalogAt:c?.catalogAt??null,models:models.map(displayVideoModel),bridgeProtocol:c?.bridgeProtocol??1,pricing:{multiplier:VIDEO_RETAIL_MULTIPLIER,creditRubMinor:VIDEO_CREDIT_RUB_MINOR,catalogFresh:!!c?.catalogAt&&Date.now()-c.catalogAt<VIDEO_CATALOG_TTL&&!!c.rates},styles:[],preset:'',source:s?{messageId:s.messageId,at:s.at}:null,sources:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v?{messageId:v.messageId,at:v.at,duration:v.duration??null}:null])),job:publicVideo(j),paused:p.paused||p.cap===0};
 }
 async function verify(key){
  const status=await json(key,'/key/status');

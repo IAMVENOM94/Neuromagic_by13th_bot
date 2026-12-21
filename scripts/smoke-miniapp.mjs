@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import {videoModelDisplayName} from '../tgcloud/lib/videoStudio.js';
 import {createShortsProject,editShortsProject,SHORTS_TEMPLATES,recordShortsRun} from '../tgcloud/lib/nativeAdminModel.js';
 
 const assets=new Map([['/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']]]);
@@ -45,7 +46,7 @@ try{
   const actions=[];
   const heli={connected:false,balance:null,balanceAt:null,models:[{id:'kling-video/v2.5-turbo/pro/image-to-video',name:'Kling 2.5 Turbo Pro',durations:[5,10],resolutions:[],audio:false,min:10,max:10,rate:{min:1000,max:1000,image:0,resolutions:{}},available:false},{id:'minimax/h3-max-turbo/text-to-video',name:'Hailuo H3 Max Turbo',inputKind:'text',durations:[5,10],resolutions:[],audio:false,rate:{min:349,max:349,image:0,resolutions:{}},available:false}],source:{messageId:20,at:Date.now()},preset:'',pricing:{multiplier:2,creditRubMinor:3000,catalogFresh:false},styles:[],job:null,paused:false,projects:{items:[],selected:null,templates:SHORTS_TEMPLATES.map(({id,name})=>({id,name})),limit:12}};
   if(opts.fullHeliCatalog){
-   for(let i=0;i<30;i++)heli.models.push({id:'fixture/model-'+i+'/text-to-video',name:'Test model '+i,inputKind:'text',durations:[4,8],aspects:['16:9','9:16'],resolutions:['720p'],requireResolution:true,audio:false,rate:{min:200,max:200,image:0,resolutions:{}},available:false});
+   for(let i=0;i<30;i++)heli.models.push({id:'fixture/model-'+i+'/text-to-video',name:videoModelDisplayName('fixture/model-'+i+'/text-to-video','text'),inputKind:'text',durations:[4,8],aspects:['16:9','9:16'],resolutions:['720p'],requireResolution:true,audio:false,rate:{min:200,max:200,image:0,resolutions:{}},available:false});
    heli.models.push({id:'ffmpeg-api/compose',name:'Compose',inputKind:'catalog',durations:[],aspects:[],resolutions:[],reason:'Требуется отдельная схема входных параметров',available:false});
   }
   await page.exposeFunction('fixtureRPC',async (endpoint,input)=>{
@@ -315,9 +316,15 @@ try{
   assert.equal(await page.locator('#heli-catalog-list button').count(),0);
   await page.locator('#heli-catalog-filter').selectOption('ready');
   await page.locator('#heli-catalog-search').fill('fixture/model-29/');
-  await page.locator('#heli-catalog-list').getByRole('button',{name:'Выбрать'}).click();
+  const modelCard=page.locator('#heli-catalog-list .shorts-clip');
+  await modelCard.getByText('Fixture Model 29 — из текста',{exact:true}).waitFor();
+  assert.equal(await modelCard.getByText('fixture/model-29/text-to-video',{exact:true}).isVisible(),false);
+  await modelCard.getByText('ID модели',{exact:true}).click();
+  assert.equal(await modelCard.getByText('fixture/model-29/text-to-video',{exact:true}).isVisible(),true);
+  await modelCard.getByRole('button',{name:'Выбрать'}).click();
   assert.equal(await page.locator('#heli-video-input-mode').inputValue(),'text');
   assert.equal(await page.locator('#heli-video-model').inputValue(),'fixture/model-29/text-to-video');
+  assert.equal(await page.locator('#heli-video-model option:checked').textContent(),'Fixture Model 29 — из текста');
   assert.equal(await page.locator('#heli-video-duration').inputValue(),'4');
   assert.equal(await page.locator('#heli-video-resolution').inputValue(),'720p');
   await page.getByText('Heli: 8 ₽',{exact:true}).waitFor();
