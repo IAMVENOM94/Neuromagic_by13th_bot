@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {once} from 'node:events';
-import {verifyInitData,normalizeUpdate,menu,readConfig,createServer,maxRequest} from './server.mjs';
+import {verifyInitData,normalizeUpdate,menu,readConfig,createServer,maxRequest,maxApiFetch} from './server.mjs';
 
 const config={token:'synthetic-token',secret:'a'.repeat(48),botUsername:'example_bot',miniAppEnabled:true};
 const signed=(fields,token=config.token)=>{
@@ -65,4 +65,10 @@ test('Webhook and session endpoints: fail closed, no real API calls',async t=>{
 test('MAX API refuses failure payload and non-200',async()=>{
   for(const response of [new Response('{"success":false}'),new Response('{}',{status:401})])
     await assert.rejects(maxRequest(config.token,'/me',{fetcher:async()=>response}));
+});
+
+test('Scoped MAX TLS refuses foreign origins before loading certificates or connecting',async()=>{
+  await assert.rejects(maxApiFetch('https://example.com/me'),/Invalid MAX API origin/);
+  await assert.rejects(maxApiFetch('https://user@platform-api2.max.ru/me'),/Invalid MAX API origin/);
+  await assert.rejects(maxApiFetch('http://platform-api2.max.ru/me'),/Invalid MAX API origin/);
 });

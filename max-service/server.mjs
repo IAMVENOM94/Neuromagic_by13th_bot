@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import https from 'node:https';
+import { createHmac, timingSafeEqual, X509Certificate } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -69,7 +70,43 @@ export function replyFor(event,config) {
   return menu(config);
 }
 
-export async function maxRequest(token,path,{method='GET',body,fetcher=fetch}={}) {
+// The Russian CA is trusted only for the fixed MAX API origin, not globally.
+let maxCa;
+export async function maxApiFetch(input, options={}) {
+  const url = new URL(input);
+  if(url.origin!==API || url.username || url.password) throw new Error('Invalid MAX API origin');
+  if(!maxCa) {
+    maxCa=await Promise.all([
+      ['max-root.crt','D2:6D:2D:02:31:B7:C3:9F:92:CC:73:85:12:BA:54:10:35:19:E4:40:5D:68:B5:BD:70:3E:97:88:CA:8E:CF:31'],
+      ['max-sub.crt','BB:BD:E2:10:3E:79:0B:99:9E:C6:2B:D0:3C:F6:25:A5:A2:E7:C3:16:E1:0A:FE:6A:49:0E:ED:EA:D8:B3:FD:9B']
+    ].map(async ([name,fingerprint])=>{
+      const cert=new X509Certificate(await readFile(new URL('./'+name,import.meta.url)));
+      if(cert.fingerprint256!==fingerprint) throw new Error('MAX CA fingerprint mismatch');
+      return cert.toString();
+    }));
+  }
+  return new Promise((resolve,reject)=>{
+    const req=https.request(url,{method:options.method,headers:options.headers,signal:options.signal,
+      ca:maxCa,rejectUnauthorized:true,agent:false},res=>{
+      const chunks=[];let size=0;
+      res.on('error',reject);
+      res.on('data',chunk=>{
+        size+=chunk.length;
+        if(size>1024*1024) {res.destroy(new Error('MAX response too large'));return;}
+        chunks.push(chunk);
+      });
+      res.on('end',()=>{
+        const status=res.statusCode;
+        resolve({status,ok:status>=200&&status<300,json:async()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))});
+      });
+    });
+    req.on('error',reject);
+    req.end(options.body);
+  });
+}
+
+export async function maxRequest(token,path,{method='GET',body,fetcher=maxApiFetch}={}) {
+  if(typeof path!=='string'||!path.startsWith('/')||new URL(API+path).origin!==API) throw new Error('Invalid MAX API path');
   const res=await fetcher(API+path,{
     method,headers:{Authorization:token,'Content-Type':'application/json'},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),
@@ -92,7 +129,7 @@ async function readJson(req){
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error(),{status:400});}
 }
 
-export function createServer(config,{fetcher=fetch}={}) {
+export function createServer(config,{fetcher=maxApiFetch}={}) {
   return http.createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     try {
