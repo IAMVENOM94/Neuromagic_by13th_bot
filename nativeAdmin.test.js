@@ -255,6 +255,14 @@ test('portrait CTA remains local and opens the photo picker',()=>{
  assert.match(js,/\$\('studio-create-portrait'\)\.onclick=\(\)=>\{if\(studioBusy\|\|memberBusy\)return;memberTab\('home'\);studioModeSet\('ready'\);studioOpenWorkspace\(\);if\(!studioFiles.length&&!studioWork\)\$\('studio-file'\)\.click\(\)/);
 });
 
+test('member logo is local, compact and has readable fallback without external image requests',()=>{
+ const html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),css=readFileSync(new URL('./admin-web/admin.css',import.meta.url),'utf8'),logo=readFileSync(new URL('./admin-web/neuromagic-brand.webp',import.meta.url));
+ assert.match(html,/id="member-brand-logo" src="\/neuromagic-brand.webp\?v=13" alt="Нейромагия · by 13th"/);
+ assert.match(html,/img-src data: blob: 'self';/);
+ assert.equal(logo.toString('ascii',0,4),'RIFF');assert.equal(logo.toString('ascii',8,12),'WEBP');assert.ok(logo.length<300000);
+ assert.match(js,/brand.addEventListener\('error',\(\)=>\{brand.hidden=true;brandHeader.classList.remove\('brand-ready'\)/);
+ assert.match(css,/\.member-mode #app-brand-header.brand-ready \.brand-fallback\{display:none\}/);
+});
 test('photo landing separates workspace from home and uses published catalog covers only',()=>{
  const js=readFileSync(new URL('./admin-web/admin.js',import.meta.url),'utf8'),html=readFileSync(new URL('./admin-web/index.html',import.meta.url),'utf8');
  assert.match(html,/id="studio-landing"[\s\S]*id="studio-workspace" hidden/);

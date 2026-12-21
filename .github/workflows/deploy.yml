@@ -193,6 +193,9 @@ jobs:
           curl --fail --silent --show-error --retry 3 --max-time 20 "$host/admin.css?v=$asset_version" -o /tmp/nm-admin.css
           grep -q 'portrait-action' /tmp/nm-admin.css
           grep -q 'studio-nav' /tmp/nm-admin.css
+          grep -Fq 'src="/neuromagic-brand.webp?v=13"' /tmp/nm-admin.html
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$host/neuromagic-brand.webp?v=13" -o /tmp/nm-brand.webp
+          cmp -s admin-web/neuromagic-brand.webp /tmp/nm-brand.webp
           grep -q 'id="member-gallery-title"' /tmp/nm-admin.html
           grep -q 'id="member-gallery-favorites"' /tmp/nm-admin.html
           grep -q 'member_favorite_set' /tmp/nm-admin.js
