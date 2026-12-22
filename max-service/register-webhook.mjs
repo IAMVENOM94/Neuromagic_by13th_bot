@@ -1,0 +1,16 @@
+import {readConfig,maxRequest} from './server.mjs';
+const config=readConfig();
+const url=new URL(process.env.MAX_PUBLIC_URL||'');
+if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/') throw Error('MAX_PUBLIC_URL must be an HTTPS origin');
+const webhook=new URL('/webhooks/max',url).href;
+const me=await maxRequest(config.token,'/me');
+if(config.botUsername&&me.username!==config.botUsername) throw Error('Token belongs to another bot');
+const health=await fetch(new URL('/health',url),{redirect:'error',signal:AbortSignal.timeout(10000)});
+if(!health.ok||(await health.json()).service!=='neuromagic-max') throw Error('Container is not ready');
+const before=await maxRequest(config.token,'/subscriptions');
+if(!Array.isArray(before.subscriptions)) throw Error('Invalid subscription response');
+if(before.subscriptions.some(s=>s.url!==webhook)) throw Error('Another webhook exists; inspect it manually before registering');
+await maxRequest(config.token,'/subscriptions',{method:'POST',body:{url:webhook,update_types:['bot_started','message_created'],secret:config.secret}});
+const after=await maxRequest(config.token,'/subscriptions');
+if(!after.subscriptions?.some(s=>s.url===webhook)) throw Error('Subscription verification failed');
+console.log('MAX webhook registered:',webhook);

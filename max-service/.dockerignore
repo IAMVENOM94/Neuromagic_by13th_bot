@@ -1,0 +1,11 @@
+*
+!server.mjs
+!miniapp.html
+!register-webhook.mjs
+!Dockerfile
+!catalog.json
+!wallet.mjs
+!ydb-wallet.mjs
+!ydb-runtime.mjs
+!package.json
+!package-lock.json
