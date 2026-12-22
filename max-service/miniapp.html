@@ -6,12 +6,13 @@
 </style></head>
 <body><main><header><h1>НЕЙРОМАГИЯ</h1><small>by 13th · MAX</small><p id="identity" hidden></p><p id="status" role="status">Проверяем авторизацию MAX…</p></header>
 <section id="gate"><h2>Фотостудия</h2><p>Откройте приложение из бота MAX, чтобы подготовить фотозапрос.</p></section>
+<section id="wallet" hidden><h2>Баланс MAX</h2><p id="wallet-status" role="status">Загрузка…</p><p class="muted">Отдельно от Telegram. Пополнение пока недоступно.</p></section>
 <form id="studio" hidden>
 <section><div class="row"><h2>Фотографии</h2><span class="muted" id="photo-count">0 / 5</span></div><p class="muted">Добавьте от 1 до 5 исходников. Пока они остаются только на вашем устройстве.</p><div class="grid" id="photos"></div><input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><button type="button" class="add" id="add">+ Добавить фото</button><p class="muted">JPG, PNG, WebP · до 20 МБ каждое</p><p id="photo-error" role="status" class="error"></p></section>
 <section><h2>Образ</h2><label for="style">Коллекция</label><select id="style"></select><div id="variants"><label for="variant">Вариант</label><select id="variant"></select></div><label for="intensity">Интенсивность</label><select id="intensity"></select><label for="details">Ваши уточнения</label><textarea id="details" maxlength="1000" placeholder="Например: сохранить лицо, добавить золотой свет"></textarea><p class="muted">Личность и естественные пропорции должны сохраняться.</p></section>
 <section><h2>Настройки результата</h2><div class="split"><div><label for="aspect">Формат</label><select id="aspect"><option>9:16</option><option>1:1</option><option>16:9</option><option>4:5</option></select></div><div><label for="count">Количество</label><select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div></div><p class="notice">Тест подготовки запроса: без передачи фото, генерации и списаний. Черновик не сохраняется на сервере.</p><button class="primary" id="validate" type="submit">Проверить черновик</button><p id="result" role="status" aria-live="polite"></p></section>
 </form>
-<section><h2>Фото и видео</h2><p class="muted">Генерация, кошелёк, история и видеостудия пока не подключены к MAX. Рабочая студия доступна в Telegram.</p><a href="https://t.me/Neuromagic_by13th_bot">Открыть Telegram-бот</a></section></main>
+<section><h2>Фото и видео</h2><p class="muted">Генерация, история и видеостудия пока не подключены к MAX. Рабочая студия доступна в Telegram.</p><a href="https://t.me/Neuromagic_by13th_bot">Открыть Telegram-бот</a></section></main>
 <script>
 (async()=>{
  const $=id=>document.getElementById(id),status=$('status'),identity=$('identity'),studio=$('studio'),result=$('result');
@@ -22,6 +23,9 @@
  try{
   const data=await call('/api/max/session',{});catalog=data.catalog;if(!data.capabilities?.draftPreview||!catalog)throw Error('Фотостудия ещё не подключена.');
   status.textContent='Авторизация подтверждена';identity.textContent=(data.account.firstName||'Пользователь')+' · MAX ID '+data.account.id;identity.hidden=false;$('gate').hidden=true;studio.hidden=false;
+  if(data.capabilities?.wallet){$('wallet').hidden=false;call('/api/max/wallet',{}).then(d=>{
+    $('wallet-status').textContent='Баланс: '+d.balance.paid+' ед. · Бесплатные фото: '+d.balance.bonus;
+  }).catch(()=>{$('wallet-status').textContent='Баланс временно недоступен. Списаний нет.';});}
  }catch(e){status.textContent=e.message||'Не удалось подтвердить сессию';status.className='error';return;}
  const options=(select,items)=>{select.replaceChildren(...items.map(x=>{const el=document.createElement('option');el.value=x.id;el.textContent=x.name;return el;}));};
  options($('style'),catalog.styles);options($('intensity'),catalog.intensities);$('intensity').value='medium';

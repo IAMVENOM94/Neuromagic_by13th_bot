@@ -90,3 +90,30 @@ test('Draft endpoint validates session, never submits or charges',async t=>{
  const res=await send({initData:signed(valid),draft});assert.equal(res.status,200);
  const data=await res.json();assert.equal(data.status,'validated');assert.equal(data.submitted,false);assert.equal(data.charged,false);assert.equal(calls,0);
 });
+test('wallet endpoint authenticates MAX identity, ignores fabricated wallet ID and refuses public credit',async t=>{
+  const ids=[];const wallet={account:async id=>{ids.push(id);return {paid:7,bonus:3};}};
+  const server=createServer(config,{wallet});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const post=(path,body)=>fetch('http://127.0.0.1:'+server.address().port+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post('/api/max/wallet',{initData:'user=42'})).status,401);
+  assert.deepEqual(ids,[]);
+  const res=await post('/api/max/wallet',{initData:signed(valid),userId:'999',paid:999});
+  assert.equal(res.status,200);assert.deepEqual(await res.json(),{platform:'max',balance:{paid:7,bonus:3},paymentsEnabled:false});
+  assert.deepEqual(ids,['42']);
+  assert.equal((await post('/api/max/credit',{initData:signed(valid),paid:999})).status,404);
+});
+test('wallet storage failure is not reported as zero balance',async t=>{
+  const server=createServer(config,{wallet:{account:async()=>{throw Error('unavailable');}}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const res=await fetch('http://127.0.0.1:'+server.address().port+'/api/max/wallet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:signed(valid)})});
+  assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:'WALLET_UNAVAILABLE'});
+});
+test('YDB readiness check is secret protected and fails closed',async t=>{
+  let checks=0;const server=createServer(config,{wallet:{check:async()=>{checks++;return true;}}});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const url='http://127.0.0.1:'+server.address().port+'/internal/ydb-check';
+  const post=secret=>fetch(url,{method:'POST',headers:{'X-Max-Bot-Api-Secret':secret}});
+  assert.equal((await post('bad')).status,403);assert.equal(checks,0);
+  assert.deepEqual(await (await post(config.secret)).json(),{ok:true,storage:'ydb',verifiedTables:4});
+  assert.equal(checks,1);
+});

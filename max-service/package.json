@@ -1,0 +1,1 @@
+{"name":"neuromagic-max","version":"0.2.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"test":"node --test *.test.mjs"},"dependencies":{"@ydbjs/core":"6.3.2","@ydbjs/query":"6.4.0","@ydbjs/auth":"6.3.2"}}

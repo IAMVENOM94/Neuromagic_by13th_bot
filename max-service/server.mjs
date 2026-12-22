@@ -55,7 +55,7 @@ export function readConfig(env = process.env) {
   const botUsername=env.MAX_BOT_USERNAME || '';
   if(!token || !/^[A-Za-z0-9_-]{32,256}$/.test(secret || '')) throw new Error('Missing MAX bot credentials or webhook secret');
   if(botUsername && !/^[a-zA-Z0-9_]+$/.test(botUsername)) throw new Error('Invalid MAX_BOT_USERNAME');
-  return {token,secret,botUsername,miniAppEnabled:env.MAX_MINIAPP_ENABLED==='true'};
+  return {token,secret,botUsername,miniAppEnabled:env.MAX_MINIAPP_ENABLED==='true',walletEnabled:env.MAX_YDB_ENABLED==='true',ydbEndpoint:env.MAX_YDB_ENDPOINT||''};
 }
 
 export function normalizeUpdate(update) {
@@ -64,15 +64,16 @@ export function normalizeUpdate(update) {
   const m=update?.message;
   if(update?.update_type!=='message_created' || m?.recipient?.chat_type!=='dialog' || m?.sender?.is_bot || !safeId(m?.sender?.user_id)) return null;
   const input=typeof m.body?.text==='string' ? m.body.text.trim().toLowerCase() : '';
-  const command=input==='мой id'?'/id':input==='помощь'?'/help':input.split(/\s+/)[0];
+  const command=input==='мой id'?'/id':input==='помощь'?'/help':input==='баланс'?'/balance':input.split(/\s+/)[0];
   return {id:m.sender.user_id,command,hasMedia:Array.isArray(m.body?.attachments)&&m.body.attachments.length>0};
 }
 
 export function menu(config) {
   const buttons=[];
   if(config.miniAppEnabled && config.botUsername) buttons.push([{type:'open_app',text:'Открыть фотостудию',web_app:config.botUsername}]);
+  if(config.walletEnabled) buttons.push([{type:'message',text:'Баланс'}]);
   buttons.push([{type:'message',text:'Мой ID'},{type:'message',text:'Помощь'}]);
-  return {text:'✦ Нейромагия | by 13th\n\nMAX: каталог и подготовка фотозапроса. Генерации, видео, баланс и галерея пока доступны в Telegram. Перенос аккаунтов ещё не открыт.',attachments:[{type:'inline_keyboard',payload:{buttons}}]};
+  return {text:'✦ Нейромагия | by 13th\n\nMAX: каталог и подготовка фотозапроса. Генерация, видео и галерея пока доступны в Telegram. Аккаунты и балансы двух платформ независимы.',attachments:[{type:'inline_keyboard',payload:{buttons}}]};
 }
 
 export function replyFor(event,config) {
@@ -141,7 +142,7 @@ async function readJson(req){
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error(),{status:400});}
 }
 
-export function createServer(config,{fetcher=maxApiFetch}={}) {
+export function createServer(config,{fetcher=maxApiFetch,wallet=null}={}) {
   return http.createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     try {
@@ -154,7 +155,24 @@ export function createServer(config,{fetcher=maxApiFetch}={}) {
         const data=await readJson(req);
         const account=verifyInitData(data?.initData,config.token);
         if(!account) return json(res,401,{error:'INVALID_MAX_SESSION'});
-        return json(res,200,{account,capabilities:studioCapabilities,catalog});
+        return json(res,200,{account,capabilities:wallet?{...studioCapabilities,wallet:true}:studioCapabilities,catalog});
+      }
+      if(req.method==='POST' && path==='/internal/ydb-check'){
+        if(!equal(req.headers['x-max-bot-api-secret'],config.secret))return json(res,403,{error:'FORBIDDEN'});
+        try{
+          if(!wallet?.check||!await wallet.check())throw Error('disabled');
+          return json(res,200,{ok:true,storage:'ydb',verifiedTables:4});
+        }catch{return json(res,503,{error:'YDB_UNAVAILABLE'});}
+      }
+      if(req.method==='POST' && path==='/api/max/wallet'){
+        const data=await readJson(req);
+        const account=verifyInitData(data?.initData,config.token);
+        if(!account)return json(res,401,{error:'INVALID_MAX_SESSION'});
+        if(!wallet)return json(res,503,{error:'WALLET_UNAVAILABLE'});
+        try{
+          const balance=await wallet.account(account.id);
+          return json(res,200,{balance,platform:'max',paymentsEnabled:false});
+        }catch{return json(res,503,{error:'WALLET_UNAVAILABLE'});}
       }
       if(req.method==='POST' && path==='/api/max/draft'){
         const data=await readJson(req);
@@ -167,7 +185,17 @@ export function createServer(config,{fetcher=maxApiFetch}={}) {
         if(!equal(req.headers['x-max-bot-api-secret'],config.secret)) return json(res,403,{error:'FORBIDDEN'});
         const update=await readJson(req);
         const event=normalizeUpdate(update);
-        if(event) await maxRequest(config.token,'/messages?user_id='+event.id,{method:'POST',body:replyFor(event,config),fetcher});
+        if(event){
+          let body=replyFor(event,config);
+          if(event.command==='/balance'){
+            try{
+              if(!wallet)throw Error('disabled');
+              const balance=await wallet.account(String(event.id));
+              body={text:'Баланс MAX: '+balance.paid+' ед.\nБесплатные фотогенерации: '+balance.bonus+'\nБаланс Telegram отдельный. Пополнение пока отключено.'};
+            }catch{body={text:'Баланс MAX временно недоступен. Списаний нет.'};}
+          }
+          await maxRequest(config.token,'/messages?user_id='+event.id,{method:'POST',body,fetcher});
+        }
         return json(res,200,{ok:true});
       }
       return json(res,404,{error:'NOT_FOUND'});
@@ -181,5 +209,6 @@ export function createServer(config,{fetcher=maxApiFetch}={}) {
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const config=readConfig();
   const port=Number(process.env.PORT||8080);
-  createServer(config).listen(port,'0.0.0.0',()=>console.info('MAX integration listening on port '+port));
+  const wallet=config.walletEnabled?(await import('./ydb-runtime.mjs')).createRuntimeWallet(config.ydbEndpoint):null;
+  createServer(config,{wallet}).listen(port,'0.0.0.0',()=>console.info('MAX integration listening on port '+port));
 }

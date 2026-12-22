@@ -8,7 +8,7 @@ const num=value=>{
 };
 export function ydbWalletStore(sql){
   if(typeof sql?.begin!=='function')throw new Error('YDB transaction API required');
-  return {transaction:fn=>sql.begin({isolation:'serializableReadWrite',idempotent:true},async q=>fn({
+  return {transaction:fn=>sql.begin({isolation:'serializableReadWrite',idempotent:true,timeout:12000},async q=>fn({
     async getAccount(id){
       const row=one(await q`SELECT paid_units, bonus_units FROM max_accounts WHERE user_id = CAST(${id} AS Utf8)`);
       return row?{paid:num(row.paid_units),bonus:num(row.bonus_units)}:null;
