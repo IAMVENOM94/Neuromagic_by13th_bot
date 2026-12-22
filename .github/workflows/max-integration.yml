@@ -16,7 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test max-service/server.test.mjs
+      - run: node --test max-service/*.test.mjs
+      - run: node --check max-service/ydb-wallet.mjs
       - run: node --check max-service/register-webhook.mjs
       - run: docker build --platform linux/amd64 -t neuromagic-max:test max-service
   publish:

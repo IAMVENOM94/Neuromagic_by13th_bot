@@ -1,0 +1,37 @@
+CREATE TABLE IF NOT EXISTS max_accounts (
+  user_id Utf8 NOT NULL,
+  paid_units Int64 NOT NULL,
+  bonus_units Int64 NOT NULL,
+  created_at Timestamp NOT NULL,
+  PRIMARY KEY (user_id)
+);
+CREATE TABLE IF NOT EXISTS max_jobs (
+  user_id Utf8 NOT NULL,
+  job_id Utf8 NOT NULL,
+  kind Utf8 NOT NULL,
+  status Utf8 NOT NULL,
+  request_json Utf8 NOT NULL,
+  paid_units Int64 NOT NULL,
+  bonus_units Int64 NOT NULL,
+  created_at Timestamp NOT NULL,
+  updated_at Timestamp NOT NULL,
+  PRIMARY KEY (user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS max_ledger (
+  user_id Utf8 NOT NULL,
+  operation_id Utf8 NOT NULL,
+  kind Utf8 NOT NULL,
+  paid_delta Int64 NOT NULL,
+  bonus_delta Int64 NOT NULL,
+  created_at Timestamp NOT NULL,
+  PRIMARY KEY (user_id, operation_id)
+);
+CREATE TABLE IF NOT EXISTS max_media (
+  user_id Utf8 NOT NULL,
+  media_id Utf8 NOT NULL,
+  object_key Utf8 NOT NULL,
+  content_type Utf8 NOT NULL,
+  size_bytes Uint64 NOT NULL,
+  created_at Timestamp NOT NULL,
+  PRIMARY KEY (user_id, media_id)
+);
