@@ -1131,7 +1131,7 @@ $('next').addEventListener('click',()=>loadDirectory(directoryPage+1));
 $('back').addEventListener('click',()=>{if(tg)tg.close();});
 const memberMode=new URLSearchParams(location.search).get('view')==='profile';
 let memberBusy=false,memberData=null,memberSeq=0,memberGallerySeq=0,memberGalleryObserver=null,memberPreviewQueue=[],memberPreviewActive=false,memberVersionFilter=null;
-const memberLabels={purchase:'Покупка',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
+const memberLabels={purchase:'Покупка',payment_refund:'Возврат платежа',referral_bonus:'Бонус за приглашение',promo_bonus:'Промокод',quality_compensation:'Компенсация',generation:'Генерация',preflight_restore:'Возврат до отправки'};
 function memberTab(name){
  if(name!=='works'){closeGalleryViewer();clearPackContents();}else if(!packBusy)loadStickerPacks();
  if(name==='catalog'&&memberData)renderStyleCatalog();

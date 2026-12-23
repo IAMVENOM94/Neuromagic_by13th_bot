@@ -10,11 +10,11 @@ test('valid personalized Telegram links, self-invite and malformed payload rejec
 });
 test('immutable first-touch referral; duplicate, existing customer, unknown inviter and repeat payments do not inflate stats',()=>{
  const db=new DatabaseSync(':memory:');
- db.exec('CREATE TABLE referral_users(user_id INTEGER PRIMARY KEY,referrer_id INTEGER NOT NULL,created_at INTEGER NOT NULL); CREATE TABLE wallet_events(user_id INTEGER,kind TEXT,source TEXT); CREATE TABLE payment_receipts(user_id INTEGER,status TEXT,currency TEXT);');
+ db.exec('CREATE TABLE referral_users(user_id INTEGER PRIMARY KEY,referrer_id INTEGER NOT NULL,created_at INTEGER NOT NULL); CREATE TABLE wallet_events(user_id INTEGER,kind TEXT,source TEXT,reference TEXT); CREATE TABLE payment_receipts(user_id INTEGER,status TEXT,currency TEXT);');
  const add=(uid,ref=0)=>db.prepare(REGISTER_REFERRAL_SQL).run({uid,ref,now:1});
  add(100);add(200,100);add(200,100);add(300,100);add(200,300);add(400,400);add(500,999);
  add(600);add(600,100);
- db.exec("INSERT INTO wallet_events VALUES(700,'purchase','stars'); INSERT INTO payment_receipts VALUES(800,'verified','XTR');");
+ db.exec("INSERT INTO wallet_events(user_id,kind,source) VALUES(700,'purchase','stars'); INSERT INTO payment_receipts VALUES(800,'verified','XTR');");
  add(700,100);add(800,100);
  db.exec("INSERT INTO payment_receipts VALUES(200,'verified','XTR'),(200,'verified','XTR'),(300,'review','XTR');");
  const stats=db.prepare(REFERRAL_STATS_SQL).get({uid:100});
