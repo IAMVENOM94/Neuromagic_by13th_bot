@@ -9,8 +9,11 @@ export function incomingStars(tx){
 export function recoverableStars(order,r){
  return !!r&&canSettle(order,r)&&Number.isSafeInteger(order.created_at)&&r.receivedAt+60000>=order.created_at;
 }
+export function refundedCharges(transactions){
+ return new Set(transactions.filter(t=>t?.receiver&&typeof t.id==='string').map(t=>t.id));
+}
 export function recoveryCandidates(transactions){
- const refunded=new Set(transactions.filter(t=>t?.receiver&&typeof t.id==='string').map(t=>t.id));
+ const refunded=refundedCharges(transactions);
  const seen=new Set(),out=[];
  for(const t of transactions){
   const r=incomingStars(t);

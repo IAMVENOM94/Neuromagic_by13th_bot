@@ -61,6 +61,7 @@ export async function recordRub(m){
   if(!stored||stored.order_id!==r.order||stored.amount_minor!==r.amount)throw Error('RUB_RECEIPT_MISMATCH');
   const o=await orderById(r.order);
   if(o?.user_id!==id)throw Error('RUB_USER_MISMATCH');
+  if(stored.status==='refunded')return;
   const result=await settleRub(stored);
   if(result.status==='credited')return send(id,'✅ Оплата ЮKassa подтверждена! Начислено '+result.credits+' генераций. /wallet — баланс.');
   if(result.status==='already')return;

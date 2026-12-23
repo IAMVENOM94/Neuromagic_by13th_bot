@@ -9,9 +9,10 @@ import {economyPolicy,studioSettings} from './economy.js';
 import {effectivePackages,selectNewPackage} from './economyModel.js';
 import {canBuyStars} from './launchModel.js';
 import {awardReferralBonus} from './referrals.js';
+import {refundStars} from './refunds.js';
 import {checkoutRub,recordRub} from './rubTelegram.js';
 import {LIVE_SALES,normalizeReceipt,receiptReview,validOrderId,CHECKOUT_DENIAL,packageDefinition,validateCheckout,invoiceSpec,canSettle,STARS_TEST_PACKAGE,starsTestOrderId,nativeStarsOrderId,nativeStarsInvoiceSpec,validNativeInvoiceLink,nativeStarsStatus} from './paymentModel.js';
-import {recoveryCandidates,recoverableStars} from './starsRecoveryModel.js';
+import {recoveryCandidates,recoverableStars,refundedCharges} from './starsRecoveryModel.js';
 import {APPROVE_SQL,RECORD_SQL,SETTLE_SQL,MARK_PAID_SQL,MARK_RECEIPT_SQL,ISSUE_STARS_TEST_SQL,RECOVER_RECEIPT_SQL} from './starsSql.js';
 const send=(id,text)=>api.sendMessage({chat_id:id,text});
 const getOrder=id=>db.get(sql`SELECT * FROM payment_orders WHERE id=${id}`);
@@ -95,6 +96,7 @@ export async function recordReceipt(m){
  await db.run(RECORD_SQL,{':charge':r.chargeId,':order':r.orderId,':uid':r.userId,':currency':r.currency,':stars':r.stars,':credits':accepted?order.credits:0,':status':status,':now':r.receivedAt});
  const stored=await getReceipt(r.chargeId);
  if(!stored||stored.user_id!==id||stored.order_id!==r.orderId||stored.stars!==r.stars||stored.currency!==r.currency)throw Error('RECEIPT_MISMATCH');
+ if(stored.status==='refunded')return;
  const result=await settleStored(stored);
  if(result==='credited')return send(id,'✅ Оплата подтверждена! Начислено '+stored.credits+(stored.credits===1?' генерация.':' генераций.')+' /wallet — баланс. /paysupport — помощь.');
  if(result==='already')return;
@@ -156,7 +158,7 @@ export async function showStarsPreviews(id,mid){
 // Read authoritative bot transaction history. Never create a credit from a
 // pre-checkout alone, from an unverified claim or from a refund transaction.
 export async function recoverStarsHistory({uid=0,maxPages=10}={}){
- const report={checked:0,restored:0,already:0,review:0,historyComplete:false,apiReady:false};
+ const report={checked:0,restored:0,already:0,review:0,refunded:0,historyComplete:false,apiReady:false};
  const all=[];
  for(let page=0;page<maxPages;page++){
   const result=await api.getStarTransactions({offset:page*100,limit:100});
@@ -168,6 +170,10 @@ export async function recoverStarsHistory({uid=0,maxPages=10}={}){
  }
  // Require a complete bounded scan so an unseen refund cannot be mistaken
  // for an unpaid purchase. Admin may inspect larger histories separately.
+ // A refund seen in any page is real, so apply it even if the scan is partial.
+ for(const charge of refundedCharges(all)){
+  try{const r=await refundStars(charge);if(r.status==='applied')report.refunded++;}catch{report.review++;}
+ }
  if(!report.historyComplete)return report;
  for(const r of recoveryCandidates(all)){
   if(uid&&r.userId!==uid)continue;
@@ -197,7 +203,7 @@ export async function starsRecoveryCommand(id,admin=false){
  if(!await cache.add('stars:recovery:'+id,'1',{ttl:30}))return send(id,'Сверка уже запущена. Проверь /wallet.');
  try{
   const r=await recoverStarsHistory({uid:admin?0:id});
-  return send(id,!r.historyComplete?'Журнал слишком большой для автоматической сверки. Обратись /paysupport.':'⭐ Сверка платежей Stars\nПроверено: '+r.checked+'\nВосстановлено покупок: '+r.restored+'\nУже начислено: '+r.already+'\nТребуют проверки: '+r.review+'\n\nПовторной оплаты нет. /wallet — баланс.');
+  return send(id,!r.historyComplete?'Журнал слишком большой для автоматической сверки. Обратись /paysupport.':'⭐ Сверка платежей Stars\nПроверено: '+r.checked+'\nВосстановлено покупок: '+r.restored+'\nУже начислено: '+r.already+'\nТребуют проверки: '+r.review+(admin?'\nУчтено возвратов: '+r.refunded:'')+'\n\nПовторной оплаты нет. /wallet — баланс.');
  }catch{return send(id,'Не удалось получить журнал Telegram. Сохрани чек и обратись /paysupport. Не оплачивай повторно.');}
 }
 

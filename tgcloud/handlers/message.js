@@ -32,10 +32,12 @@ import {newPhotoDraft,waitingDraft,refinementDraft,batchPhoto,validBatchId,BATCH
 import {showPhotoDraft,beginBatchIntake} from '../lib/photoFlowUi.js';
 import { styles, normalizeDraft, normalizeDetails, addDetail, MAX_DETAILS, acceptsFreeformDetails } from '../lib/styles.js';
 import { allowed, state, clear, say, confirm, busy, removePanel, askDetails, clearBatchIntake ,panel} from '../lib/state.js';
+import {recordStarsRefund,rubRefundCommand} from '../lib/refunds.js';
 export default async function (m) {
  if(['group','supergroup'].includes(m.chat?.type))return groupPromo(m);
  if(m.chat?.type!=='private')return;
  if(m.successful_payment&&(!m.from||m.from.id===m.chat.id))return recordReceipt(m);
+ if(m.refunded_payment)return recordStarsRefund(m);
  if(!m.from||m.from.id!==m.chat.id)return;
  await rememberUser(m.from,m.chat.id);
  const normalized=typeof m.text==='string'?m.text.replace(/^\/(\w+)@Neuromagic_by13th_bot(?=\s|$)/i,'/$1'):m.text;
@@ -56,6 +58,7 @@ async function handleMessage(m) {
  if(m.text==='/news_on'||m.text==='/news_off')return newsPreference(id,m.text==='/news_on');
  if(/^\/promo(?:\s|$)/.test(m.text||''))return redeemPromo(id,m.text);
  if(m.text==='/bonus')return showWelcome(id);
+ if(/^\/rub_refund(?:\s|$)/.test(m.text||''))return rubRefundCommand(id,m.text);
  if(/^\/(?:rub_payments|launch_rub|pause_rub|rub_reconcile)(?:\s|$)/.test(m.text||''))return rubAdmin(id,m.text);
  if(m.text==='/stars_recover')return starsRecoveryCommand(id);
  if(m.text==='/stars_recover_all')return starsRecoveryCommand(id,true);
